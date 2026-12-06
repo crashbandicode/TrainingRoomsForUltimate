@@ -48,11 +48,11 @@ mod role_adapter;
 /// The CPU behaviours' state; `None` until `init`.
 static DEPARTED: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn end_practice() {
+pub(super) fn end_practice(owner: crate::runtime::scene::Session) {
     SHIELD_ACCESS.return_loan(|| unsafe { release_shield_multiplier() });
     unsafe { taunt_frame(0, 0, None); }
     DEPARTED.store(true, Ordering::Release);
-    hide_cpu::end_practice();
+    hide_cpu::end_practice(owner);
     forget_player_position();
 }
 
@@ -294,6 +294,7 @@ pub fn forget_hidden_scene() {
 
 /// Numeric native owner id, captured BEFORE any nested entry/body destruction.
 pub fn entry_departed(owner: u32) {
+    hide_cpu::entry_departed(owner);
     with(|cpu| {
         role_adapter::entry_departed(cpu, owner);
         hide_cpu::publish(cpu);
@@ -727,7 +728,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
             falling,
             reserve_dive,
             penalty_disabled,
-            request: hide_cpu::REQUEST.load(Ordering::Acquire),
+            request: hide_cpu::requested(),
         };
         cpu.fighters[key.index()].kind = kind;
         // A save state loading is package 3's fact (`states::is_loading`, the load machine's own flag).
@@ -904,6 +905,13 @@ impl FrameOwner {
         let frame = cpu.roles.receipt(i32::from(key.entry))?;
         drop(guard);
         (crate::runtime::scene::receipt() == Some(session)).then_some(Self { session, frame, accessor })
+    }
+
+    pub(super) fn body_slot(self) -> Option<usize> {
+        let guard = CPU.try_lock()?;
+        let cpu = guard.as_ref()?;
+        cpu.roles.owns_accessor(self.frame, self.accessor).then_some(())?;
+        Some(cpu.roles.find(Some(cpu.scene), self.accessor)?.index())
     }
 
     fn role(self) -> Option<FighterKey> {

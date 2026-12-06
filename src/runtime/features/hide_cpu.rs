@@ -11,7 +11,10 @@
 //! `info_melee` tick hides those parts (`runtime::ui::hud::cpu_panels`); in a waiting room the `info_waiting` tick hides
 //! the CPU's partner card instead (`room_card`).
 
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+#[path = "hide_cpu_tags.rs"]
+mod tags;
+
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 use crate::model::cpu::hide;
 use crate::model::cpu::ids::UNRESOLVED;
@@ -42,7 +45,7 @@ const NATIVES: [(&str, usize, [usize; 2], [usize; 2]); 7] = [
 /// `main`'s base once every row passed the authoritative gate at boot, else 0.
 static BASE: AtomicUsize = AtomicUsize::new(0);
 /// A practice game asked for the CPU to be hidden (`hide`).
-pub(crate) static REQUEST: AtomicBool = AtomicBool::new(false);
+static REQUEST: Request = Request::new();
 /// A CPU body was hidden by its last step.
 static HIDDEN: Request = Request::new();
 /// The entries whose HUD panel is hidden, one bit each (`Cpu::hidden_panels`), for the `info_melee` tick.
@@ -116,9 +119,7 @@ pub(crate) unsafe fn hurtbox_normal(accessor: usize) {
 /// Restore the tag requested by this invocation's Eggs CPU pass, on its original live body.
 pub(super) unsafe fn write_kept_cursor(owner: FrameOwner, flag: i32) {
     if flag != UNRESOLVED {
-        if let Some(accessor) = owner.accessor() {
-            natives::set_flag(accessor, true, flag);
-        }
+        tags::set(owner, 0, flag, true);
     }
 }
 
@@ -130,11 +131,16 @@ pub(crate) fn init() {
 
 /// A practice game's request: with `on`, the CPU is hidden from its next frame whatever the Hide CPU row says, until
 /// `restore` (or `hide(false)`). Call it every frame or on each change; it only stores a flag.
-pub fn hide(on: bool) {
-    REQUEST.store(on, Ordering::Release);
+pub(super) fn hide(origin: crate::runtime::scene::Session, on: bool) {
+    REQUEST.post(&PRACTICE, origin, u8::from(on));
 }
 
-pub(super) fn end_practice() {
+pub(super) fn requested() -> bool { REQUEST.peek(&PRACTICE) == Some(1) }
+
+pub(super) fn entry_departed(entry: u32) { tags::invalidate(entry); }
+
+pub(super) fn end_practice(owner: crate::runtime::scene::Session) {
+    tags::end(owner);
     restore();
     HIDDEN.clear();
     PANELS.store(0, Ordering::Release);
@@ -142,14 +148,14 @@ pub(super) fn end_practice() {
 
 /// The practice game ended: the CPU is as the Hide CPU row says.
 pub fn restore() {
-    hide(false);
+    REQUEST.clear();
 }
 
 /// Play on CPU while the CPU is hidden is refused, with the notice (SPEC-eggsercise V2.6).
 pub(crate) fn refuses_play() -> bool {
     let hidden = hidden();
     if hidden {
-        notices::refuse(hide::refusal(REQUEST.load(Ordering::Acquire)));
+        notices::refuse(hide::refusal(requested()));
     }
     hidden
 }
@@ -169,8 +175,8 @@ pub(super) unsafe fn apply(owner: FrameOwner, step: Option<bool>, tag: [i32; 2])
         call(owner.accessor()?, a, b);
     }
     if let Some(shown) = hide::tag(step) {
-        for flag in tag.into_iter().filter(|&flag| flag != UNRESOLVED) {
-            natives::set_flag(owner.accessor()?, shown, flag);
+        for (index, flag) in tag.into_iter().enumerate() {
+            if flag != UNRESOLVED { tags::set(owner, index, flag, shown); }
         }
     }
     Some(())

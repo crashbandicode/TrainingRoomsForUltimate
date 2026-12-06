@@ -98,7 +98,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         (Recording, "Recording", &["recorder::end_practice()"]),
         (Editors, "Editors", &["target_trace::session_clear()", "record_place::session_clear()", "named_macros::end_practice(owner)"]),
         (Drills, "Drills", &["input_display::end_practice()"]),
-        (Cpu, "Cpu", &["cpu::end_practice()"]),
+        (Cpu, "Cpu", &["cpu::end_practice(owner)"]),
         (States, "States", &["states::end_practice(owner)"]),
         (Games, "Games", &["practice::end_practice()", "egg_zone::reset()", "hitbox::end_eggs()",
             "mashout::end_practice()", "parry::stopped()", "tech::end_practice()", "edge_juggle::end_practice()"]),
@@ -136,8 +136,8 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         ("record_place::session_clear", &["WATCHING.store(false", "ACTIVE.store(false", "rr_host::abort_warp()", "CLEAR.store(true"][..]),
         ("named_macros::end_practice", &["END_DUE.store(true", "SESSION_GENERATION.fetch_add"][..]),
         ("input_display::end_practice", &["DEPARTED.store(true", "GRADER_LIVE.store(false", "skip_frame(true)"][..]),
-        ("cpu::end_practice", &["release_shield_multiplier()", "DEPARTED.store(true", "hide_cpu::end_practice()"][..]),
-        ("hide_cpu::end_practice", &["restore()", "HIDDEN.store(false", "PANELS.store(0", "KEPT.store(0"][..]),
+        ("cpu::end_practice", &["release_shield_multiplier()", "DEPARTED.store(true", "hide_cpu::end_practice(owner)"][..]),
+        ("hide_cpu::end_practice", &["tags::end(owner)", "restore()", "HIDDEN.clear()", "PANELS.store(0"][..]),
         ("states::end_practice", &["SAVE_REQUEST.clear()", "LOAD_REQUEST.clear()", "quick_reset::clear()", "preview::clear()", "setups::retire_session()"][..]),
         ("features/practice.rs#practice::end_practice", &["ACTIVE.fetch_update", "word & !(GAME_MASK | STARTING)", "btt::retire_scene()"][..]),
         ("egg_zone::reset", &["EPOCH.fetch_add", "BACK.store(0"][..]),
@@ -551,9 +551,9 @@ fn cpu_native_writes_revalidate_the_pre_original_frame_and_practice() {
     ordered(fun(&graph, "cpu::on_frame"), &["let origin =", "original(a0", "let mut kept_cursor = None",
         "hitbox::frame(a0, origin, &mut kept_cursor)", "(kept_cursor, receipt, origin)", "write_kept_cursor(FrameOwner { session, frame, accessor }"]);
     ordered(fun(&graph, "hitbox::eggs_cpu"), &["scene::receipt() != Some(origin)", "*kept_cursor = eggs::keeps_cursor"]);
-    ordered(fun(&graph, "hide_cpu::write_kept_cursor"), &["owner.accessor()", "natives::set_flag(accessor, true, flag)"]);
+    ordered(fun(&graph, "hide_cpu::write_kept_cursor"), &["tags::set(owner, 0, flag, true)"]);
     ordered(fun(&graph, "hide_cpu::apply"), &["HIDDEN.post(&PRACTICE, owner.session", "for (_, offset, hid, vis) in NATIVES",
-        "call(owner.accessor()?", "natives::set_flag(owner.accessor()?"]);
+        "call(owner.accessor()?", "tags::set(owner, index, flag, shown)"]);
     for (name, sites) in [
         ("cpu::apply", &["set_flag", "change_status_request"][..]),
         ("cpu::apply_defence", &["add_clatter_time", "req_on_joint"]),
@@ -584,4 +584,18 @@ fn independent_cpu_input_and_script_effects_recheck_the_incoming_owner() {
     ordered(fun(&graph, "tech_adapter::di_before"), &["scene::receipt()", "natives::set_float(accessor, di.x",
         "current(owned)", "now.attempt.id == owned.attempt.id", "scene::receipt()", "natives::set_float(accessor, di.y"]);
     ordered(fun(&graph, "cpu_common::sub_guard_cont_hook"), &["FrameOwner::capture", "original(fighter)", "cpu::oos_after(owner)", "change(fighter"]);
+}
+
+#[test]
+fn hide_cursor_returns_to_the_original_native_object_and_preserves_its_unrelated_bits() {
+    let tags = include_str!("../src/runtime/features/hide_cpu_tags.rs");
+    let retire = tags.split("unsafe fn restore(self, slot").nth(1).unwrap().split("impl Body").next().unwrap();
+    assert!(retire.contains("change.return_value(natives::is_flag(self.accessor, flag))"));
+    assert!(retire.contains("if self.same_body(slot) { natives::set_flag(self.accessor, before, flag); }"));
+    for condition in ["epoch.load(Ordering::Acquire) == self.entry_epoch", "returning(self.session)",
+        "native::object_is_active(self.object)", "native::object_accessor(self.object) == self.accessor",
+        "natives::battle_object_id(self.accessor) == self.object"] { assert!(tags.contains(condition)); }
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "cpu::entry_departed"), &["hide_cpu::entry_departed(owner)", "role_adapter::entry_departed"]);
+    ordered(fun(&graph, "hide_cpu::end_practice"), &["tags::end(owner)", "restore()"]);
 }

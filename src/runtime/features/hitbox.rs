@@ -279,7 +279,7 @@ unsafe fn eggs_pass(fighter: usize, origin: scene::Session, kept_cursor: &mut Op
     let armed = run.armed();
     EGG_ARMED.store(armed, Ordering::Release);
     EGG_FINISHED.store(armed && !Run::running(run), Ordering::Release);
-    super::hide_cpu::hide(super::tech::running() || eggs::hides_cpu(PRACTICE_HIDE_RUN.load(Ordering::Acquire), armed, run.cpu_target(), btt::running()));
+    super::hide_cpu::hide(origin, super::tech::running() || eggs::hides_cpu(PRACTICE_HIDE_RUN.load(Ordering::Acquire), armed, run.cpu_target(), btt::running()));
     if plan == eggs::Plan::Clear {
         streak.restart(false);
         super::notices::clear(NOTICE_ID);

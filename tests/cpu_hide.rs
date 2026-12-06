@@ -429,3 +429,17 @@ fn stock_hud_returns_only_the_old_layouts_actual_visibility() {
     assert_eq!(apply(10, false, false), None);
     assert_eq!(calls.get(), 4);
 }
+
+#[test]
+fn native_tag_restore_returns_only_the_original_flag_that_is_still_held() {
+    use model::cpu::hide::TagFlag;
+    assert!(TagFlag::after_write(None, true, true).is_none());
+    let hidden = TagFlag::after_write(None, true, false).unwrap();
+    let renewed = TagFlag::after_write(Some(hidden), false, false).unwrap();
+    assert_eq!(renewed.return_value(false), Some(true));
+    assert_eq!(renewed.return_value(true), None);
+    assert!(TagFlag::after_write(Some(renewed), false, true).is_none());
+    let kept = TagFlag::after_write(None, false, true).unwrap();
+    assert_eq!(kept.return_value(true), Some(false));
+    assert_eq!(kept.return_value(false), None);
+}

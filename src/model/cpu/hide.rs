@@ -62,3 +62,18 @@ pub const fn refusal(request: bool) -> &'static str {
         false => "The CPU is hidden: turn Hide CPU Off first",
     }
 }
+
+/// A native flag changed by TrainingRooms, with its baseline and last written value.
+#[derive(Clone, Copy)]
+pub struct TagFlag { before: bool, applied: bool }
+
+impl TagFlag {
+    pub fn after_write(previous: Option<Self>, observed: bool, applied: bool) -> Option<Self> {
+        let before = previous.filter(|p| p.applied == observed).map_or(observed, |p| p.before);
+        (before != applied).then_some(Self { before, applied })
+    }
+
+    pub fn return_value(self, observed: bool) -> Option<bool> {
+        (observed == self.applied).then_some(self.before)
+    }
+}
