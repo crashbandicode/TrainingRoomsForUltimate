@@ -128,7 +128,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         (Input, "Input", &["chords::end_practice()", "input_delay::end_practice()", "lra_reset::end_practice()"]),
         (Requests, "Requests", &["roster_requests::clear_clip()", "character_items::scene_changed()",
             "lobby::training::practice::forget()", "facts::forget_frame_facts()", "worker::push_reset()"]),
-        (Pilot, "Pilot", &["p1::end_practice()"]),
+        (Pilot, "Pilot", &["p1::end_practice(owner)"]),
         (StageLoad, "StageLoad", &["stage_hazards::observe_mode(None)"]),
         (MatchReplayAndVault, "MatchReplayAndVault", &[]),
     ];
@@ -182,7 +182,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         ("worker::push_reset", &["INPUT.reset()"][..]),
         ("character_items::scene_changed", &["requests::clear_give_item()", "cancel_pending()"][..]),
         ("lobby/training/practice.rs#practice::forget", &["clear_scenario_lease()", "OWNED.lock().retire()"][..]),
-        ("p1::end_practice", &["cpu_pilot::end_practice()"][..]),
+        ("p1::end_practice", &["cpu_pilot::end_practice(owner)"][..]),
         ("cpu_pilot::end_practice", &["READ_WANTED.store(0", "clear_output()"][..]),
         ("btt_camera::end_practice", &["RETIRED.store(true", "HOLD.store(false", "OWNERS.clear()", "MODE_ACCESS.return_loan(|| restore_native(owner))"][..]),
         ("btt_camera::restore_native", &["if !USABLE.load", "retiring_camera(owner)", "MODE_LOAN.restore", "CENTRE_ACCESS.return_loan(|| restore_centre(owner))"][..]),

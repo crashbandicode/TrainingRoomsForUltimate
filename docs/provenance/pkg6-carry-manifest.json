@@ -12530,7 +12530,7 @@
    "dest": "src/runtime/p1/cpu_pilot.rs",
    "crate": "root",
    "src_sha256": "0bfe37e127df332d23e818bf2705fdf577fafbfbd5fd965a5b421d44ec35d9ed",
-   "dest_sha256": "b5419d453b6b83a579edf71de43b101a28c9cf88768fdd402ae10e5fe67f18fd",
+   "dest_sha256": "4965a6aac994591799302538b2e8489048d37a53677f01aac6be02a7b312f866",
    "edits": [
     {
      "old": "pub(crate) fn thinking() -> bool {\n    THINKING.load(Ordering::Acquire)\n}\n",
@@ -13106,6 +13106,111 @@
      "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
      "old": "use ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};\n\nuse crate::runtime::compat::common::input::MappedInputs;\n\n#[path = \"../../model/p1/mod.rs\"]\nmod pilot_core;\n",
      "new": "use ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};\n\nuse crate::runtime::compat::common::input::MappedInputs;\nuse crate::runtime::features::cpu::FrameOwner;\n\n#[path = \"../../model/p1/mod.rs\"]\nmod pilot_core;\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "    EMITTING.store(run.source.emit(), Ordering::Release);\n    if run.raw_frames.is_some_and(|frames| run.samples >= frames) {\n        let run = state.active.take().unwrap();\n        finish(run, Some(n), \"completed\");\n    }\n}\n\n",
+     "new": "    EMITTING.store(run.source.emit(), Ordering::Release);\n    if run.raw_frames.is_some_and(|frames| run.samples >= frames) {\n        let run = state.active.take().unwrap();\n        finish(run, \"completed\");\n    }\n}\n\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "    }\n    if current_scene() != Some(run.binding.scene) {\n        let run = state.active.take().unwrap();\n        finish(run, None, \"scene_exit\");\n        return;\n    }\n    EMIT_SLOT.store(usize::from(run.binding.slot), Ordering::Release);\n",
+     "new": "    }\n    if current_scene() != Some(run.binding.scene) {\n        let run = state.active.take().unwrap();\n        finish(run, \"scene_exit\");\n        return;\n    }\n    EMIT_SLOT.store(usize::from(run.binding.slot), Ordering::Release);\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "        }\n        pilot_core::Output::Pad | pilot_core::Output::Command(pilot_core::Command::Release) => {\n            let run = state.active.take().unwrap();\n            finish(run, Some(n), \"completed\");\n            return;\n        }\n    };\n",
+     "new": "        }\n        pilot_core::Output::Pad | pilot_core::Output::Command(pilot_core::Command::Release) => {\n            let run = state.active.take().unwrap();\n            finish(run, \"completed\");\n            return;\n        }\n    };\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "        \"admission_ready\",\n        || Obj(((\"binding\", binding), (\"fim_mask\", mask))),\n    );\n    poll_request(&mut state, binding, n);\n    if let Some(plan) = state.pending_request.take() {\n        state.active = arm(owner, plan, (binding, local, peer, mask), n, module);\n    }\n",
+     "new": "        \"admission_ready\",\n        || Obj(((\"binding\", binding), (\"fim_mask\", mask))),\n    );\n    poll_request(&mut state, binding);\n    if let Some(plan) = state.pending_request.take() {\n        state.active = arm(owner, plan, (binding, local, peer, mask), n, module);\n    }\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "        };\n        if completed {\n            let run = state.active.take().unwrap();\n            finish(run, Some(n), \"completed\");\n            return;\n        }\n    }\n",
+     "new": "        };\n        if completed {\n            let run = state.active.take().unwrap();\n            finish(run, \"completed\");\n            return;\n        }\n    }\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "        let previous = state.active.take().unwrap();\n        finish(\n            previous,\n            Some(n),\n            if desired_level.is_some() {\n                \"menu_level_changed\"\n            } else {\n                \"menu_off\"\n            },\n        );\n    }\n    // Named SDK query is the same predicate used by common::is_ready_go, with\n    // a freshly validated manager instead of an unchecked global dereference.\n",
+     "new": "        let previous = state.active.take().unwrap();\n        finish(\n            previous,\n            if desired_level.is_some() {\n                \"menu_level_changed\"\n            } else {\n                \"menu_off\"\n            },\n        );\n        if !(PilotVisit { owner, binding, n }).pilot_current() { return; }\n    }\n    // Named SDK query is the same predicate used by common::is_ready_go, with\n    // a freshly validated manager instead of an unchecked global dereference.\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "                .is_ok_and(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot)\n        {\n            reject_pending(&mut state, \"identity_changed\");\n            finish(run, native.ok(), \"identity_changed\");\n            gate(\n                &mut state,\n                \"binding_changed\",\n",
+     "new": "                .is_ok_and(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot)\n        {\n            reject_pending(&mut state, \"identity_changed\");\n            finish(run, \"identity_changed\");\n            gate(\n                &mut state,\n                \"binding_changed\",\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "            clear_output();\n            reject_pending(&mut state, \"identity_changed\");\n            if let Some(run) = state.active.take() {\n                finish(run, None, \"identity_changed\");\n            }\n            gate(\n                &mut state,\n",
+     "new": "            clear_output();\n            reject_pending(&mut state, \"identity_changed\");\n            if let Some(run) = state.active.take() {\n                finish(run, \"identity_changed\");\n            }\n            gate(\n                &mut state,\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "        clear_output();\n        reject_pending(&mut state, \"identity_changed\");\n        if let Some(run) = state.active.take() {\n            finish(run, None, \"identity_changed\");\n        }\n        gate(&mut state, \"manager_pointer\", || Obj(((\"scene\", scene),)));\n        return;\n",
+     "new": "        clear_output();\n        reject_pending(&mut state, \"identity_changed\");\n        if let Some(run) = state.active.take() {\n            finish(run, \"identity_changed\");\n        }\n        gate(&mut state, \"manager_pointer\", || Obj(((\"scene\", scene),)));\n        return;\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "        cpu_id,\n        ctrl: n.ctrl,\n        ai: n.ai,\n        old_rank,\n        random,\n        samples: 0,\n        nonneutral: 0,\n",
+     "new": "        cpu_id,\n        ctrl: n.ctrl,\n        ai: n.ai,\n        random,\n        samples: 0,\n        nonneutral: 0,\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "    let cpu_id = binding.peer_boid;\n    // Initializes the human slot's loaded scripts at `rank` on a private copy of\n    // the AI stream; the shared stream is put back before it returns.\n    if !native_current(owner, binding, n) { return None; }\n    let (old_rank, random) = core_native::arm(BASE.load(Ordering::Acquire), n, rank);\n    if !native_current(owner, binding, n) { return None; }\n    let start = snapshot(module, cpu);\n    let mut run = Run {\n        owner,\n",
+     "new": "    let cpu_id = binding.peer_boid;\n    // Initializes the human slot's loaded scripts at `rank` on a private copy of\n    // the AI stream; the shared stream is put back before it returns.\n    let visit = PilotVisit { owner, binding, n };\n    let _use = RANK_ACCESS.enter(|| return_retired(owner.session))?;\n    if !visit.pilot_current() { return None; }\n    let previous = core_native::rank(n);\n    *RANK_LOAN.try_lock()? = Some(RankLoan { visit, previous });\n    RETURNED.store(0, Ordering::Release);\n    let armed = transaction::with_stream(n.random, None, || visit.pilot_stream_current(), || {\n        transaction::initialize(n.service + 0x80 + usize::from(n.slot & 7), || visit.pilot_current(), || visit.pilot_actor_returnable(),\n            || visit.pilot_set_rank(i32::from(rank)), || {\n                let reset: unsafe extern \"C\" fn(usize, u32) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_RESET);\n                reset(n.ai, 1);\n            })\n    });\n    let Some(((), random)) = armed.filter(|_| visit.pilot_current()) else { return_rank(owner.session); return None; };\n    let start = snapshot(module, cpu);\n    let mut run = Run {\n        owner,\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "}\n\nunsafe fn think(run: &mut Run, n: Native) -> Option<u64> {\n    if !native_current(run.owner, run.binding, n) { return None; }\n    // One AI decision on the run's private stream. The core call preserves all\n    // mutable controller input fields (including clamped rumble) and the shared\n    // stream.\n    let decision = core_native::think(BASE.load(Ordering::Relaxed), n, &mut run.random);\n    Some(core_pad::pack(decision))\n}\n\nunsafe fn command_output(\n",
+     "new": "}\n\nunsafe fn think(run: &mut Run, n: Native) -> Option<u64> {\n    let visit = PilotVisit { owner: run.owner, binding: run.binding, n };\n    let _use = RANK_ACCESS.enter(|| return_retired(run.owner.session))?;\n    if !visit.pilot_current() { return None; }\n    let ((buttons, x, y), private) = transaction::with_stream(n.random, Some(run.random), || visit.pilot_stream_current(), || {\n        transaction::one_decision(n.ctrl, || visit.pilot_current(), || visit.pilot_actor_returnable(), || {\n            let call: unsafe extern \"C\" fn(usize) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_THINK);\n            call(n.ai);\n        })\n    })?;\n    run.random = private;\n    visit.pilot_current().then(|| core_pad::pack(core_pad::from_ai(buttons, x, y)))\n}\n\nunsafe fn command_output(\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "        );\n    } else if let Ok((rank, raw_frames, command)) = planned {\n        if let Some(previous) = state.active.take() {\n            finish(previous, Some(n), \"replaced\");\n        }\n        reject_pending(state, \"replaced\");\n        state.menu.request_started();\n",
+     "new": "        );\n    } else if let Ok((rank, raw_frames, command)) = planned {\n        if let Some(previous) = state.active.take() {\n            finish(previous, \"replaced\");\n        }\n        reject_pending(state, \"replaced\");\n        state.menu.request_started();\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "    }\n}\n\nunsafe fn poll_request(state: &mut State, binding: Binding, n: Native) {\n    state.polls = state.polls.wrapping_add(1);\n    if state.polls % 60 == 1 {\n        // The heartbeat reads the file (`service`); the hook takes what it planned.\n",
+     "new": "    }\n}\n\nunsafe fn poll_request(state: &mut State, binding: Binding) {\n    state.polls = state.polls.wrapping_add(1);\n    if state.polls % 60 == 1 {\n        // The heartbeat reads the file (`service`); the hook takes what it planned.\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "            });\n        }\n    }\n    if let Some(n) =\n        native.filter(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot && native_current(run.owner, run.binding, *n))\n    {\n        // Restores the saved rank and leaves the shared AI stream unchanged.\n        core_native::release(BASE.load(Ordering::Acquire), n, run.old_rank);\n        run.rank_restore_attempted = Some(true);\n    } else {\n        run.rank_restore_attempted = Some(false);\n    }\n    let trace = run.command.as_mut().map_or_else(Vec::new, |command| std::mem::take(&mut command.trace));\n    publish(&run, reason, trace);\n}\n",
+     "new": "            });\n        }\n    }\n    let owner = run.owner.session;\n    let restored = RANK_ACCESS.enter(|| return_retired(owner)).is_some_and(|_use| return_rank(owner));\n    run.rank_restore_attempted = Some(restored || RETURNED.load(Ordering::Acquire) == owner.serial());\n    let trace = run.command.as_mut().map_or_else(Vec::new, |command| std::mem::take(&mut command.trace));\n    publish(&run, reason, trace);\n}\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "\n/// Re-resolve the admitted actor pair and the native controller/AI immediately before use.\n#[inline(never)]\nunsafe fn native_current(owner: FrameOwner, binding: Binding, n: Native) -> bool {\n    if owner.session.serial() != binding.scene.key() || owner.accessor() != Some(binding.bodies[0])\n        || current_scene() != Some(binding.scene) { return false; }\n    let Some(manager) = manager() else { return false };\n    let Ok((now, local, _)) = pair(binding.scene, manager) else { return false };\n    now == binding && native(local, binding.slot).ok() == Some(n) && owner.accessor() == Some(binding.bodies[0])\n}\n\nunsafe fn finish(mut run: Run, native: Option<Native>, reason: &'static str) {\n    clear_output();\n    if let Some(command) = run.command.as_mut() {\n        if reason == \"identity_changed\" || reason == \"scene_exit\" || reason == \"match_ended\" {\n",
+     "new": "\n/// Re-resolve the admitted actor pair and the native controller/AI immediately before use.\n#[inline(never)]\n#[derive(Clone, Copy)]\nstruct PilotVisit { owner: FrameOwner, binding: Binding, n: Native }\n\nimpl PilotVisit {\n    fn pilot_allowed(self, returning: bool) -> bool {\n        if self.owner.session.serial() != self.binding.scene.key() { return false; }\n        if self.owner.accessor() == Some(self.binding.bodies[0]) { return true; }\n        let owner = self.owner.session;\n        returning && (PRACTICE.retiring_without_destruction(owner) || PRACTICE.closed_without_destruction(owner))\n            && crate::runtime::scene::can_return_in_mode(owner)\n    }\n\n    unsafe fn pilot_body(self, entry: i32, accessor: usize, object: u32, returning: bool) -> Option<usize> {\n        if !self.pilot_allowed(returning) { return None; }\n        let fighter = natives::fighter_entry(entry);\n        if fighter == 0 || !self.pilot_allowed(returning) { return None; }\n        let body = natives::fighter_accessor(natives::entry_active_body(fighter));\n        (body != 0 && body == accessor && natives::battle_object_id(body) == object).then_some(fighter)\n    }\n\n    unsafe fn pilot_local(self, returning: bool) -> Option<(usize, usize)> {\n        let b = self.binding;\n        let entry = self.pilot_body(b.local_entry, b.bodies[0], b.local_boid, returning)?;\n        let (ctrl, info) = core_native::controller(BASE.load(Ordering::Acquire), entry).ok()?;\n        let n = self.n;\n        (ctrl == n.ctrl && ctrl == b.ctrl && ptr(ctrl + 0x58) == Some(n.ai) && n.ai == b.ai\n            && read::<usize>(n.ai + 8) == ctrl && read::<i32>(ctrl + 8) == i32::from(n.slot)\n            && read::<i32>(ctrl + 0x6c) == i32::from(n.slot) && read::<i32>(n.ai + 0x160) == i32::from(n.slot))\n            .then_some((ctrl, info))\n    }\n\n    unsafe fn pilot_current(self) -> bool {\n        let b = self.binding;\n        if current_scene() != Some(b.scene) || crate::runtime::roster::character_roster::busy()\n            || self.pilot_body(b.peer_entry, b.bodies[1], b.peer_boid, false).is_none() { return false; }\n        self.pilot_local(false).is_some_and(|(ctrl, info)| {\n            core_native::resolve(BASE.load(Ordering::Acquire), ctrl, info, b.slot).ok() == Some(self.n)\n        })\n    }\n\n    // During reset, the service operation byte is intentionally 1; core::resolve requires 0.\n    unsafe fn pilot_actor_returnable(self) -> bool {\n        self.pilot_local(true).is_some() && core_native::service(BASE.load(Ordering::Acquire)) == Some(self.n.service)\n    }\n\n    unsafe fn pilot_stream_current(self) -> bool { core_native::ai_stream(BASE.load(Ordering::Acquire)) == Some(self.n.random) }\n\n    unsafe fn pilot_set_rank(self, rank: i32) {\n        let call: unsafe extern \"C\" fn(usize, i32) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_SET_RANK);\n        call(self.n.ctrl, rank);\n    }\n}\n\n#[derive(Clone, Copy)]\nstruct RankLoan { visit: PilotVisit, previous: i32 }\n\nstatic RANK_ACCESS: BorrowAccess = BorrowAccess::new();\nstatic RANK_LOAN: Mutex<Option<RankLoan>> = Mutex::new(None);\nstatic RETURNED: AtomicU64 = AtomicU64::new(0);\n\n// Only the BorrowAccess holder takes this slot, and no model lock spans a native call.\nunsafe fn return_rank(owner: Session) -> bool {\n    let Some(mut slot) = RANK_LOAN.try_lock() else { return false };\n    if slot.as_ref().is_none_or(|loan| loan.visit.owner.session != owner) { return false; }\n    let Some(loan) = slot.take() else { return false };\n    drop(slot);\n    let visit = loan.visit;\n    if !visit.pilot_actor_returnable() || !visit.pilot_stream_current() { return false; }\n    let _ = transaction::with_stream(visit.n.random, None, || visit.pilot_stream_current(), || {\n        visit.pilot_set_rank(loan.previous);\n        Some(())\n    });\n    RETURNED.store(owner.serial(), Ordering::Release);\n    true\n}\n\nunsafe fn return_retired(owner: Session) {\n    if !PRACTICE.owns(owner) { return_rank(owner); }\n}\n\nunsafe fn finish(mut run: Run, reason: &'static str) {\n    clear_output();\n    if let Some(command) = run.command.as_mut() {\n        if reason == \"identity_changed\" || reason == \"scene_exit\" || reason == \"match_ended\" {\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "    reject_pending(state, \"scene_exit\");\n    if let Some(run) = state.active.take() {\n        unsafe {\n            finish(run, None, \"scene_exit\");\n        }\n    }\n    state.scene = scene;\n",
+     "new": "    reject_pending(state, \"scene_exit\");\n    if let Some(run) = state.active.take() {\n        unsafe {\n            finish(run, \"scene_exit\");\n        }\n    }\n    state.scene = scene;\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "        && PRACTICE.current().is_some_and(|s| EMIT_SCENE.load(Ordering::Acquire) == s.serial())\n}\n\npub(super) fn end_practice() {\n    READ_WANTED.store(0, Ordering::Release);\n    clear_output();\n}\n",
+     "new": "        && PRACTICE.current().is_some_and(|s| EMIT_SCENE.load(Ordering::Acquire) == s.serial())\n}\n\npub(super) fn end_practice(owner: Session) {\n    RANK_ACCESS.return_loan(|| unsafe { return_rank(owner); });\n    READ_WANTED.store(0, Ordering::Release);\n    clear_output();\n}\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "    cpu_id: u32,\n    ctrl: usize,\n    ai: usize,\n    old_rank: i32,\n    random: [u8; 20],\n    samples: u32,\n    nonneutral: u32,\n",
+     "new": "    cpu_id: u32,\n    ctrl: usize,\n    ai: usize,\n    random: [u8; 20],\n    samples: u32,\n    nonneutral: u32,\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "\nuse crate::runtime::compat::common::input::MappedInputs;\nuse crate::runtime::features::cpu::FrameOwner;\n\n#[path = \"../../model/p1/mod.rs\"]\nmod pilot_core;\n",
+     "new": "\nuse crate::runtime::compat::common::input::MappedInputs;\nuse crate::runtime::features::cpu::FrameOwner;\nuse crate::runtime::features::native_loan::BorrowAccess;\nuse crate::runtime::game::natives;\nuse super::transaction;\n\n#[path = \"../../model/p1/mod.rs\"]\nmod pilot_core;\n"
+    },
+    {
+     "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
+     "old": "use smash::app::{lua_bind::*, BattleObjectModuleAccessor};\nuse smash::lib::lua_const::*;\n// The AI-as-pad primitives (rank ladder, pad encoding, and the native\n// qualify/ready/arm/think/release calls) come from the shared core library.\n// This module keeps the practice receipt, request.json, the menu session\n// and the logging.\nuse ssbu_cpu_pilot_core::native::{self as core_native, Native};\n",
+     "new": "use smash::app::{lua_bind::*, BattleObjectModuleAccessor};\nuse smash::lib::lua_const::*;\n// The AI-as-pad primitives (rank ladder, pad encoding, and the native\n// qualification, readiness and ABI offsets) come from the shared core library.\n// This module keeps the practice receipt, request.json, the menu session\n// and the logging.\nuse ssbu_cpu_pilot_core::native::{self as core_native, Native};\n"
     }
    ]
   },

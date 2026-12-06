@@ -275,3 +275,6 @@ fn an_interrupted_heartbeat_cannot_consume_the_new_sessions_pilot_request() {
         "a read from a retired practice session must leave the new run ID available");
     assert!(read.contains("if !PRACTICE.owns(origin) || *seen == Some(run) {\n            return;"));
 }
+
+#[path = "support/pilot_native_transactions.rs"]
+mod native_transactions;

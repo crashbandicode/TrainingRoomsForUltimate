@@ -17,8 +17,10 @@ use crate::runtime::game::{self, natives};
 use crate::runtime::ui::state::PILOT_PRESENT;
 
 pub(crate) mod cpu_pilot;
+mod transaction;
+use crate::engine::seams::native_fields as field;
 
-pub(crate) fn end_practice() { cpu_pilot::end_practice(); }
+pub(crate) fn end_practice(owner: crate::runtime::scene::Session) { cpu_pilot::end_practice(owner); }
 
 /// Number of rows of `sites_pkg6`.
 pub(crate) const N: usize = SITES.len();
