@@ -30,14 +30,14 @@ fn player_receipt_checks_the_derived_control_and_the_protected_union() {
 #[test]
 fn selector_receipts_preserve_control_on_bank_switches_and_for_parked_owners() {
     let selector = include_str!("../src/runtime/mii/mii_selector_native.rs");
-    for phase in ["pub(crate) unsafe fn publication_in(", "pub(crate) unsafe fn completed("] {
+    for phase in ["pub(super) unsafe fn publication_in(", "pub(crate) unsafe fn completed("] {
         let guard = block(selector, phase);
         assert!(guard.contains("source.is_none()"), "{phase}");
         assert!(guard.contains("role_owner::expected_control(before.control, before.binding.owner, &before.descriptor, descriptor)?"), "{phase}");
         assert!(guard.contains("else { before.control }"), "{phase}");
         assert!(guard.contains("now.control == control") && guard.contains("now.protected == before.protected"), "{phase}");
     }
-    assert!(block(selector, "pub(crate) unsafe fn publication_in(")
+    assert!(block(selector, "pub(super) unsafe fn publication_in(")
         .contains("phase == PublicationPhase::Reload && source.is_none()"));
 }
 
@@ -47,6 +47,29 @@ fn generic_cpu_ready_uses_the_same_selector_as_the_ordinary_cpu() {
     for phase in ["pub(super) unsafe fn completed(", "pub(super) unsafe fn generic_completed("] {
         assert!(block(cpu, phase).contains("shared::completed("), "{phase}");
     }
+}
+
+#[test]
+fn both_warm_mii_writers_keep_the_original_raw_mode_after_g() {
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let player = block(include_str!("../src/runtime/mii/mii_ordinary_native.rs"), "pub(super) unsafe fn bank_publish(");
+    let cpu = block(include_str!("../src/runtime/mii/mii_ordinary_cpu_native.rs"), "pub(super) unsafe fn bank_publish(");
+    let selector = include_str!("../src/runtime/mii/mii_selector_native.rs");
+    let selector_lock = block(selector, "pub(super) unsafe fn publication_in(");
+    fn span<'a>(source: &'a str, first: &str, after: &str) -> &'a str {
+        let begin = source.find(first).unwrap();
+        let end = source[begin..].find(after).unwrap() + begin;
+        &source[begin..end]
+    }
+    assert!(cpu.contains("ExpectedMutation::None, Some((owned,bank.token)))"));
+    let fixture = include_str!("support/mii_warm_mode.rs")
+        .replace("// BOUND_IN_MODE", block(roster, "unsafe fn bound_in_mode("))
+        .replace("// PLAYER_LOCK", span(player, "check(owned.permits(bank.token) && owned.bound_in_mode", "let now=current_locked"))
+        .replace("// PLAYER_WRITE", span(player, "check(owned.bound_in_mode(bank.token),\"bank publication issuing actor/mode retired before write", "drop(registry)"))
+        .replace("// CPU_SELECTOR_LOCK", span(selector_lock, "let warm_live", "// A bank switch publishes"))
+        .replace("// CPU_NATIVE_WRITE", span(cpu, "check(owned.bound_in_mode(bank.token)", "drop(registry)"))
+        .replace("// CPU_WRITER_IMPL", block(selector, "impl PublicationGuard {"));
+    run_fixture("mii-warm-mode", &fixture);
 }
 
 #[test]

@@ -14462,7 +14462,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "aa73078191f0cafd81991cfc323e6fb9c14c4d886895782aac460e973a020067",
+   "dest_sha256": "f5fd962b2c85e3fa42ab2df68c8eb1b9a9a2424ed3842f6023969706f6637d09",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -17015,6 +17015,26 @@
      "reason": "Tie prefetched costume keys to their original practice and native resource owner",
      "old": "    }\n    let owner = read::<u32>(entry, 0xe0);\n    let origin = crate::runtime::scene::receipt();\n    body_bank::service(entry, owner);\n    sources::service(origin, ctx, entry, owner);\n    mii_hud_portrait::service(entry, owner);\n    republish_after_rebuild(entry, owner);\n",
      "new": "    }\n    let owner = read::<u32>(entry, 0xe0);\n    let origin = crate::runtime::scene::receipt();\n    body_bank::service(entry, owner, origin);\n    sources::service(origin, ctx, entry, owner);\n    mii_hud_portrait::service(entry, owner);\n    republish_after_rebuild(entry, owner);\n"
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "            && read::<*const u8>(self.entry, 0x4160 + self.index * 8) == self.actor\n            && read::<u32>(self.actor, 8) == self.object_id\n            && read::<usize>(self.actor, 0x20) == self.accessor\n    }\n\n    #[inline(never)]\n",
+     "new": "            && read::<*const u8>(self.entry, 0x4160 + self.index * 8) == self.actor\n            && read::<u32>(self.actor, 8) == self.object_id\n            && read::<usize>(self.actor, 0x20) == self.accessor\n    }\n\n    /// Native G may wait across a mode transition ahead of the practice clock.\n    /// Under G, prove the original raw mode and binding without another game call.\n    unsafe fn bound_in_mode(self, install: InstallToken) -> bool {\n        self.mode.is_some() && game_mode::current() == self.mode && INSTALL.owns(install) && self.bound()\n    }\n\n    #[inline(never)]\n"
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "        let object_id = read::<u32>(actor, 8);\n        let accessor = read::<usize>(actor, 0x20);\n        let information = read::<usize>(entry, 0xf8);\n        let owned = Self { origin, owner, entry, index, actor, object_id, accessor, information };\n        (aligned(accessor as *const u8) && aligned(information as *const u8) && owned.bound()).then_some(owned)\n    }\n\n",
+     "new": "        let object_id = read::<u32>(actor, 8);\n        let accessor = read::<usize>(actor, 0x20);\n        let information = read::<usize>(entry, 0xf8);\n        let owned = Self { origin, mode, owner, entry, index, actor, object_id, accessor, information };\n        (aligned(accessor as *const u8) && aligned(information as *const u8) && owned.bound()).then_some(owned)\n    }\n\n"
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "impl ReloadOwner {\n    #[inline(never)]\n    unsafe fn capture(origin: scene::Session, entry: *mut u8, owner: u32) -> Option<Self> {\n        if scene::receipt() != Some(origin) || native_source::entry(owner) != Some(entry.cast_const())\n            || !scene::PRACTICE.owns(origin)\n        { return None; }\n",
+     "new": "impl ReloadOwner {\n    #[inline(never)]\n    unsafe fn capture(origin: scene::Session, entry: *mut u8, owner: u32) -> Option<Self> {\n        let mode = game_mode::current();\n        if scene::receipt() != Some(origin) || native_source::entry(owner) != Some(entry.cast_const())\n            || !scene::PRACTICE.owns(origin)\n        { return None; }\n"
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "#[derive(Clone, Copy)]\nstruct ReloadOwner {\n    origin: scene::Session,\n    owner: u32,\n    entry: *mut u8,\n    index: usize,\n",
+     "new": "#[derive(Clone, Copy)]\nstruct ReloadOwner {\n    origin: scene::Session,\n    mode: Option<game_mode::Mode>,\n    owner: u32,\n    entry: *mut u8,\n    index: usize,\n"
     }
    ]
   },
@@ -29587,7 +29607,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu_native.rs",
    "crate": "root",
    "src_sha256": "74f7f1c6dc08e35587866089d39528392008767e3ab20b6842c2e924e9d3a3dd",
-   "dest_sha256": "0ef9895bdd20aa59e2ec3451913cbf857b79409e7990d5d0c16f178401b9e85f",
+   "dest_sha256": "b51e313484bd604b3534bd6312cb038e9de5e34612a48c7558e783366b17589b",
    "edits": [
     {
      "old": "super::note(&format!(\"[MiiOrdinaryCpu] bank settle diverged",
@@ -29968,6 +29988,11 @@
      "reason": "Bind visible reload and saved Mii publication to the issuing actor",
      "old": "/// headgear proof), then the same write set as `publish`: the CharInfo at the\n/// destination record, `E+0x1a8` and the E/D scalars. The identity words, entry\n/// bytes and D mirror follow at the bank's build.\npub(super) unsafe fn bank_publish(bank:&super::BankTrack,c:Configuration,group_hat:u16,evidence:&mut Option<Publication>)\n    ->Result<(),&'static str> {\n    let target=bank_target(bank,c);\n    check(target.payload.is_some(),\"CPU Mii group payload does not route to the destination record\")?;\n    let selected=bank.before.owners[bank.before.binding.owner as usize].ok_or(\"CPU bank owner absent\")?.object;\n",
      "new": "/// headgear proof), then the same write set as `publish`: the CharInfo at the\n/// destination record, `E+0x1a8` and the E/D scalars. The identity words, entry\n/// bytes and D mirror follow at the bank's build.\npub(super) unsafe fn bank_publish(owned:super::ReloadOwner,bank:&super::BankTrack,c:Configuration,group_hat:u16,evidence:&mut Option<Publication>)\n    ->Result<(),&'static str> {\n    check(owned.permits(bank.token),\"CPU bank publication issuing actor retired\")?;\n    let target=bank_target(bank,c);\n    check(target.payload.is_some(),\"CPU Mii group payload does not route to the destination record\")?;\n    let selected=bank.before.owners[bank.before.binding.owner as usize].ok_or(\"CPU bank owner absent\")?.object;\n"
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "    check(target.payload.is_some(),\"CPU Mii group payload does not route to the destination record\")?;\n    let selected=bank.before.owners[bank.before.binding.owner as usize].ok_or(\"CPU bank owner absent\")?.object;\n    let publication=shared::publication_in(target,selected,evidence,shared::PublicationPhase::BankSwitch {group_hat},\n        crate::engine::mii::identity::ExpectedMutation::None)?;\n    retained_origin_bank(bank)?;\n    let mut state=super::STATE.lock();\n    check(!state.departed && state.bank.is_some_and(|now|now.ticket==bank.ticket && now.token==bank.token)\n        && super::epoch()==bank.ticket.epoch,\"CPU bank publication ticket/epoch changed\")?;\n    let track=state.bank.as_mut().ok_or(\"CPU bank publication track absent\")?;\n    let registry=final_registry(&publication.observed.before.helpers,Some(bank.token))?;\n    check(owned.bound() && super::INSTALL.owns(bank.token),\"CPU bank publication issuing actor retired before write\")?;\n    // MII-PHASEB: the track records what the write replaces in the same critical section;\n    // every terminal arm compensates it (`bank_refused` -> `bank_restore`).\n    let before=publication.observed.before;\n",
+     "new": "    check(target.payload.is_some(),\"CPU Mii group payload does not route to the destination record\")?;\n    let selected=bank.before.owners[bank.before.binding.owner as usize].ok_or(\"CPU bank owner absent\")?.object;\n    let publication=shared::publication_in(target,selected,evidence,shared::PublicationPhase::BankSwitch {group_hat},\n        crate::engine::mii::identity::ExpectedMutation::None, Some((owned,bank.token)))?;\n    retained_origin_bank(bank)?;\n    let mut state=super::STATE.lock();\n    check(!state.departed && state.bank.is_some_and(|now|now.ticket==bank.ticket && now.token==bank.token)\n        && super::epoch()==bank.ticket.epoch,\"CPU bank publication ticket/epoch changed\")?;\n    let track=state.bank.as_mut().ok_or(\"CPU bank publication track absent\")?;\n    let registry=final_registry(&publication.observed.before.helpers,Some(bank.token))?;\n    check(owned.bound_in_mode(bank.token),\"CPU bank publication issuing actor/mode retired before write\")?;\n    // MII-PHASEB: the track records what the write replaces in the same critical section;\n    // every terminal arm compensates it (`bank_refused` -> `bank_restore`).\n    let before=publication.observed.before;\n"
     }
    ]
   },
@@ -30025,7 +30050,7 @@
    "dest": "src/runtime/mii/mii_ordinary_native.rs",
    "crate": "root",
    "src_sha256": "f359be35b161aa256850d33edc2f12d042927bbfb7e1fac4192e14876a8238d2",
-   "dest_sha256": "af17396b86ae93d4b30ada5a6282c9ce189503e3cdb6e21c283fde3dd173f105",
+   "dest_sha256": "539249424bea14c50ae4699ab0b6095df76ba67467e621948009c5cd6590efdf",
    "edits": [
     {
      "old": "super::note(&format!(\"[MiiOrdinaryPlayer] bank settle diverged",
@@ -30599,6 +30624,16 @@
      "reason": "Bind visible reload and saved Mii publication to the issuing actor",
      "old": "/// for `group_hat` (`HatPublication::validate_bank`). Writes the CharInfo onto the\n/// owner's selector record and the E/D scalars; the identity words follow at the\n/// build. Lock order G -> adapter STATE -> COMMITTED.\npub(super) unsafe fn bank_publish(bank:&super::BankTrack,c:Configuration,group_hat:u16)->Result<(),&'static str> {\n    target_rows(c)?;\n    let before=&bank.before;\n    let base=super::base();let entry=before.binding.entry;\n    let m=map(entry)?;\n",
      "new": "/// for `group_hat` (`HatPublication::validate_bank`). Writes the CharInfo onto the\n/// owner's selector record and the E/D scalars; the identity words follow at the\n/// build. Lock order G -> adapter STATE -> COMMITTED.\npub(super) unsafe fn bank_publish(owned:super::ReloadOwner,bank:&super::BankTrack,c:Configuration,group_hat:u16)->Result<(),&'static str> {\n    check(owned.permits(bank.token),\"bank publication issuing actor retired\")?;\n    target_rows(c)?;\n    check(owned.permits(bank.token),\"bank publication issuing actor retired during row lookup\")?;\n    let before=&bank.before;\n    let base=super::base();let entry=before.binding.entry;\n    let m=map(entry)?;\n"
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "    let record=values::record_address(b,b).map_err(|_|\"record changed\")?;\n    let track=state.bank.as_mut().ok_or(\"bank publication track absent\")?;\n    let registry=final_registry(&helpers,Some(bank.token))?;\n    check(owned.bound() && super::INSTALL.owns(bank.token),\"bank publication issuing actor retired before write\")?;\n    // No fallible operation or native callback after this point. The track records what\n    // it is about to replace in the same critical section (MII-PHASEB): from here on every\n    // terminal arm compensates it (`bank_refused` -> `bank_restore`).\n",
+     "new": "    let record=values::record_address(b,b).map_err(|_|\"record changed\")?;\n    let track=state.bank.as_mut().ok_or(\"bank publication track absent\")?;\n    let registry=final_registry(&helpers,Some(bank.token))?;\n    check(owned.bound_in_mode(bank.token),\"bank publication issuing actor/mode retired before write\")?;\n    // No fallible operation or native callback after this point. The track records what\n    // it is about to replace in the same critical section (MII-PHASEB): from here on every\n    // terminal arm compensates it (`bank_refused` -> `bank_restore`).\n"
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "    check(b==before.binding,\"bank publication binding differs\")?;\n    let helpers=helper_snapshot()?;\n    check(helpers==before.helpers,\"bank publication source provenance changed\")?;\n    check(owned.permits(bank.token),\"bank publication issuing actor retired before pool lock\")?;\n    let g=PoolLock::acquire(base,b.manager);\n    check(owned.bound() && super::INSTALL.owns(bank.token),\"bank publication issuing actor retired at pool lock\")?;\n    let now=current_locked(base,m,b,before.original_kind,None,helpers)?;\n    check(same_owned(&now,before) && now.protected==before.protected && now.layout==before.layout,\n        \"bank publication owned state changed\")?;\n",
+     "new": "    check(b==before.binding,\"bank publication binding differs\")?;\n    let helpers=helper_snapshot()?;\n    check(helpers==before.helpers,\"bank publication source provenance changed\")?;\n    check(owned.permits(bank.token) && owned.bound_in_mode(bank.token),\"bank publication issuing actor/mode retired before pool lock\")?;\n    let g=PoolLock::acquire(base,b.manager);\n    check(owned.bound_in_mode(bank.token),\"bank publication issuing actor/mode retired at pool lock\")?;\n    let now=current_locked(base,m,b,before.original_kind,None,helpers)?;\n    check(same_owned(&now,before) && now.protected==before.protected && now.layout==before.layout,\n        \"bank publication owned state changed\")?;\n"
     }
    ]
   },
@@ -32582,7 +32617,7 @@
    "dest": "src/runtime/mii/mii_saved_native.rs",
    "crate": "root",
    "src_sha256": "8c2a2841660d0e08a684ac946525d63137bf672540bf1570226465db9a525ad5",
-   "dest_sha256": "220320c9d77145be2f74be4556ab878be38411c4add359e51ebe91129b8175cc",
+   "dest_sha256": "4f0316422b3940ee04236975a80acd059d2dbfc09394b1902cda1a0b77bcfefd",
    "edits": [
     {
      "reason": "Bind visible reload and saved Mii publication to the issuing actor",
@@ -32598,6 +32633,21 @@
      "reason": "Qualify Mii portrait, native pool writes and preload by the issuing visit",
      "old": "        let after = rows(base, tx.after())?;\n        if !live() { return Err(\"saved Mii retired before binding\"); }\n        let (base, c, a) = prepare(entry, role, epoch)?;\n        if !live() { return Err(\"saved Mii retired before pool lock\"); }\n        let guard = PoolLock::acquire(base, c.binding.manager);\n        let result = (|| {\n            if !super::INSTALL.owns(install) || !owned.bound() {\n                return Err(\"saved Mii retired before record write\");\n            }\n            let now = locked_current(base, entry, c, a, tx.before(), before)?;\n",
      "new": "        let after = rows(base, tx.after())?;\n        if !live() { return Err(\"saved Mii retired before binding\"); }\n        let (base, c, a) = prepare(entry, role, epoch)?;\n        use crate::runtime::lobby::game_mode;\n        let mode = game_mode::current().ok_or(\"saved Mii native mode unavailable\")?;\n        let same_mode = || game_mode::current() == Some(mode);\n        if !live() || !same_mode() { return Err(\"saved Mii retired before pool lock\"); }\n        let guard = PoolLock::acquire(base, c.binding.manager);\n        let result = (|| {\n            // The stock mutex may wait across a mode change before the practice\n            // clock polls. Only raw mode and exact binding reads may run under G.\n            if !same_mode() || !super::INSTALL.owns(install) || !owned.bound() {\n                return Err(\"saved Mii retired before record write\");\n            }\n            let now = locked_current(base, entry, c, a, tx.before(), before)?;\n"
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "    if current != context || scope(base, authority, current).is_err()\n        || rd::<usize>(targets.fe, 0xf8) != targets.d\n        || owner_object(base, owned.owner) != Some(targets.o)\n        || !super::INSTALL.owns(install) || !owned.bound()\n    {\n        return Err(ApplyError::Written);\n    }\n",
+     "new": "    if current != context || scope(base, authority, current).is_err()\n        || rd::<usize>(targets.fe, 0xf8) != targets.d\n        || owner_object(base, owned.owner) != Some(targets.o)\n        || !owned.bound_in_mode(install)\n    {\n        return Err(ApplyError::Written);\n    }\n"
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "                .map_err(|_| \"record changed\")?;\n            let update = commit.prepare_write(now, after)\n                .map_err(|_| \"owned transaction comparison refused\")?;\n            if !same_mode() || !super::INSTALL.owns(install) || !owned.bound() {\n                return Err(\"saved Mii retired before record write\");\n            }\n            copy_update(record, &update);\n",
+     "new": "                .map_err(|_| \"record changed\")?;\n            let update = commit.prepare_write(now, after)\n                .map_err(|_| \"owned transaction comparison refused\")?;\n            if !owned.bound_in_mode(install) {\n                return Err(\"saved Mii retired before record write\");\n            }\n            copy_update(record, &update);\n"
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "        let after = rows(base, tx.after())?;\n        if !live() { return Err(\"saved Mii retired before binding\"); }\n        let (base, c, a) = prepare(entry, role, epoch)?;\n        use crate::runtime::lobby::game_mode;\n        let mode = game_mode::current().ok_or(\"saved Mii native mode unavailable\")?;\n        let same_mode = || game_mode::current() == Some(mode);\n        if !live() || !same_mode() { return Err(\"saved Mii retired before pool lock\"); }\n        let guard = PoolLock::acquire(base, c.binding.manager);\n        let result = (|| {\n            // The stock mutex may wait across a mode change before the practice\n            // clock polls. Only raw mode and exact binding reads may run under G.\n            if !same_mode() || !super::INSTALL.owns(install) || !owned.bound() {\n                return Err(\"saved Mii retired before record write\");\n            }\n            let now = locked_current(base, entry, c, a, tx.before(), before)?;\n",
+     "new": "        let after = rows(base, tx.after())?;\n        if !live() { return Err(\"saved Mii retired before binding\"); }\n        let (base, c, a) = prepare(entry, role, epoch)?;\n        if !live() || !owned.bound_in_mode(install) { return Err(\"saved Mii retired before pool lock\"); }\n        let guard = PoolLock::acquire(base, c.binding.manager);\n        let result = (|| {\n            // The stock mutex may wait across a mode change before the practice\n            // clock polls. Only raw mode and exact binding reads may run under G.\n            if !owned.bound_in_mode(install) {\n                return Err(\"saved Mii retired before record write\");\n            }\n            let now = locked_current(base, entry, c, a, tx.before(), before)?;\n"
     }
    ]
   },
@@ -32606,7 +32656,7 @@
    "dest": "src/runtime/mii/mii_selector_native.rs",
    "crate": "root",
    "src_sha256": "d2136f80078ff37c1d2fbb91ce1f217b1b63efa160e8a81f64861c2e3304103d",
-   "dest_sha256": "38b72910820ce1314156e5449027c8c523bf5e3fb2f74fb902b3f2b5f51773e4",
+   "dest_sha256": "e9d14ebc5fcaf48f980fe44df139002c14a798db5245177a22af07e73fc1805c",
    "edits": [
     {
      "old": "}\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) struct Snapshot {\n    pub layout: super::mii_backend::Layout,\n    pub helpers: helpers::View,\n    pub binding: Binding,\n    pub thread: usize,\n    pub original_kind: u32,\n    pub descriptor: [u8; 0x70],\n    /// Outgoing O header `R+0x54..0x68`, read under the same lock as `descriptor`.\n",
@@ -32812,6 +32862,16 @@
      "old": "    /// Immutable origin E+0x1a8 from the owning track. Not the active snapshot index.\n    pub original_index: u16,\n    pub published_costume: Option<u8>,\n}\n/// Which native phase a publication runs in. `Reload`: the canonical exact\n",
      "new": "    /// Immutable origin E+0x1a8 from the owning track. Not the active snapshot index.\n    pub original_index: u16,\n}\n/// Which native phase a publication runs in. `Reload`: the canonical exact\n",
      "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "        helpers == before.helpers,\n        \"selector phase source provenance changed\",\n    )?;\n    let g = PoolLock::acquire(\n        super::BASE.load(std::sync::atomic::Ordering::Acquire),\n        b.manager,\n    );\n    // A bank switch publishes before any native write: the FE is still the\n    // outgoing window and every mirror is the current one, so the full current\n    // walk applies (no staged branch); the exact FE/header equality is below.\n",
+     "new": "        helpers == before.helpers,\n        \"selector phase source provenance changed\",\n    )?;\n    let warm_live = || warm_owner.is_none_or(|(owned, install)| owned.bound_in_mode(install));\n    check(warm_live(), \"selector bank publication issuing actor/mode retired before pool lock\")?;\n    let g = PoolLock::acquire(\n        super::BASE.load(std::sync::atomic::Ordering::Acquire),\n        b.manager,\n    );\n    check(warm_live(), \"selector bank publication issuing actor/mode retired at pool lock\")?;\n    // A bank switch publishes before any native write: the FE is still the\n    // outgoing window and every mirror is the current one, so the full current\n    // walk applies (no staged branch); the exact FE/header equality is below.\n"
+    },
+    {
+     "reason": "Retain the issuing native mode through both warm Mii pool publishers",
+     "old": "    evidence: &mut Option<Publication>,\n    allowed: ExpectedMutation,\n) -> Result<PublicationGuard, &'static str> {\n    publication_in(target, selected, evidence, PublicationPhase::Reload, allowed)\n}\n\npub(crate) unsafe fn publication_in(\n    target: PublicationTarget<'_>,\n    selected: usize,\n    evidence: &mut Option<Publication>,\n    phase: PublicationPhase,\n    allowed: ExpectedMutation,\n) -> Result<PublicationGuard, &'static str> {\n    let PublicationTarget {\n        before,\n",
+     "new": "    evidence: &mut Option<Publication>,\n    allowed: ExpectedMutation,\n) -> Result<PublicationGuard, &'static str> {\n    publication_in(target, selected, evidence, PublicationPhase::Reload, allowed, None)\n}\n\npub(super) unsafe fn publication_in(\n    target: PublicationTarget<'_>,\n    selected: usize,\n    evidence: &mut Option<Publication>,\n    phase: PublicationPhase,\n    allowed: ExpectedMutation,\n    warm_owner: Option<(super::ReloadOwner, super::InstallToken)>,\n) -> Result<PublicationGuard, &'static str> {\n    let PublicationTarget {\n        before,\n"
     }
    ]
   },

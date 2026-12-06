@@ -192,14 +192,14 @@ pub(super) unsafe fn bank_publish(owned:super::ReloadOwner,bank:&super::BankTrac
     check(target.payload.is_some(),"CPU Mii group payload does not route to the destination record")?;
     let selected=bank.before.owners[bank.before.binding.owner as usize].ok_or("CPU bank owner absent")?.object;
     let publication=shared::publication_in(target,selected,evidence,shared::PublicationPhase::BankSwitch {group_hat},
-        crate::engine::mii::identity::ExpectedMutation::None)?;
+        crate::engine::mii::identity::ExpectedMutation::None, Some((owned,bank.token)))?;
     retained_origin_bank(bank)?;
     let mut state=super::STATE.lock();
     check(!state.departed && state.bank.is_some_and(|now|now.ticket==bank.ticket && now.token==bank.token)
         && super::epoch()==bank.ticket.epoch,"CPU bank publication ticket/epoch changed")?;
     let track=state.bank.as_mut().ok_or("CPU bank publication track absent")?;
     let registry=final_registry(&publication.observed.before.helpers,Some(bank.token))?;
-    check(owned.bound() && super::INSTALL.owns(bank.token),"CPU bank publication issuing actor retired before write")?;
+    check(owned.bound_in_mode(bank.token),"CPU bank publication issuing actor/mode retired before write")?;
     // MII-PHASEB: the track records what the write replaces in the same critical section;
     // every terminal arm compensates it (`bank_refused` -> `bank_restore`).
     let before=publication.observed.before;

@@ -1665,7 +1665,9 @@ fn hud_dispatcher_gives_back_only_its_own_depth() {
 fn saved_mii_tokens_recheck_the_issuing_practice_and_targets_after_unlock() {
     let saved = include_str!("../src/runtime/mii/mii_saved_native.rs");
     let access = include_str!("../src/runtime/mii/mii_native_access.rs");
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
     let fixture = include_str!("support/session_saved_mii_apply.rs")
+        .replace("// CHECK_ORIGINAL_MODE", item(roster, "unsafe fn bound_in_mode("))
         .replace("// WRITE_TOKENS", item(access, "pub unsafe fn write_tokens("))
         .replace("// SAVED_APPLY_ERROR", item(saved, "pub(super) enum ApplyError {"))
         .replace("// APPLY_SAVED_MII", item(saved, "pub(super) unsafe fn apply("));

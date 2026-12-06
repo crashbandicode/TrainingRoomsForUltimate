@@ -14,6 +14,11 @@ mod scene {
     pub fn receipt() -> Option<Session> { super::VISIT.with(std::cell::Cell::get) }
     impl Practice { pub fn owns(&self, owner: Session) -> bool { receipt() == Some(owner) } }
 }
+mod game_mode {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub struct Mode;
+    pub fn current() -> Option<Mode> { Some(Mode) }
+}
 mod native_source {
     pub unsafe fn entry(_: u32) -> Option<*const u8> { Some(super::ENTRY.with(std::cell::Cell::get)) }
 }

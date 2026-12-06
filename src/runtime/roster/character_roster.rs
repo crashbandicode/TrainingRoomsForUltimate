@@ -1240,6 +1240,7 @@ unsafe fn capture_reload_pose(origin: scene::Session, entry: *mut u8, owner: u32
 #[derive(Clone, Copy)]
 struct ReloadOwner {
     origin: scene::Session,
+    mode: Option<game_mode::Mode>,
     owner: u32,
     entry: *mut u8,
     index: usize,
@@ -1252,6 +1253,7 @@ struct ReloadOwner {
 impl ReloadOwner {
     #[inline(never)]
     unsafe fn capture(origin: scene::Session, entry: *mut u8, owner: u32) -> Option<Self> {
+        let mode = game_mode::current();
         if scene::receipt() != Some(origin) || native_source::entry(owner) != Some(entry.cast_const())
             || !scene::PRACTICE.owns(origin)
         { return None; }
@@ -1264,7 +1266,7 @@ impl ReloadOwner {
         let object_id = read::<u32>(actor, 8);
         let accessor = read::<usize>(actor, 0x20);
         let information = read::<usize>(entry, 0xf8);
-        let owned = Self { origin, owner, entry, index, actor, object_id, accessor, information };
+        let owned = Self { origin, mode, owner, entry, index, actor, object_id, accessor, information };
         (aligned(accessor as *const u8) && aligned(information as *const u8) && owned.bound()).then_some(owned)
     }
 
@@ -1276,6 +1278,12 @@ impl ReloadOwner {
             && read::<*const u8>(self.entry, 0x4160 + self.index * 8) == self.actor
             && read::<u32>(self.actor, 8) == self.object_id
             && read::<usize>(self.actor, 0x20) == self.accessor
+    }
+
+    /// Native G may wait across a mode transition ahead of the practice clock.
+    /// Under G, prove the original raw mode and binding without another game call.
+    unsafe fn bound_in_mode(self, install: InstallToken) -> bool {
+        self.mode.is_some() && game_mode::current() == self.mode && INSTALL.owns(install) && self.bound()
     }
 
     #[inline(never)]
