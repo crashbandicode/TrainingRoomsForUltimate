@@ -302,3 +302,11 @@ fn native_loan_departure_between_remember_and_store_is_returned_by_the_writer() 
     access.retire(restore);
     assert_eq!(native.get(), 7);
 }
+
+#[test]
+fn taunt_denials_require_live_practice_and_departure_retires_the_mask() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    let denied = fun(&graph, "cpu::taunt_denied");
+    ordered(denied, &["TAUNT_BODY[slot].load", "TAUNT_MASK[slot].peek", "crate::runtime::scene::receipt() == Some(origin)"]);
+    ordered(fun(&graph, "cpu::end_practice"), &["taunt_frame(0, 0, None)"]);
+}

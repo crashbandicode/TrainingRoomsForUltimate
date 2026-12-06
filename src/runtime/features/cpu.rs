@@ -50,6 +50,7 @@ static DEPARTED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn end_practice() {
     SHIELD_ACCESS.retire(|| unsafe { release_shield_multiplier() });
+    unsafe { taunt_frame(0, 0, None); }
     DEPARTED.store(true, Ordering::Release);
     hide_cpu::end_practice();
     forget_player_position();
@@ -83,7 +84,7 @@ static FLASH_EFFECT: AtomicU64 = AtomicU64::new(0);
 /// rc.13 Taunts (`model::taunts`): Player 1's bodies (slot 0, and slot 1 for Nana) with their denied appeals, published by
 /// `taunt_frame` for the transition-term hook.
 static TAUNT_BODY: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
-static TAUNT_MASK: [AtomicU8; 2] = [const { AtomicU8::new(0) }; 2];
+static TAUNT_MASK: [crate::runtime::scene::Request; 2] = [const { crate::runtime::scene::Request::new() }; 2];
 /// The mash hooks and natives were installed.
 static MASH_ON: AtomicBool = AtomicBool::new(false);
 /// `phx::Hash40` of `common`, `shield_dec1` and `shield_recovery1` (the parameter hook compares them).
@@ -297,7 +298,7 @@ pub fn entry_departed(owner: u32) {
         role_adapter::entry_departed(cpu, owner);
         hide_cpu::publish(cpu);
     });
-    if owner == 0 { forget_player_position(); unsafe { taunt_frame(0, 0, false) }; }
+    if owner == 0 { forget_player_position(); unsafe { taunt_frame(0, 0, None) }; }
     if owner == 1 || owner == LOBBY_CPU_ENTRY as u32 { super::edge_juggle::practice_cpu::cpu_entry_departed(); }
 }
 
@@ -310,7 +311,7 @@ pub fn scene_departed() {
     hide_cpu::restore();
     forget_player_position();
     // SAFETY: fighter 0 and accessor 0 read nothing; they clear Player 1's taunt slots.
-    unsafe { taunt_frame(0, 0, false) };
+    unsafe { taunt_frame(0, 0, None) };
 }
 
 fn forget_player_position() {
@@ -638,7 +639,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
         let Some(origin) = origin else { return };
         damage_multiplier_frame(origin, training);
         // rc.13 Taunts: also outside Training, where it publishes "deny nothing".
-        taunt_frame(fighter, accessor, training && current_frame);
+        taunt_frame(fighter, accessor, origin.filter(|_| training && current_frame));
         // The player entry: remember where it stands (a body's In / Out is relative to it).
         if training && current_frame {
             frame_advantage(accessor);
@@ -1141,14 +1142,19 @@ fn climb_answer(key: FighterKey, status: i32, answer: bool, released: bool) -> b
 fn taunt_denied(accessor: usize, term: i32) -> bool {
     let terms = [C::TermContAppealU, C::TermContAppealS, C::TermContAppealLw].map(konst);
     (0..2).any(|slot| {
-        TAUNT_BODY[slot].load(Ordering::Acquire) == accessor
-            && crate::model::taunts::denies(terms, TAUNT_MASK[slot].load(Ordering::Acquire), term)
+        if TAUNT_BODY[slot].load(Ordering::Acquire) != accessor { return false; }
+        let Some(mask) = TAUNT_MASK[slot].peek(&crate::runtime::scene::PRACTICE) else { return false };
+        if !crate::model::taunts::denies(terms, mask, term) { return false; }
+        let Some(origin) = crate::runtime::scene::receipt() else { return false };
+        TAUNT_MASK[slot].peek(&crate::runtime::scene::PRACTICE) == Some(mask)
+            && crate::runtime::scene::receipt() == Some(origin)
     })
 }
 
 /// rc.13 Taunts: publish this Player 1 body (slot 1 for Nana) and its denied appeals for the transition-term hook, once per
 /// frame; `accessor` 0 forgets both bodies. `practice` is the frame wrapper's own scene test: anywhere else the mask is 0.
-unsafe fn taunt_frame(fighter: usize, accessor: usize, practice: bool) {
+unsafe fn taunt_frame(fighter: usize, accessor: usize, origin: Option<crate::runtime::scene::Session>) {
+    let practice = origin.is_some();
     let kind = if fighter == 0 { UNRESOLVED } else { ((fighter + FIGHTER_KIND_FIELD) as *const i32).read() };
     let flag = konst(C::KirbyFlagCopy);
     let hat = practice && kind == konst(C::KindKirby) && flag != UNRESOLVED && natives::is_flag(accessor, flag);
@@ -1157,7 +1163,11 @@ unsafe fn taunt_frame(fighter: usize, accessor: usize, practice: bool) {
     let slots = if accessor == 0 { 0..2 } else { let s = usize::from(kind == konst(C::KindNana)); s..s + 1 };
     for slot in slots {
         TAUNT_BODY[slot].store(accessor, Ordering::Release);
-        TAUNT_MASK[slot].store(mask, Ordering::Release);
+        if let Some(origin) = origin {
+            TAUNT_MASK[slot].post(&crate::runtime::scene::PRACTICE, origin, mask);
+        } else {
+            TAUNT_MASK[slot].clear();
+        }
         cpu_event_on_change!(ev::TAUNT, slot, Some(u64::from(mask)), "taunts entry=0 slot={slot} kind={kind} mask={mask} practice={practice}");
     }
 }
