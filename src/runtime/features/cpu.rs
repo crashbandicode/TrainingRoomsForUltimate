@@ -1272,12 +1272,15 @@ pub fn set_tech_on(on: bool) {
 pub unsafe fn cpu_motion_change_hook(accessor: usize, motion: u64, a: f32, b: f32, c: bool, d: f32, e: bool, f: bool) -> u64 {
     let _scope = HookScope::enter_hook(HookId::CpuMotionChange);
     bump(counts_index::MOTION_CHANGE);
-    let asked = motion;
-    let motion = role_of(accessor).and_then(|key| with(|cpu| cpu.substitute_motion(key, motion))).unwrap_or(motion);
-    if motion != asked {
-        cpu_event!("motion_substitute from={asked:#x} to={motion:#x} status={}", natives::status_kind(accessor));
-    }
-    call_original!(accessor, motion, a, b, c, d, e, f)
+    let replacement = FrameOwner::capture(accessor).and_then(|owner| {
+        let key = owner.role()?;
+        let replacement = owner.decide(|cpu| cpu.substitute_motion(key, motion))?;
+        if replacement == motion { return None; }
+        let accessor = owner.accessor()?;
+        cpu_event!("motion_substitute from={motion:#x} to={replacement:#x} status={}", natives::status_kind(accessor));
+        owner.accessor().map(|_| replacement)
+    });
+    call_original!(accessor, replacement.unwrap_or(motion), a, b, c, d, e, f)
 }
 
 /// `CameraModule::req_quake_pos(accessor, kind, pos)`: no shake for a CPU in the missed-tech status
@@ -1287,19 +1290,14 @@ pub unsafe fn cpu_quake_pos_hook(accessor: usize, kind: i32, pos: *const [f32; 3
     let _scope = HookScope::enter_hook(HookId::CpuQuakePos);
     bump(counts_index::QUAKE_POS);
     let none = konst(C::QuakeKindNone);
-    let kind = match role_of(accessor) {
-        Some(_) if none != UNRESOLVED => {
-            let status = natives::status_kind(accessor);
-            if with(|cpu| cpu.quake_suppressed(status)).unwrap_or(false) {
-                cpu_event!("quake_suppressed status={status} kind={kind}");
-                none
-            } else {
-                kind
-            }
-        }
-        _ => kind,
-    };
-    call_original!(accessor, kind, pos)
+    let replacement = FrameOwner::capture(accessor).filter(|_| none != UNRESOLVED).and_then(|owner| {
+        owner.role()?;
+        let status = natives::status_kind(owner.accessor()?);
+        if !owner.decide(|cpu| cpu.quake_suppressed(status))? { return None; }
+        cpu_event!("quake_suppressed status={status} kind={kind}");
+        owner.accessor().map(|_| none)
+    });
+    call_original!(accessor, replacement.unwrap_or(kind), pos)
 }
 
 // ---- SPEC-cpu-05 hooks ----------------------------------------------------------------------------------

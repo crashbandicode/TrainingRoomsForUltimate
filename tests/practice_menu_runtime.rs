@@ -1578,8 +1578,10 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
     let roles = include_str!("../src/model/cpu/role.rs").split("#[cfg(test)]").next().unwrap();
     let owner = ["pub(super) struct FrameOwner {", "impl FrameOwner {"]
         .map(|name| item(cpu, name)).join("\n");
-    let terms = ["pub unsafe fn cpu_transition_term_hook(", "unsafe fn trap_climb(", "fn climb_answer("]
-        .map(|name| item(cpu, name)).join("\n");
+    let terms = [
+        "pub unsafe fn cpu_transition_term_hook(", "unsafe fn trap_climb(", "fn climb_answer(",
+        "pub unsafe fn cpu_motion_change_hook(", "pub unsafe fn cpu_quake_pos_hook(",
+    ].map(|name| item(cpu, name)).join("\n");
     let taunt_rows = cpu.lines().find(|line| line.starts_with("static TAUNTS:")).unwrap();
     let taunts = ["fn taunt_publisher(", "fn taunt_denied(", "unsafe fn taunt_frame("]
         .map(|name| item(cpu, name)).join("\n");

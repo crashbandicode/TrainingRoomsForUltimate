@@ -11,7 +11,7 @@ static SUITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 enum Probe { Original, TrapOptions, Status }
 
 #[derive(Clone, Copy)]
-enum Replacement { Practice, Entry }
+enum Replacement { Practice, Entry, Outside }
 
 thread_local! {
     static TRAP: Cell<bool> = const { Cell::new(false) };
@@ -94,6 +94,15 @@ mod cpu {
     struct Settings { taunts: bool }
     struct Cpu { settings: Settings, scene: Scene, roles: RoleTable, fighters: [Fighter; FighterKey::COUNT] }
     impl Cpu {
+        fn substitute_motion(&self, key: FighterKey, motion: u64) -> u64 {
+            assert_eq!(i32::from(key.entry), ENTRY);
+            assert_eq!(motion, 0x22aa);
+            0x33bb
+        }
+        fn quake_suppressed(&self, status: i32) -> bool {
+            assert_eq!(status, 41);
+            true
+        }
         fn ledge_transition_term(&self, key: FighterKey, _: i32, _: i32, _: bool, _: bool) -> bool {
             assert_eq!(i32::from(key.entry), ENTRY);
             ORDINARY.with(|n| n.set(n.get() + 1));
@@ -129,6 +138,12 @@ mod cpu {
                 cpu.roles.observe_scene(Some(Scene::Training));
             }
             Replacement::Entry => cpu.roles.retire_entry(ENTRY as u32),
+            Replacement::Outside => {
+                IS_TRAINING.store(false, Ordering::Release);
+                if let Some(end) = clock.player_destroyed() { clock.finish(end); }
+                cpu.roles.observe_scene(None);
+                return;
+            }
         }
         assert!(cpu.roles.set(cpu.roles.receipt(ENTRY).unwrap(), BODY, FighterKey::new(ENTRY, false).unwrap()));
     }
@@ -164,7 +179,7 @@ mod cpu {
     const FIGHTER_KIND_FIELD: usize = 0;
     #[repr(i32)]
     #[derive(Clone, Copy)]
-    pub(super) enum C { TermContCliffClimb = CLIMB, TermContAppealU, TermContAppealS, TermContAppealLw, KirbyFlagCopy, KindKirby, KindNana }
+    pub(super) enum C { TermContCliffClimb = CLIMB, TermContAppealU, TermContAppealS, TermContAppealLw, KirbyFlagCopy, KindKirby, KindNana, QuakeKindNone }
     fn konst(id: C) -> i32 { id as i32 }
     // TAUNT_ROWS
     pub(super) fn publish_appeal(body: usize, kind: i32) {
@@ -180,16 +195,34 @@ mod cpu {
         }
         STOCK.with(Cell::get)
     }
-    macro_rules! call_original { ($($arg:expr),*) => { original($($arg),*) }; }
+    fn motion_original(accessor: usize, motion: u64, a: f32, b: f32, c: bool, d: f32, e: bool, f: bool) -> u64 {
+        assert_eq!((accessor, a, b, c, d, e, f), (BODY, 4.0, 0.75, true, 2.0, false, true));
+        motion
+    }
+    fn quake_original(accessor: usize, kind: i32, pos: *const [f32; 3]) -> u64 {
+        assert_eq!(accessor, BODY);
+        assert_eq!(pos, &POSITION as *const [f32; 3]);
+        kind as u64
+    }
+    macro_rules! call_original {
+        ($accessor:expr, $term:expr) => { original($accessor, $term) };
+        ($accessor:expr, $kind:expr, $pos:expr) => { quake_original($accessor, $kind, $pos) };
+        ($accessor:expr, $motion:expr, $($arg:expr),+) => { motion_original($accessor, $motion, $($arg),+) };
+    }
+    macro_rules! cpu_event { ($($arg:tt)*) => {{ let _ = format_args!($($arg)*); }}; }
     macro_rules! cpu_event_on_change { ($id:expr, $slot:expr, $value:expr, $($arg:tt)*) => {{
         let _: (usize, usize, Option<u64>, _) = ($id, $slot, $value, format_args!($($arg)*));
     }}; }
     macro_rules! cpu_event_rearm { ($id:expr, $slot:expr) => { let _ = ($id, $slot); }; }
     mod ev { pub const CLIMB_DENIED: usize = 0; pub const TAUNT: usize = 1; }
-    mod counts_index { pub const TRANSITION_TERM: usize = 0; }
+    mod counts_index {
+        pub const TRANSITION_TERM: usize = 0;
+        pub const MOTION_CHANGE: usize = 1;
+        pub const QUAKE_POS: usize = 2;
+    }
     fn bump(_: usize) {}
     struct HookScope;
-    enum HookId { CpuTransitionTerm }
+    enum HookId { CpuTransitionTerm, CpuMotionChange, CpuQuakePos }
     impl HookScope { fn enter_hook(_: HookId) -> Self { Self } }
 
     #[derive(Clone, Copy)]
@@ -266,4 +299,36 @@ fn old_kirby_native_read_cannot_displace_the_new_practices_published_body() {
     let term = cpu::C::TermContAppealU as i32;
     assert!(unsafe { cpu::cpu_transition_term_hook(BODY, term) });
     assert!(!unsafe { cpu::cpu_transition_term_hook(BODY + 0x200, term) });
+}
+
+static POSITION: [f32; 3] = [3.0, 9.0, -2.0];
+
+fn keeps_stock_arguments_after_native_status_replaces_the_issuer(native: impl Fn() -> u64, stock: u64, live: u64) {
+    let _guard = SUITE.lock().unwrap_or_else(|error| error.into_inner());
+    for replacement in [Replacement::Outside, Replacement::Practice, Replacement::Entry] {
+        cpu::replace(Replacement::Practice);
+        assert_eq!(native(), live);
+        INTERRUPT.with(|slot| slot.set(Some((Probe::Status, replacement))));
+        assert_eq!(native(), stock);
+        assert!(INTERRUPT.with(Cell::get).is_none());
+        if matches!(replacement, Replacement::Outside) {
+            assert_eq!(native(), stock);
+            cpu::replace(Replacement::Practice);
+        }
+        assert_eq!(native(), live);
+    }
+}
+
+#[test]
+fn tech_motion_keeps_its_stock_arguments_if_the_issuer_is_replaced() {
+    keeps_stock_arguments_after_native_status_replaces_the_issuer(
+        || unsafe { cpu::cpu_motion_change_hook(BODY, 0x22aa, 4.0, 0.75, true, 2.0, false, true) }, 0x22aa, 0x33bb,
+    );
+}
+
+#[test]
+fn missed_tech_quake_keeps_its_stock_arguments_if_the_issuer_is_replaced() {
+    keeps_stock_arguments_after_native_status_replaces_the_issuer(
+        || unsafe { cpu::cpu_quake_pos_hook(BODY, 5, &POSITION) }, 5, cpu::C::QuakeKindNone as u64,
+    );
 }
