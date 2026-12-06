@@ -23,7 +23,7 @@ use crate::model::game_speed::{self as rules, hud, mode, native, table, Bytes, H
 use crate::model::lobby_speed::{self as lobby_rules, Cadence, LobbyPlan, PassNow};
 use crate::model::input_delay::Owners;
 use crate::model::notify::DEFAULT_COLOR;
-use crate::runtime::features::{native_loan::Word, notices};
+use crate::runtime::features::{native_loan::{BorrowAccess, Word}, notices};
 use crate::runtime::{game, published, scene};
 
 /// `main`'s base once every row passed the authoritative gate at boot, else 0: the only base this module forms an
@@ -44,6 +44,8 @@ static FLAG: Word = Word::new();
 static APPLIED: Word = Word::new();
 static SLOT: Word = Word::new();
 static MENU_SPEED: Word = Word::new();
+static MENU_ACCESS: BorrowAccess = BorrowAccess::new();
+static SIM_ACCESS: BorrowAccess = BorrowAccess::new();
 
 /// Record only the slots the speed rules actually write.
 struct TrackedTable<'a> { native: NativeTable, loans: &'a [Word; table::SLOTS] }
@@ -80,13 +82,19 @@ unsafe fn step_flag(base: usize) -> usize {
         .filter(|at| *at != 0 && *at < field::USER_ADDRESS_END).unwrap_or(0)
 }
 
+unsafe fn release_menu(base: usize) {
+    let at = if MENU_SPEED.held() && scene::is_native_training() {
+        pause_menu(base).map_or(0, |menu| menu + rules::SPEED_FIELD)
+    } else { 0 };
+    MENU_SPEED.restore(at, || (at as *const u32).read_volatile(), |original| (at as *mut u32).write_volatile(original));
+}
+
 unsafe fn release_training(base: usize) {
     let training = scene::is_native_training();
     let mode = if training && (SLOT.held() || APPLIED.held()) { mode_object(base).unwrap_or(0) } else { 0 };
-    let menu = if training && MENU_SPEED.held() { pause_menu(base).unwrap_or(0) } else { 0 };
     let addr = |owner: usize, offset| if owner == 0 { 0 } else { owner + offset };
     for (loan, at) in [(&RATE, base + native::RATE_CODE), (&UPDATES, base + native::UPDATE_RATE),
-        (&APPLIED, addr(mode, mode::APPLIED)), (&MENU_SPEED, addr(menu, rules::SPEED_FIELD))] {
+        (&APPLIED, addr(mode, mode::APPLIED))] {
         loan.restore(at, || (at as *const u32).read_volatile(), |original| (at as *mut u32).write_volatile(original));
     }
     for (loan, at) in [(&SLOT, addr(mode, mode::SLOT)), (&FLAG, if FLAG.held() && training { step_flag(base) } else { 0 })] {
@@ -253,6 +261,7 @@ pub(crate) unsafe fn training_tick() {
     let Some(code) = TRAINING_WANTED.peek(&scene::PRACTICE) else { return };
     let wanted = u32::from(code);
     let Some(base) = base() else { return };
+    let Some(_borrow) = MENU_ACCESS.enter(|| release_menu(base)) else { return };
     if place() != Some(Place::Training) {
         TRAINING_WANTED.take_if(&scene::PRACTICE, |v| v == code && scene::PRACTICE.owns(origin));
         return;
@@ -271,6 +280,7 @@ pub(crate) unsafe fn training_tick() {
     if TRAINING_WANTED.take_if(&scene::PRACTICE, |v| v == code && scene::PRACTICE.owns(origin)).is_none() {
         return;
     }
+    if scene::receipt() != Some(origin) { return; }
     MENU_SPEED.remember(menu + write.field, current, write.value);
     field::write_unchecked::<u32>(menu, write.field, write.value);
     // SAFETY: `game_speed.speed_text` passed its guard: `0x1bbbd30(menu, value, pane)`, as the setter calls it.
@@ -287,6 +297,7 @@ pub(crate) unsafe fn training_tick() {
     if let Some(kept) = kept {
         field::write_unchecked::<u32>(menu, rules::GLYPH_STYLE, kept);
     }
+    if scene::receipt() != Some(origin) { return; }
     hud_icon(base, menu, write.value);
     MODE_PENDING.post(&scene::PRACTICE, origin, write.value as u8);
     #[cfg(feature = "diag")]
@@ -326,6 +337,7 @@ pub(crate) fn training_apply() {
     let Some(code) = MODE_PENDING.peek(&scene::PRACTICE) else { return };
     let wanted = u32::from(code);
     let Some(base) = base() else { return };
+    let Some(_borrow) = SIM_ACCESS.enter(|| unsafe { release_training(base) }) else { return };
     if place() != Some(Place::Training) {
         MODE_PENDING.take_if(&scene::PRACTICE, |v| v == code && scene::PRACTICE.owns(origin));
         return;
@@ -337,7 +349,7 @@ pub(crate) fn training_apply() {
         return;
     }
     // SAFETY: native Training on P1's poll, a game thread; every address is formed from a row that passed at boot.
-    let outcome = unsafe { apply_now(base, wanted) };
+    let outcome = unsafe { apply_now(origin, base, wanted) };
     // A skip that may clear by itself (the battle's objects not yet there, state 11) keeps the value for the next poll,
     // unless a newer one came meanwhile (worker B's R8 finding: a skipped apply waited for the next pause). The log says
     // each skip once.
@@ -433,7 +445,7 @@ unsafe fn step_clear(base: usize, value: u32) {
 ///
 /// # Safety
 /// Native Training on a game thread (P1's poll), the game's pause menu closed.
-unsafe fn apply_now(base: usize, wanted: u32) -> Result<(u32, u8, ModeApply), &'static str> {
+unsafe fn apply_now(origin: scene::Session, base: usize, wanted: u32) -> Result<(u32, u8, ModeApply), &'static str> {
     let speed = Speed::from_value(wanted).ok_or("value")?;
     let menu = pause_menu(base).ok_or("no menu")?;
     if field::read::<u32>(menu, rules::SPEED_FIELD) != Some(wanted) {
@@ -450,6 +462,7 @@ unsafe fn apply_now(base: usize, wanted: u32) -> Result<(u32, u8, ModeApply), &'
     let applied = field::read_unchecked::<u32>(object, mode::APPLIED);
     let slot = field::read_unchecked::<u8>(object, mode::SLOT);
     let mut slow = TrackedTable { native: NativeTable(slow_at), loans: &TRAINING_SLOTS };
+    if scene::receipt() != Some(origin) { return Err("session ended"); }
     let done = rules::mode_apply(speed, applied, slot, &mut slow).ok_or("applied already")?;
     APPLIED.remember(object + mode::APPLIED, applied, done.value);
     SLOT.remember(object + mode::SLOT, u32::from(slot), u32::from(done.slot));
@@ -677,7 +690,8 @@ fn release_lobby_slot() {
 pub(crate) fn practice_changed() {
     LOBBY_WANTED.store(Speed::X1 as u32, Ordering::Release);
     if let Some(base) = base() { unsafe {
-        release_training(base);
+        MENU_ACCESS.retire(|| release_menu(base));
+        SIM_ACCESS.retire(|| release_training(base));
     } }
     session_clear();
 }

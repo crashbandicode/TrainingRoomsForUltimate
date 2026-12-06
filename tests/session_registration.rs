@@ -92,8 +92,9 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         ("tech::end_practice", &["START.store(false", "RUNNING.store(false", "release_camera_requests()"][..]),
         ("edge_juggle::end_practice", &["stopped()", "START.store(0", "practice_cpu::end_practice()"][..]),
         ("game_speed::practice_changed", &["release_training(base)", "session_clear()"][..]),
-        ("game_speed::release_training", &["scene::is_native_training()", "mode_object(base)", "pause_menu(base)",
+        ("game_speed::release_training", &["scene::is_native_training()", "mode_object(base)",
             "loan.restore(at", "TRAINING_SLOTS.iter().any(Word::held)", "release_slots(&TRAINING_SLOTS, table)"][..]),
+        ("game_speed::release_menu", &["MENU_SPEED.held()", "scene::is_native_training()", "pause_menu(base)", "MENU_SPEED.restore(at"][..]),
         ("game_speed::release_slots", &["if table == 0 { 0 }", "loan.restore(at", ".write_volatile(original as u16)"][..]),
         ("cpu_level::end_practice", &["DRILL_PARTNER_HELD.store(false", "DRILL_APPLIED.store(false"][..]),
         ("chords::end_practice", &["DEPARTED.store(true", "PENDING.store(false"][..]),
@@ -256,4 +257,24 @@ fn native_word_does_not_read_replaced_owners_or_overwrite_a_new_native_value() {
     loan.remember(0x2000, replacement.replace(5), 5);
     assert!(loan.restore(0x2000, || replacement.get(), |original| replacement.set(original)));
     assert_eq!(replacement.get(), 10, "a new native writer resets the baseline, even at the same address");
+}
+
+#[test]
+fn native_loan_departure_between_remember_and_store_is_returned_by_the_writer() {
+    let access = native_loan::BorrowAccess::new();
+    let loan = Word::new();
+    let native = std::cell::Cell::new(7);
+    let restore = || { loan.restore(16, || native.get(), |old| native.set(old)); };
+    let held = access.enter(restore).unwrap();
+    loan.remember(16, native.get(), 2);
+    access.retire(restore);
+    assert!(access.enter(restore).is_none());
+    native.set(2);
+    drop(held);
+    assert_eq!(native.get(), 7);
+    let next = access.enter(restore).unwrap();
+    loan.remember(16, native.replace(4), 4);
+    drop(next);
+    access.retire(restore);
+    assert_eq!(native.get(), 7);
 }
