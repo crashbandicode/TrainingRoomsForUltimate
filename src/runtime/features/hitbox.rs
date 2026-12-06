@@ -251,7 +251,7 @@ pub fn eggs_reset() {
 /// Player 1's pass (entry 0, Ice Climbers' Nana too) steps the run: the clock, the egg, its pills against the egg. It runs
 /// ahead of the visualizer's Off return, so it does not depend on Hitbox Visualization. Off, no run, an ended run and every
 /// other fighter make no game call.
-unsafe fn eggs_pass(fighter: usize, origin: scene::Session) -> Option<()> {
+unsafe fn eggs_pass(fighter: usize, origin: scene::Session, kept_cursor: &mut Option<usize>) -> Option<()> {
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Eggs);
     let mut state = RUN.lock();
     let seed = EGG_START.swap(false, Ordering::AcqRel).then(seed);
@@ -285,7 +285,7 @@ unsafe fn eggs_pass(fighter: usize, origin: scene::Session) -> Option<()> {
         super::notices::clear(NOTICE_ID);
     }
     if entry != 0 {
-        return eggs_cpu(run, streak, cpu_streak_dirty, fighter, entry, origin);
+        return eggs_cpu(run, streak, cpu_streak_dirty, fighter, entry, origin, kept_cursor);
     }
     // Any menu over the game holds the clock: the plugin's, the game's own pause menu (the fighters' frames run on under
     // it: Eden wa-eggs-07bae4c1-1, E11) and the waiting room's busy native UI.
@@ -671,6 +671,7 @@ unsafe fn eggs_cpu(
     fighter: usize,
     entry: i32,
     origin: scene::Session,
+    kept_cursor: &mut Option<usize>,
 ) -> Option<()> {
     run.cpu_target().then_some(())?;
     let primary = [1, LOBBY_CPU_ENTRY][usize::from(scene::current()? == Scene::Lobby)];
@@ -733,7 +734,7 @@ unsafe fn eggs_cpu(
     // The game turns the placed CPU's tag flag off in the air: while TR owns the placement and the body is shown, the CPU frame
     // wrapper writes it on again right after this pass (`hide_cpu::write_kept_cursor`).
     if scene::receipt() != Some(origin) { return None; }
-    super::hide_cpu::keep_cursor(fighter, eggs::keeps_cursor(moved, super::hide_cpu::hidden()));
+    *kept_cursor = eggs::keeps_cursor(moved, super::hide_cpu::hidden()).then_some(at);
     let ([x, y], put) = moved?;
     state_natives::set_pos(at, &state_natives::Vector3f { x, y, z: 0.0 });
     if scene::receipt() != Some(origin) { return None; }
@@ -2000,7 +2001,7 @@ unsafe fn fighter_launch(accessor: usize) -> crate::model::spots::Launch {
 ///
 /// # Safety
 /// `fighter` is the fighter object the game just ran a frame of.
-pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
+pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>, kept_cursor: &mut Option<usize>) {
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
@@ -2008,7 +2009,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     let Some(origin) = origin.filter(|s| scene::receipt() == Some(*s)) else { return };
     super::egg_zone::frame(fighter);
     if scene::receipt() != Some(origin) { return; }
-    eggs_pass(fighter, origin);
+    eggs_pass(fighter, origin, kept_cursor);
     let accessor = natives::fighter_accessor(fighter);
     if accessor == 0 {
         return;

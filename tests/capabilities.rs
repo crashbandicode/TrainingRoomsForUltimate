@@ -932,14 +932,14 @@ fn ui_tech_frame_is_once_after_adapter_and_independent_of_hitbox() {
         assert_eq!(positions.len(), 1, "one dispatch: {snippet}");
         positions[0]
     };
-    let hitbox = position("unsafe { crate::runtime::features::hitbox::frame(a0, origin) };");
+    let hitbox = position("unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };");
     let adapter = position("unsafe { super::tech_adapter::frame(a0, receipt) };");
     let ui = position("unsafe { crate::runtime::features::tech::frame(a0) };");
     assert!(hitbox < adapter && adapter < ui);
     // The calls are sibling statements: no Hitbox condition encloses either Tech pass.
     // Checking the complete interval also rejects a newly inserted early return.
     assert_eq!(&body[adapter..ui], callgraph::lex("unsafe { super::tech_adapter::frame(a0, receipt) };"));
-    assert_eq!(&body[hitbox..adapter], callgraph::lex("unsafe { crate::runtime::features::hitbox::frame(a0, origin) };"));
+    assert_eq!(&body[hitbox..adapter], callgraph::lex("unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };"));
     let (_, reached) = a.reach(frame);
     assert!(reached.contains("tech::frame"));
     let boundary = BOUNDARIES.iter().find(|b| b.function == "tech::frame").unwrap();
@@ -963,7 +963,7 @@ fn edge_releases_before_the_shared_hb1_player_sample() {
     let body = &a.graph.funcs[a.graph.find("cpu::on_frame")[0]].body;
     let sequence = callgraph::lex(
         "unsafe { super::edge_juggle::frame(a0) };
-         unsafe { crate::runtime::features::hitbox::frame(a0, origin) };",
+         unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };",
     );
     assert!(
         body.windows(sequence.len()).any(|calls| calls == sequence),

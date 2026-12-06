@@ -370,3 +370,25 @@ fn hide_cpu_body_tag_panel_share_one_decision() {
         }
     }
 }
+#[test]
+fn completed_cpu_frame_never_acts_on_a_reused_body_or_its_fresh_entry() {
+    let mut cpu = cpu(&[]);
+    let roles = &mut cpu.roles;
+    roles.observe_scene(Some(Scene::Training));
+    let first = roles.receipt(1).unwrap();
+    let leader = FighterKey::new(1, false).unwrap();
+    assert!(roles.set(first, 0x1234, leader));
+    assert!(roles.owns_accessor(first, 0x1234));
+    assert!(!roles.owns_accessor(first, 0x4321));
+    roles.retire_entry(1);
+    let next = roles.receipt(1).unwrap();
+    assert!(roles.set(next, 0x1234, leader));
+    assert!(!roles.owns_accessor(first, 0x1234));
+    assert!(roles.owns_accessor(next, 0x1234));
+    roles.observe_scene(None);
+    roles.observe_scene(Some(Scene::Training));
+    let renewed = roles.receipt(1).unwrap();
+    assert!(roles.set(renewed, 0x1234, leader));
+    assert!(!roles.owns_accessor(next, 0x1234));
+    assert!(roles.owns_accessor(renewed, 0x1234));
+}

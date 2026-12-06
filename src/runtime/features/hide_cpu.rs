@@ -19,7 +19,8 @@ use crate::model::cpu::role::FighterKey;
 use crate::model::cpu::state::Cpu;
 use crate::model::hitbox_orbs::{DrawHide, HIDDEN_WORDS};
 use crate::model::seq_cell::SeqCell;
-use crate::runtime::features::notices;
+use crate::runtime::features::{cpu::FrameOwner, notices};
+use crate::runtime::scene::{Request, PRACTICE};
 use crate::runtime::game::{self, natives};
 use crate::runtime::seams::seam_install::gate;
 
@@ -43,7 +44,7 @@ static BASE: AtomicUsize = AtomicUsize::new(0);
 /// A practice game asked for the CPU to be hidden (`hide`).
 pub(crate) static REQUEST: AtomicBool = AtomicBool::new(false);
 /// A CPU body was hidden by its last step.
-static HIDDEN: AtomicBool = AtomicBool::new(false);
+static HIDDEN: Request = Request::new();
 /// The entries whose HUD panel is hidden, one bit each (`Cpu::hidden_panels`), for the `info_melee` tick.
 static PANELS: AtomicU8 = AtomicU8::new(0);
 /// The CPU guard serializes writers. First half: live accessors. Second half: full IDs, plus one for ID zero.
@@ -92,12 +93,9 @@ pub(crate) fn panels() -> u8 {
     PANELS.load(Ordering::Acquire)
 }
 
-/// The fighter object whose player tag the Eggs-ercise CPU target's pass wants kept on this tick (`keep_cursor`), else 0.
-static KEPT: AtomicUsize = AtomicUsize::new(0);
-
 /// Whether a CPU body was hidden by its last step (the hide step's off-write owns its tag then).
 pub(crate) fn hidden() -> bool {
-    HIDDEN.load(Ordering::Acquire)
+    HIDDEN.peek(&PRACTICE) == Some(1)
 }
 
 /// `HitModule::set_whole(normal)` on `accessor`, through the hide step's guarded row: the scrub's pose starts
@@ -109,31 +107,18 @@ pub(crate) fn hidden() -> bool {
 /// The game thread, on the frame of the fighter `accessor` belongs to.
 pub(crate) unsafe fn hurtbox_normal(accessor: usize) {
     let base = BASE.load(Ordering::Acquire);
-    if base == 0 || HIDDEN.load(Ordering::Acquire) { return; }
+    if base == 0 || hidden() { return; }
     let Some((_, offset, _, [a, b])) = NATIVES.into_iter().find(|(label, ..)| *label == "hide_cpu.hurtbox") else { return };
     let call: extern "C" fn(usize, usize, usize) = std::mem::transmute(base + offset);
     call(accessor, a, b);
 }
 
-/// From the CPU target's pass (`hitbox::eggs_cpu`): `keep` (`eggs::keeps_cursor`) asks for `fighter`'s tag flag to be written
-/// on right after this pass. It only stores a value; the write is `write_kept_cursor`'s.
-pub(crate) fn keep_cursor(fighter: usize, keep: bool) {
-    KEPT.store(fighter * usize::from(keep), Ordering::Release);
-}
-
-/// From the CPU frame wrapper right after the hitbox pass of `fighter`: when that pass asked for it, write `FLAG_CURSOR` = true
-/// (`flag`, from the game's constant table; `UNRESOLVED` skips it) through package 2's guarded `WorkModule::set_flag`, the call the
-/// hide step's tag write uses. Taken once: a tick whose pass asked for nothing writes nothing.
-///
-/// # Safety
-/// The game thread, with `fighter` the fighter object the game just ran a frame of.
-pub(crate) unsafe fn write_kept_cursor(fighter: usize, flag: i32) {
-    if fighter == 0 || flag == UNRESOLVED || KEPT.compare_exchange(fighter, 0, Ordering::AcqRel, Ordering::Acquire).is_err() {
-        return;
-    }
-    let accessor = natives::fighter_accessor(fighter);
-    if accessor != 0 {
-        natives::set_flag(accessor, true, flag);
+/// Restore the tag requested by this invocation's Eggs CPU pass, on its original live body.
+pub(super) unsafe fn write_kept_cursor(owner: FrameOwner, flag: i32) {
+    if flag != UNRESOLVED {
+        if let Some(accessor) = owner.accessor() {
+            natives::set_flag(accessor, true, flag);
+        }
     }
 }
 
@@ -151,9 +136,8 @@ pub fn hide(on: bool) {
 
 pub(super) fn end_practice() {
     restore();
-    HIDDEN.store(false, Ordering::Release);
+    HIDDEN.clear();
     PANELS.store(0, Ordering::Release);
-    KEPT.store(0, Ordering::Release);
 }
 
 /// The practice game ended: the CPU is as the Hide CPU row says.
@@ -163,7 +147,7 @@ pub fn restore() {
 
 /// Play on CPU while the CPU is hidden is refused, with the notice (SPEC-eggsercise V2.6).
 pub(crate) fn refuses_play() -> bool {
-    let hidden = HIDDEN.load(Ordering::Acquire);
+    let hidden = hidden();
     if hidden {
         notices::refuse(hide::refusal(REQUEST.load(Ordering::Acquire)));
     }
@@ -173,19 +157,21 @@ pub(crate) fn refuses_play() -> bool {
 /// Do one body's step. `tag` is the two cursor flags' ids from the game's constant table (`UNRESOLVED` skips one).
 ///
 /// # Safety
-/// The game thread, with `accessor` the module accessor of a live fighter.
-pub(crate) unsafe fn apply(accessor: usize, step: Option<bool>, tag: [i32; 2]) {
+/// The game thread, with `owner` from the CPU frame that produced this step.
+pub(super) unsafe fn apply(owner: FrameOwner, step: Option<bool>, tag: [i32; 2]) -> Option<()> {
     let base = BASE.load(Ordering::Acquire);
-    let Some(hidden) = step.filter(|_| base != 0) else { return };
-    HIDDEN.store(hidden, Ordering::Release);
+    let Some(hidden) = step.filter(|_| base != 0) else { return Some(()) };
+    owner.accessor()?;
+    HIDDEN.post(&PRACTICE, owner.session, u8::from(hidden));
     for (_, offset, hid, vis) in NATIVES {
         let [a, b] = if hidden { hid } else { vis };
         let call: extern "C" fn(usize, usize, usize) = std::mem::transmute(base + offset);
-        call(accessor, a, b);
+        call(owner.accessor()?, a, b);
     }
     if let Some(shown) = hide::tag(step) {
         for flag in tag.into_iter().filter(|&flag| flag != UNRESOLVED) {
-            natives::set_flag(accessor, shown, flag);
+            natives::set_flag(owner.accessor()?, shown, flag);
         }
     }
+    Some(())
 }

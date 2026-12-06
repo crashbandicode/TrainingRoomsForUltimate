@@ -342,8 +342,8 @@ fn interrupted_numbered_save_preserves_the_previous_pair_for_the_writer() {
 #[test]
 fn eggs_and_targets_keep_the_callback_origin_through_native_effects() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
-    ordered(fun(&graph, "cpu::on_frame"), &["let origin =", "original(a0", "btt::frame(a0, origin)", "hitbox::frame(a0, origin)"]);
-    ordered(fun(&graph, "hitbox::eggs_cpu"), &["scene::receipt() != Some(origin)", "keep_cursor", "state_natives::set_pos",
+    ordered(fun(&graph, "cpu::on_frame"), &["let origin =", "original(a0", "btt::frame(a0, origin)", "hitbox::frame(a0, origin, &mut kept_cursor)"]);
+    ordered(fun(&graph, "hitbox::eggs_cpu"), &["scene::receipt() != Some(origin)", "*kept_cursor = eggs::keeps_cursor", "state_natives::set_pos",
         "scene::receipt() != Some(origin)", "clear_speed_all", "scene::receipt() != Some(origin)", "state_natives::heal",
         "scene::receipt() != Some(origin)", "state_natives::status_request"]);
     for name in ["hitbox::eggs_pass", "btt::frame"] {
@@ -492,4 +492,26 @@ fn held_item_native_effects_keep_the_issuing_practice_after_native_calls() {
         ("character_items::restore_timers", &["held(body) == Some((id, item))", "if !current()", "WorkModule::set_int(item, lifetime", "if !current()", "WorkModule::set_int(item, fuse"][..]),
         ("character_items::requeue", &["PENDING.lock()", "PRACTICE.owns(request.origin)", "*pending = Some(request)"][..]),
     ] { ordered(fun(&graph, name), expressions); }
+}
+
+#[test]
+fn cpu_native_writes_revalidate_the_pre_original_frame_and_practice() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "cpu::on_frame"), &["let origin =", "original(a0", "let mut kept_cursor = None",
+        "hitbox::frame(a0, origin, &mut kept_cursor)", "(kept_cursor, receipt, origin)", "write_kept_cursor(FrameOwner { session, frame, accessor }"]);
+    ordered(fun(&graph, "hitbox::eggs_cpu"), &["scene::receipt() != Some(origin)", "*kept_cursor = eggs::keeps_cursor"]);
+    ordered(fun(&graph, "hide_cpu::write_kept_cursor"), &["owner.accessor()", "natives::set_flag(accessor, true, flag)"]);
+    ordered(fun(&graph, "hide_cpu::apply"), &["HIDDEN.post(&PRACTICE, owner.session", "for (_, offset, hid, vis) in NATIVES",
+        "call(owner.accessor()?", "natives::set_flag(owner.accessor()?"]);
+    for (name, sites) in [
+        ("cpu::apply", &["set_flag", "change_status_request"][..]),
+        ("cpu::apply_defence", &["add_clatter_time", "req_on_joint"]),
+        ("cpu::apply_mash", &["set_flag", "pos_x", "pos_y", "effect_req"]),
+        ("cpu::apply_tech", &["change_status_force", "set_float", "set_whole", "set_visible_kind"]),
+    ] {
+        for site in sites {
+            assert!(find(&fun(&graph, name).body, &format!("natives::{site}(owner.accessor()?" )).is_some(), "{name}: {site}");
+        }
+    }
+    ordered(fun(&graph, "recorder::begin_playback"), &["owner.accessor().is_none()", "rr_host::slot_start_ledge"]);
 }

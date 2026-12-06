@@ -568,9 +568,10 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
         // SPEC-core-06: the hitbox visualizer's pass (a readiness boundary: nothing until boot installed it), after the combo and
         // before the save states (SPEC-core-01 §5.2).
         unsafe { let _ = super::btt::frame(a0, origin); }
+        let mut kept_cursor = None;
         // Open the live Edge plan before HB1 samples P1 for its first CPU think.
         unsafe { super::edge_juggle::frame(a0) };
-        unsafe { crate::runtime::features::hitbox::frame(a0, origin) };
+        unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };
         // Product hold/restore uses the existing post-native seam and fresh lifetime receipt.
         unsafe { super::tech_adapter::frame(a0, receipt) };
         unsafe { crate::runtime::features::tech::frame(a0) };
@@ -592,8 +593,10 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
             unsafe { super::btt_camera::frame(origin, want_camera) };
         }
         // The Eggs-ercise CPU target's player tag: the game turns its flag off for the placed CPU, so when the pass just run asked
-        // for it (`hide_cpu::keep_cursor`) the flag is written on again, the one write after the placement.
-        unsafe { hide_cpu::write_kept_cursor(a0, konst(C::WorkFlagCursor)) };
+        // for it, the flag is written on again, the one write after the placement.
+        if let (Some(accessor), Some(frame), Some(session)) = (kept_cursor, receipt, origin) {
+            unsafe { hide_cpu::write_kept_cursor(FrameOwner { session, frame, accessor }, konst(C::WorkFlagCursor)) };
+        }
         // Package 3: the save-state step runs on the same per-fighter callback, after the CPU's.
         {
             let _state = HookScope::enter_hook(HookId::StateFrame);
@@ -667,6 +670,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
         }
         return;
     }
+    let Some(session) = origin.filter(|s| crate::runtime::scene::receipt() == Some(*s)) else { return };
     let Some(receipt) = receipt.filter(|_| current_frame) else { return };
     let scene = scene_now.unwrap_or(Scene::Training);
     let lobby = scene == Scene::Lobby;
@@ -708,7 +712,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
     let trap = super::edge_juggle::trap_options(accessor);
 
     let out = with(|cpu| {
-        if !cpu.roles.set(receipt, accessor, key) { return None; }
+        if !crate::runtime::scene::PRACTICE.owns(session) || !cpu.roles.set(receipt, accessor, key) { return None; }
         let facts = FrameFacts {
             status,
             prev_status,
@@ -776,7 +780,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
             crate::model::cpu::hide::tag(out.vanish),
             hide_cpu::panels()
         );
-        apply(accessor, out);
+        let _ = apply(FrameOwner { session, frame: receipt, accessor }, out);
     }
     #[cfg(feature = "diag")]
     counts::report_if_due();
@@ -882,89 +886,110 @@ unsafe fn tech_facts(accessor: usize, status: i32, primary: bool) -> TechFacts {
     tech
 }
 
+/// The original practice and native fighter entry that produced this decision.
+#[derive(Clone, Copy)]
+pub(super) struct FrameOwner {
+    pub(super) session: crate::runtime::scene::Session,
+    frame: FrameReceipt,
+    accessor: usize,
+}
+
+impl FrameOwner {
+    pub(super) fn accessor(self) -> Option<usize> {
+        if crate::runtime::scene::receipt() != Some(self.session) { return None; }
+        let current = CPU.try_lock().is_some_and(|guard| guard.as_ref().is_some_and(|cpu|
+            cpu.roles.owns_accessor(self.frame, self.accessor)));
+        (current && crate::runtime::scene::PRACTICE.owns(self.session)).then_some(self.accessor)
+    }
+}
+
 /// Do what the frame asked, with no lock held: the core's own requests, then each feature's, each behind its
 /// own install flag.
-unsafe fn apply(accessor: usize, out: FrameOut) {
-    hide_cpu::apply(accessor, out.vanish, [konst(C::WorkFlagCursor), konst(C::WorkFlagNameCursor)]);
+unsafe fn apply(owner: FrameOwner, out: FrameOut) -> Option<()> {
+    hide_cpu::apply(owner, out.vanish, [konst(C::WorkFlagCursor), konst(C::WorkFlagNameCursor)])?;
     if let Some(value) = out.stale_flag {
         let flag = konst(C::WorkFlagDisableEscapePenalty);
         if flag != UNRESOLVED {
-            natives::set_flag(accessor, value, flag);
+            natives::set_flag(owner.accessor()?, value, flag);
         }
         cpu_event!("stale_flag value={value} resolved={}", flag != UNRESOLVED);
     }
-    apply_defence(accessor, &out);
+    apply_defence(owner, &out)?;
     if let Some(status) = out.request_status {
-        cpu_event!("request_status status={status} from={}", natives::status_kind(accessor));
-        natives::change_status_request(accessor, status);
+        cpu_event!("request_status status={status} from={}", natives::status_kind(owner.accessor()?));
+        natives::change_status_request(owner.accessor()?, status);
     }
-    apply_mash(accessor, &out);
-    apply_tech(accessor, &out);
+    apply_mash(owner, &out)?;
+    apply_tech(owner, &out)?;
     // A playback request goes straight to the recorder (package 4's `request_playback`): the one path.
     if let Some(start) = out.playback {
-        recorder::request_playback(start);
+        recorder::request_playback(owner, start);
         cpu_event!("playback_request slot={} ledge={}", start.slot, start.ledge);
     }
+    Some(())
 }
 
 /// SPEC-cpu-02: the clatter.
-unsafe fn apply_defence(accessor: usize, out: &FrameOut) {
+unsafe fn apply_defence(owner: FrameOwner, out: &FrameOut) -> Option<()> {
     if !DEFENCE_ON.load(Ordering::Acquire) {
-        return;
+        return Some(());
     }
     if let Some(delta) = out.clatter {
-        cpu_event!("clatter delta={delta:.3} status={}", natives::status_kind(accessor));
-        natives::add_clatter_time(accessor, delta);
+        cpu_event!("clatter delta={delta:.3} status={}", natives::status_kind(owner.accessor()?));
+        natives::add_clatter_time(owner.accessor()?, delta);
         let attributes = CLATTER_EFFECT_ATTRIBUTES.load(Ordering::Acquire);
         if attributes != 0 {
-            natives::req_on_joint(accessor, hash40("sys_clatter"), hash40("hip"), 1.0, attributes);
+            natives::req_on_joint(owner.accessor()?, hash40("sys_clatter"), hash40("hip"), 1.0, attributes);
         }
     }
+    Some(())
 }
 
 /// SPEC-cpu-01: the fast fall.
-unsafe fn apply_mash(accessor: usize, out: &FrameOut) {
+unsafe fn apply_mash(owner: FrameOwner, out: &FrameOut) -> Option<()> {
     if !MASH_ON.load(Ordering::Acquire) {
-        return;
+        return Some(());
     }
     if out.fast_fall {
-        cpu_event!("fast_fall from={}", natives::status_kind(accessor));
+        cpu_event!("fast_fall from={}", natives::status_kind(owner.accessor()?));
         let dive = konst(C::WorkFlagReserveDive);
         if dive != UNRESOLVED {
-            natives::set_flag(accessor, true, dive);
+            natives::set_flag(owner.accessor()?, true, dive);
         }
         let attribute = konst(C::EffectConcludeStatus);
         if attribute != UNRESOLVED {
-            let pos = [natives::pos_x(accessor), natives::pos_y(accessor), 0.0];
-            natives::effect_req(accessor, FLASH_EFFECT.load(Ordering::Acquire), &pos, &[0.0; 3], 2.0, (0, 0, true, attribute));
+            let pos = [natives::pos_x(owner.accessor()?), natives::pos_y(owner.accessor()?), 0.0];
+            natives::effect_req(owner.accessor()?, FLASH_EFFECT.load(Ordering::Acquire), &pos, &[0.0; 3], 2.0, (0, 0, true, attribute));
         }
     }
+    Some(())
 }
 
 /// SPEC-cpu-04: the forced status, the cursor and the hidden model and effects of a tech animation.
-unsafe fn apply_tech(accessor: usize, out: &FrameOut) {
+unsafe fn apply_tech(owner: FrameOwner, out: &FrameOut) -> Option<()> {
     if !TECH_ON.load(Ordering::Acquire) {
-        return;
+        return Some(());
     }
     if let Some(status) = out.force_status {
-        cpu_event!("force_status status={status} from={}", natives::status_kind(accessor));
-        natives::change_status_force(accessor, status, true);
+        cpu_event!("force_status status={status} from={}", natives::status_kind(owner.accessor()?));
+        natives::change_status_force(owner.accessor()?, status, true);
     }
     let cursor = konst(C::WorkFloatCursorOffsetY);
     if let (Some(value), true) = (out.hide.cursor, cursor != UNRESOLVED) {
         cpu_event!("hide cursor={value:.1}");
-        natives::set_float(accessor, value, cursor);
+        natives::set_float(owner.accessor()?, value, cursor);
     }
     if let Some(visible) = out.hide.model_visible {
         cpu_event!("hide model_visible={visible}");
-        natives::set_whole(accessor, visible);
+        natives::set_whole(owner.accessor()?, visible);
     }
     if out.hide.hide_effects {
-        cpu_event!("hide effects status={}", natives::status_kind(accessor));
+        cpu_event!("hide effects status={}", natives::status_kind(owner.accessor()?));
         for effect in &TECH_EFFECTS {
-            natives::set_visible_kind(accessor, effect.load(Ordering::Acquire), false);
+            natives::set_visible_kind(owner.accessor()?, effect.load(Ordering::Acquire), false);
         }
     }
+    Some(())
 }
 /// Replace the on-frame vtable slot with the wrapper. Only after the slot and the original passed
 /// their guards (`boot`).

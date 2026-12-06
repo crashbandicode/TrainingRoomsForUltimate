@@ -573,10 +573,11 @@ unsafe fn chord_step(session: scene::Session, body: Body) -> bool {
     recording_host::cpu_role_after_chord()
 }
 
-unsafe fn begin_playback(slot: u8, facing: i8, ledge: bool) {
+unsafe fn begin_playback(owner: super::cpu::FrameOwner, slot: u8, facing: i8, ledge: bool) {
     let catch = ledge && STATUS_CLIFF_CATCH.load(Ordering::Acquire) != UNRESOLVED && cpu_body().is_some_and(|b| {
-        game::natives::status_kind(b.accessor) == STATUS_CLIFF_CATCH.load(Ordering::Acquire)
+        owner.accessor().is_some() && game::natives::status_kind(b.accessor) == STATUS_CLIFF_CATCH.load(Ordering::Acquire)
     });
+    if owner.accessor().is_none() { return; }
     let result = rr_host::slot_start_ledge(slot, facing, ledge.then_some(catch));
     match result {
         Ok(Some(started)) => event("playback_shortcut", "slot", i64::from(started.slot), "frames", i64::from(started.frames)),
@@ -616,8 +617,8 @@ pub fn swallow_p1(frames: u8) {
 // ---- entry points for the other features ---------------------------------------------------------------
 
 /// A playback the CPU behaviours ask for (the ledge options, SPEC-cpu-03): `FrameOut::playback`.
-pub fn request_playback(start: PlaybackStart) {
-    if !ENABLED.load(Ordering::Acquire) {
+pub(super) fn request_playback(owner: super::cpu::FrameOwner, start: PlaybackStart) {
+    if !ENABLED.load(Ordering::Acquire) || owner.accessor().is_none() {
         return;
     }
     // SAFETY: called from the CPU runtime's frame wrapper on a live CPU body.
@@ -626,8 +627,10 @@ pub fn request_playback(start: PlaybackStart) {
         if !load_consts() {
             return;
         }
+        if owner.accessor().is_none() { return; }
         let facing = facing_of(natives::lr(body.accessor));
-        begin_playback(start.slot, facing, start.ledge);
+        if owner.accessor().is_none() { return; }
+        begin_playback(owner, start.slot, facing, start.ledge);
     }
 }
 
