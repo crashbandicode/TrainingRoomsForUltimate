@@ -86,6 +86,10 @@ const BOUNDARIES: &[Boundary] = &[
     // Returning the two original fighter flags is a StateCore operation. Its own first condition checks the same boot grant.
     Boundary { function: "wing::end", owner: Some(Feature::StateCore), gate: Gate::Flag("ACTIVE") },
     Boundary { function: "states::frame", owner: Some(Feature::StateCore), gate: Gate::Flag("ACTIVE") },
+    // The optional hide/cursor loans own these calls when their matching grants were available.
+    // The non-cursor fields still return when the optional cursor calls were unavailable.
+    Boundary { function: "hide_cpu_tags::return_body_fields", owner: None, gate: Gate::Flag("identity_grants") },
+    Boundary { function: "hide_cpu_tags::set_flag", owner: None, gate: Gate::Flag("cursor_grants") },
     // The frame wrapper's per-feature facts and appliers: each checks its feature's install flag first.
     Boundary { function: "cpu::frame_advantage", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
     Boundary { function: "cpu::mash_facts", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },

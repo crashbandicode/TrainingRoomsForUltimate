@@ -45,6 +45,7 @@ impl Tags {
     }
 
     unsafe fn return_body_fields(self, slot: usize) {
+        if !identity_grants() { return; }
         let base = super::BASE.load(Ordering::Acquire);
         if base != 0 {
             super::hide::return_body(self.hidden, &super::NATIVES, || self.same_body(slot), |offset, [a, b]| {
@@ -52,6 +53,7 @@ impl Tags {
                 call(self.accessor, a, b);
             });
         }
+        if !cursor_grants() { return; }
         let ids = [C::WorkFlagCursor, C::WorkFlagNameCursor].map(konst);
         for (flag, change) in ids.into_iter().zip(self.flags) {
             let Some(change) = change else { continue };
@@ -75,6 +77,10 @@ impl Body {
 
 pub(super) fn identity_grants() -> bool {
     game::granted(sites_pkg3::STATE_OBJECT_IS_ACTIVE_OFFSET) && game::granted(sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET)
+}
+
+fn cursor_grants() -> bool {
+    game::granted(sites_pkg2::WORK_IS_FLAG_OFFSET) && game::granted(sites_pkg2::WORK_SET_FLAG_OFFSET)
 }
 
 unsafe fn with_record(owner: FrameOwner, action: impl FnOnce(&mut Tags) -> Option<()>) -> Option<()> {
@@ -102,7 +108,7 @@ unsafe fn with_record(owner: FrameOwner, action: impl FnOnce(&mut Tags) -> Optio
 }
 
 unsafe fn set_flag(record: &mut Tags, owner: FrameOwner, index: usize, flag: i32, shown: bool) -> Option<()> {
-    if !game::granted(sites_pkg2::WORK_IS_FLAG_OFFSET) || !game::granted(sites_pkg2::WORK_SET_FLAG_OFFSET) { return Some(()); }
+    if !cursor_grants() { return Some(()); }
     let observed = natives::is_flag(owner.accessor()?, flag);
     natives::set_flag(owner.accessor()?, shown, flag);
     record.flags[index] = TagFlag::after_write(record.flags[index], observed, shown);
