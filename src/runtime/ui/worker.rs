@@ -681,6 +681,18 @@ pub(crate) fn menu_session() -> Option<crate::runtime::scene::Session> {
     crate::runtime::scene::PRACTICE.current().filter(|s| s.serial() == stamp)
 }
 
+/// Resolve the Recording question before publishing the first frame or draining the next poll.
+fn restore_open_question(s: &mut Session) {
+    if s.phase != Phase::Clip && LAYOUT_READY.load(Ordering::Acquire) {
+        let recording = named_macros::recording_fighter_question_up();
+        if recording || (s.phase == Phase::Prompt && !named_macros::fighter_prompt_up()) {
+            // OPEN already holds the pad, including when a standalone question raced the chord.
+            PROMPT.store(false, Ordering::Release);
+            s.phase = if recording { Phase::Panel } else { Phase::Menu };
+        }
+    }
+}
+
 fn handle(event: Event, s: &mut Session) {
     if event == Event::Open {
         OPENED_IN.store(OPEN_REQUEST.load(Ordering::Acquire), Ordering::Release);
@@ -710,6 +722,7 @@ fn handle(event: Event, s: &mut Session) {
         refresh_recording(s);
         // Then the folders are listed in the worker's passes, to see files copied onto the card outside TR.
         s.catalog.check();
+        restore_open_question(s);
         publish_frame(s);
         publish_jumps(s);
         if crate::runtime::export::wanted() {
@@ -726,7 +739,11 @@ fn handle(event: Event, s: &mut Session) {
     let buttons = packet.presses(menu);
     for button in buttons {
         if INPUT.generation() != s.input_generation { break; }
+        let answering = matches!(s.phase, Phase::Panel | Phase::Prompt)
+            && matches!(button, Button::A | Button::B) && named_macros::fighter_prompt_up();
         press(button, s);
+        // An answer hands the pad back on the next physical poll.
+        if answering && !named_macros::fighter_prompt_up() { break; }
     }
     if let Some(menu) = s.menu.as_ref() {
         save_roles(menu);

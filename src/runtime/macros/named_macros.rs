@@ -55,7 +55,7 @@ pub fn take_list_action() -> Option<String> {
 static LIST_CHOICE: RwLock<Option<String>> = RwLock::new(None);
 /// The answer to a combo's fighter question (`None` inside: Cancel), for the combos UI (SPEC-input-07 §4a).
 static COMBO_FIGHTER: RwLock<Option<Option<FighterChoice>>> = RwLock::new(None);
-static RECORDING_FIGHTER: RwLock<Option<Option<FighterChoice>>> = RwLock::new(None);
+static RECORDING_FIGHTER: RwLock<Option<(u64, Option<FighterChoice>)>> = RwLock::new(None);
 static LIST_RENAME: RwLock<Option<String>> = RwLock::new(None);
 
 /// X on a library opened through [`open_external_library`]: the opener renames the row.
@@ -75,15 +75,44 @@ pub fn take_combo_fighter_choice() -> Option<Option<FighterChoice>> {
 }
 
 /// The answer to a recording's fighter question, once (`Some(None)`: cancelled).
-pub fn take_recording_fighter_choice() -> Option<Option<FighterChoice>> {
+pub fn take_recording_fighter_choice() -> Option<(u64, Option<FighterChoice>)> {
     lock_write(&RECORDING_FIGHTER).take()
 }
 
+fn recording_drill_question_live(ticket: u64) -> bool {
+    crate::engine::rr_host::drill_question_live(std::path::Path::new(crate::model::storage::ROOT), ticket)
+}
+
+fn retire_stale_recording_drill_question() {
+    let showing = lock_read(&UI).fighter_prompt();
+    if matches!(showing, Some((FighterOrigin::Recording, ticket)) if ticket != 0) {
+        retire_stale_fighter_prompt();
+    }
+}
+
+/// Worker-only open edge. A retained recording prompt owns the first frame
+/// and input only while its original question can still be answered.
+pub(crate) fn recording_fighter_question_up() -> bool {
+    let Some((FighterOrigin::Recording, ticket)) = lock_read(&UI).fighter_prompt() else { return false };
+    let current = !suspended() && crate::runtime::ui::facts::fact_scene_enabled()
+        && (ticket == 0 || crate::engine::rr_host::drill_question_owned(ticket));
+    if !current { drop_stale_fighter_prompt(); }
+    current
+}
+
+pub(crate) fn recording_drill_question_can_open() -> bool {
+    retire_stale_recording_drill_question();
+    !suspended() && !lock_read(&UI).is_open()
+}
+
 /// Open the shared Fighter Mismatch screen for a recording, a combo drill, or a chain's macro 1, played by `side`.
-pub fn open_recording_fighter_prompt(side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {
-    *lock_write(&RECORDING_FIGHTER) = None;
-    let opened = lock_write(&UI).open_recording_question(side, recorded, current);
-    if opened { assign(&menu::MENU_RECEIVED_INPUT, true); }
+pub fn open_recording_fighter_prompt(ticket: u64, side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {
+    if ticket != 0 && !recording_drill_question_live(ticket) { return false; }
+    let opened = lock_write(&UI).open_recording_question(ticket, side, recorded, current);
+    if opened {
+        *lock_write(&RECORDING_FIGHTER) = None;
+        assign(&menu::MENU_RECEIVED_INPUT, true);
+    }
     opened
 }
 
@@ -184,6 +213,7 @@ pub fn worker_lifecycle() {
     }
     let dropped = LIFECYCLE.take_dropped();
     if dropped != 0 { println!("[MacroHandoff] lifecycle_events_dropped={dropped}"); }
+    retire_stale_recording_drill_question();
 }
 
 pub fn resume_waiting() {
@@ -271,6 +301,10 @@ fn fighter_prompt_stale(origin:FighterOrigin, revision:u64) -> bool {
         FighterOrigin::Named=>selection_revision(),
         FighterOrigin::Clip=>crate::runtime::macros::replay_capture::selection_revision(),
         FighterOrigin::Combo=>crate::runtime::ui::combos::prompt_revision(),
+        FighterOrigin::Recording if revision != 0 => {
+            return suspended() || !crate::runtime::ui::facts::fact_scene_enabled()
+                || !recording_drill_question_live(revision);
+        }
         FighterOrigin::Recording=>0,
     };
     revision!=current || suspended() || !crate::runtime::ui::facts::fact_scene_enabled()
@@ -278,9 +312,13 @@ fn fighter_prompt_stale(origin:FighterOrigin, revision:u64) -> bool {
 fn retire_stale_fighter_prompt() -> bool {
     let Some((origin,revision))=lock_read(&UI).fighter_prompt() else {return false;};
     if !fighter_prompt_stale(origin,revision) {return false;}
+    drop_stale_fighter_prompt();
+    true
+}
+
+fn drop_stale_fighter_prompt() {
     lock_write(&UI).drop_fighter_prompt();
     assign(&menu::MENU_RECEIVED_INPUT,true);
-    true
 }
 /// Open the shared prompt for a replay clip or track. The clip editor owns the
 /// candidate and receives the answer through [`apply_effect`].
@@ -932,7 +970,7 @@ fn apply_effect(effect: Effect) {
         Effect::NeedCharacter(kind) => request_kind(kind),
         Effect::ClipFighter(choice) => crate::runtime::macros::replay_capture::fighter_choice(choice),
         Effect::ComboFighter(choice) => *lock_write(&COMBO_FIGHTER) = Some(choice),
-        Effect::RecordingFighter(choice) => *lock_write(&RECORDING_FIGHTER) = Some(choice),
+        Effect::RecordingFighter(ticket, choice) => *lock_write(&RECORDING_FIGHTER) = Some((ticket, choice)),
     }
 }
 

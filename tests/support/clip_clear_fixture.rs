@@ -13,6 +13,8 @@ static SESSION_GENERATION: AtomicU64 = AtomicU64::new(0);
 // LIFECYCLE_FLAGS
 static OPEN: AtomicBool = AtomicBool::new(true);
 static TRANSIENT_CLOSED: AtomicBool = AtomicBool::new(false);
+// This fixture holds a clip editor and has no Recording drill question.
+fn retire_stale_recording_drill_question() {}
 struct Ui;
 impl Ui {
     fn close_transient(&mut self) { TRANSIENT_CLOSED.store(true,Ordering::Relaxed); }
