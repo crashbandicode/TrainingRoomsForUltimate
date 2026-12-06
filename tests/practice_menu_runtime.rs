@@ -1151,7 +1151,10 @@ fn location_editors_use_one_camera_and_cpu_session() {
     assert!(item(&lifecycle, "pub(crate) fn reset(").contains("btt_camera::interrupt_placement()"));
     assert!(src("src/runtime/ui/worker.rs").contains("btt_camera::interrupt_placement()"));
     let cpu = src("src/runtime/features/cpu.rs");
-    assert!(item(&cpu, "fn role_of(").contains("btt_camera::placing()"));
+    for lookup in ["fn role_of(", "fn controller_role("] {
+        assert!(item(&cpu, lookup).contains("available_role(scene, accessor,"));
+    }
+    assert!(item(&cpu, "fn available_role(").contains("btt_camera::placing()"));
     assert!(item(&cpu, "unsafe fn fighter_frame(").contains("btt_camera::placing()"));
 }
 
