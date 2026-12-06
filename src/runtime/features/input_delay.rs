@@ -70,7 +70,8 @@ fn note(out: usize, slot: i64, state: usize) {
     crate::runtime::lobby::update();
     if slot == 0 { crate::runtime::ui::requests::practice::service(); }
     let Some(pending) = PENDING.get() else { return };
-    pending.note(&NativeTls, out, slot, state);
+    let origin = scene::receipt();
+    pending.note(&NativeTls, out, slot, origin.map_or(0, |s| s.serial() as usize));
     let controller = if state == 0 { 0 } else { unsafe { ((state + 0x10) as *const usize).read() } };
     pending.set_controller(&NativeTls, controller);
     // Chords read the raw controller before the delay, so they are never delayed (SPEC-input-04 §5).
@@ -105,12 +106,13 @@ fn apply() {
     let Some(pending) = PENDING.get() else { return };
     // SAFETY: this is the return of the mapping call whose note hid a chord's buttons; its Controller is live.
     unsafe { chords::after_mapping() };
-    let (out, slot, _holder) = pending.take(&NativeTls);
+    let (out, slot, serial) = pending.take(&NativeTls);
+    let Some(session) = scene::receipt().filter(|s| s.serial() as usize == serial) else { return };
     // Package 6: the controller operating the CPU (native Behavior = Control) reaches the roster cycle's operator handlers.
     if out != 0 && slot == 1 && scene::is_training() {
         let controller = pending.controller(&NativeTls);
         // SAFETY: `out` is the 8-byte record the game just wrote through the call; `controller` is the live Controller or 0.
-        unsafe { crate::runtime::roster::handle_operator_input(out as *mut MappedInputs, controller) };
+        unsafe { crate::runtime::roster::handle_operator_input(session, out as *mut MappedInputs, controller) };
     }
     if out == 0 {
         return;
@@ -128,7 +130,7 @@ fn apply() {
             pending.set_controller(&NativeTls, 0);
             return;
         }
-        unsafe { crate::runtime::roster::handle_p1_input(out as *mut MappedInputs, controller) };
+        unsafe { crate::runtime::roster::handle_p1_input(session, out as *mut MappedInputs, controller) };
     }
     let out = out as *mut MappedInputs;
     // P1's physical sticks of this poll travel through the delay with its record (the record's own sticks are not
@@ -142,15 +144,18 @@ fn apply() {
     let delay = crate::runtime::features::game_speed::current().reads(published::input_delay());
     READS.store(delay, std::sync::atomic::Ordering::Relaxed);
     let mut adapter = ADAPTER.lock();
+    if scene::receipt() != Some(session) { return; }
     retire_queue(&mut adapter);
     // SAFETY: `out` is the 8-byte record the game just wrote through the call.
     let (record, sticks, check) = adapter.poll_with(&published::INPUT_OWNERS, delay,
         input_delay::with_reset_command(unsafe { *out }, commanded), sticks);
     let (record, command) = input_delay::split_reset_command(record);
     // SAFETY: as above.
+    if scene::receipt() != Some(session) { return; }
     unsafe { *out = record };
     drop(adapter);
     // Package 6: the CPU-as-P1 fallback writes its pad into P1's record after the delay (nothing while the pilot is present).
+    if scene::receipt() != Some(session) { return; }
     unsafe { crate::runtime::p1::input(slot as i32, out) };
     #[cfg(feature = "diag")]
     if let Some(check) = check {
@@ -163,12 +168,13 @@ fn apply() {
         let controller = pending.take_controller(&NativeTls);
         unsafe {
             // The Replay Window's own controls (nothing unless its editor is in the foreground).
+            if scene::receipt() != Some(session) { return; }
             crate::runtime::macros::on_p1_input(controller, out);
             // The recorder may write a played frame into the record or neutralise it. The display reads what the
             // fighter acts on, so it goes after: a played macro shows on the strip and Make combo captures its
             // events (Eden rc6-covrec-diag1: a made combo was saved with no events).
             let before = *out;
-            recorder::on_p1_poll(out);
+            recorder::on_p1_poll(session, out);
             super::edge_juggle::observe_player_pad((*out).buttons);
             let (record, sticks) = sticks.after_recorder(before, *out);
             input_display::on_p1_poll(controller, &record, sticks, command);
