@@ -49,8 +49,8 @@ fn answering_the_recording_file_question_does_not_back_out_with_the_same_poll() 
     let dispatch = format!("{event_open}{open_reset}{open_draw}        return;
     }}
     let Event::Poll(packet){poll}");
-    let open_frame = if worker.contains("fn publish_open_frame(") {
-        item(worker, "fn publish_open_frame(")
+    let open_frame = if worker.contains("fn restore_open_question(") {
+        item(worker, "fn restore_open_question(")
     } else { "" };
     let model = |source: &'static str| source.split("
 #[cfg(test)]

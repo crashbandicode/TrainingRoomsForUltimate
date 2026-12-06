@@ -79,8 +79,8 @@ pub fn take_recording_fighter_choice() -> Option<(u64, Option<FighterChoice>)> {
     lock_write(&RECORDING_FIGHTER).take()
 }
 
-fn recording_drill_question_live(ticket: u64, recheck_file: bool) -> bool {
-    crate::engine::rr_host::drill_question_live(std::path::Path::new(crate::model::storage::ROOT), ticket, recheck_file)
+fn recording_drill_question_live(ticket: u64) -> bool {
+    crate::engine::rr_host::drill_question_live(std::path::Path::new(crate::model::storage::ROOT), ticket)
 }
 
 fn retire_stale_recording_drill_question() {
@@ -94,8 +94,10 @@ fn retire_stale_recording_drill_question() {
 /// and input only while its original question can still be answered.
 pub(crate) fn recording_fighter_question_up() -> bool {
     let Some((FighterOrigin::Recording, ticket)) = lock_read(&UI).fighter_prompt() else { return false };
-    if ticket != 0 { recording_drill_question_live(ticket, true); }
-    !retire_stale_fighter_prompt()
+    let current = !suspended() && crate::runtime::ui::facts::fact_scene_enabled()
+        && (ticket == 0 || crate::engine::rr_host::drill_question_owned(ticket));
+    if !current { drop_stale_fighter_prompt(); }
+    current
 }
 
 pub(crate) fn recording_drill_question_can_open() -> bool {
@@ -105,7 +107,7 @@ pub(crate) fn recording_drill_question_can_open() -> bool {
 
 /// Open the shared Fighter Mismatch screen for a recording, a combo drill, or a chain's macro 1, played by `side`.
 pub fn open_recording_fighter_prompt(ticket: u64, side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {
-    if ticket != 0 && !recording_drill_question_live(ticket, false) { return false; }
+    if ticket != 0 && !recording_drill_question_live(ticket) { return false; }
     let opened = lock_write(&UI).open_recording_question(ticket, side, recorded, current);
     if opened {
         *lock_write(&RECORDING_FIGHTER) = None;
@@ -301,7 +303,7 @@ fn fighter_prompt_stale(origin:FighterOrigin, revision:u64) -> bool {
         FighterOrigin::Combo=>crate::runtime::ui::combos::prompt_revision(),
         FighterOrigin::Recording if revision != 0 => {
             return suspended() || !crate::runtime::ui::facts::fact_scene_enabled()
-                || !recording_drill_question_live(revision, false);
+                || !recording_drill_question_live(revision);
         }
         FighterOrigin::Recording=>0,
     };
@@ -310,9 +312,13 @@ fn fighter_prompt_stale(origin:FighterOrigin, revision:u64) -> bool {
 fn retire_stale_fighter_prompt() -> bool {
     let Some((origin,revision))=lock_read(&UI).fighter_prompt() else {return false;};
     if !fighter_prompt_stale(origin,revision) {return false;}
+    drop_stale_fighter_prompt();
+    true
+}
+
+fn drop_stale_fighter_prompt() {
     lock_write(&UI).drop_fighter_prompt();
     assign(&menu::MENU_RECEIVED_INPUT,true);
-    true
 }
 /// Open the shared prompt for a replay clip or track. The clip editor owns the
 /// candidate and receives the answer through [`apply_effect`].

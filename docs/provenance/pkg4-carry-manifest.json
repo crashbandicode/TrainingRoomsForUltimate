@@ -5430,7 +5430,7 @@
    "dest": "src/runtime/macros/named_macros.rs",
    "crate": "root",
    "src_sha256": "737474479d5f05b064ab645d850ceb189cad3943097ae4fdb5fc74d2fcda0809",
-   "dest_sha256": "9f971f620e18ce805355e45d9c4228dd7254def2b55baa75045b0b85107453d0",
+   "dest_sha256": "449e1c725011e7625c5e9a8bd7caa2d9fef9cb322fa0cce6568fa84ee45122ac",
    "edits": [
     {
      "old": "use training_mod_sync::*;",
@@ -6648,6 +6648,31 @@
      "reason": "Bind the recording-file fighter question and answer to the selected drill and reset revision",
      "old": "static LIST_CHOICE: RwLock<Option<String>> = RwLock::new(None);\n/// The answer to a combo's fighter question (`None` inside: Cancel), for the combos UI (SPEC-input-07 \u00a74a).\nstatic COMBO_FIGHTER: RwLock<Option<Option<FighterChoice>>> = RwLock::new(None);\nstatic RECORDING_FIGHTER: RwLock<Option<Option<FighterChoice>>> = RwLock::new(None);\nstatic LIST_RENAME: RwLock<Option<String>> = RwLock::new(None);\n\n/// X on a library opened through [`open_external_library`]: the opener renames the row.\n",
      "new": "static LIST_CHOICE: RwLock<Option<String>> = RwLock::new(None);\n/// The answer to a combo's fighter question (`None` inside: Cancel), for the combos UI (SPEC-input-07 \u00a74a).\nstatic COMBO_FIGHTER: RwLock<Option<Option<FighterChoice>>> = RwLock::new(None);\nstatic RECORDING_FIGHTER: RwLock<Option<(u64, Option<FighterChoice>)>> = RwLock::new(None);\nstatic LIST_RENAME: RwLock<Option<String>> = RwLock::new(None);\n\n/// X on a library opened through [`open_external_library`]: the opener renames the row.\n"
+    },
+    {
+     "reason": "Keep the retained recording question on the cache-only first-frame path",
+     "old": "fn retire_stale_fighter_prompt() -> bool {\n    let Some((origin,revision))=lock_read(&UI).fighter_prompt() else {return false;};\n    if !fighter_prompt_stale(origin,revision) {return false;}\n    lock_write(&UI).drop_fighter_prompt();\n    assign(&menu::MENU_RECEIVED_INPUT,true);\n    true\n}\n/// Open the shared prompt for a replay clip or track. The clip editor owns the\n/// candidate and receives the answer through [`apply_effect`].\n",
+     "new": "fn retire_stale_fighter_prompt() -> bool {\n    let Some((origin,revision))=lock_read(&UI).fighter_prompt() else {return false;};\n    if !fighter_prompt_stale(origin,revision) {return false;}\n    drop_stale_fighter_prompt();\n    true\n}\n\nfn drop_stale_fighter_prompt() {\n    lock_write(&UI).drop_fighter_prompt();\n    assign(&menu::MENU_RECEIVED_INPUT,true);\n}\n/// Open the shared prompt for a replay clip or track. The clip editor owns the\n/// candidate and receives the answer through [`apply_effect`].\n"
+    },
+    {
+     "reason": "Keep the retained recording question on the cache-only first-frame path",
+     "old": "        FighterOrigin::Combo=>crate::runtime::ui::combos::prompt_revision(),\n        FighterOrigin::Recording if revision != 0 => {\n            return suspended() || !crate::runtime::ui::facts::fact_scene_enabled()\n                || !recording_drill_question_live(revision, false);\n        }\n        FighterOrigin::Recording=>0,\n    };\n",
+     "new": "        FighterOrigin::Combo=>crate::runtime::ui::combos::prompt_revision(),\n        FighterOrigin::Recording if revision != 0 => {\n            return suspended() || !crate::runtime::ui::facts::fact_scene_enabled()\n                || !recording_drill_question_live(revision);\n        }\n        FighterOrigin::Recording=>0,\n    };\n"
+    },
+    {
+     "reason": "Keep the retained recording question on the cache-only first-frame path",
+     "old": "\n/// Open the shared Fighter Mismatch screen for a recording, a combo drill, or a chain's macro 1, played by `side`.\npub fn open_recording_fighter_prompt(ticket: u64, side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {\n    if ticket != 0 && !recording_drill_question_live(ticket, false) { return false; }\n    let opened = lock_write(&UI).open_recording_question(ticket, side, recorded, current);\n    if opened {\n        *lock_write(&RECORDING_FIGHTER) = None;\n",
+     "new": "\n/// Open the shared Fighter Mismatch screen for a recording, a combo drill, or a chain's macro 1, played by `side`.\npub fn open_recording_fighter_prompt(ticket: u64, side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {\n    if ticket != 0 && !recording_drill_question_live(ticket) { return false; }\n    let opened = lock_write(&UI).open_recording_question(ticket, side, recorded, current);\n    if opened {\n        *lock_write(&RECORDING_FIGHTER) = None;\n"
+    },
+    {
+     "reason": "Keep the retained recording question on the cache-only first-frame path",
+     "old": "/// and input only while its original question can still be answered.\npub(crate) fn recording_fighter_question_up() -> bool {\n    let Some((FighterOrigin::Recording, ticket)) = lock_read(&UI).fighter_prompt() else { return false };\n    if ticket != 0 { recording_drill_question_live(ticket, true); }\n    !retire_stale_fighter_prompt()\n}\n\npub(crate) fn recording_drill_question_can_open() -> bool {\n",
+     "new": "/// and input only while its original question can still be answered.\npub(crate) fn recording_fighter_question_up() -> bool {\n    let Some((FighterOrigin::Recording, ticket)) = lock_read(&UI).fighter_prompt() else { return false };\n    let current = !suspended() && crate::runtime::ui::facts::fact_scene_enabled()\n        && (ticket == 0 || crate::engine::rr_host::drill_question_owned(ticket));\n    if !current { drop_stale_fighter_prompt(); }\n    current\n}\n\npub(crate) fn recording_drill_question_can_open() -> bool {\n"
+    },
+    {
+     "reason": "Keep the retained recording question on the cache-only first-frame path",
+     "old": "    lock_write(&RECORDING_FIGHTER).take()\n}\n\nfn recording_drill_question_live(ticket: u64, recheck_file: bool) -> bool {\n    crate::engine::rr_host::drill_question_live(std::path::Path::new(crate::model::storage::ROOT), ticket, recheck_file)\n}\n\nfn retire_stale_recording_drill_question() {\n",
+     "new": "    lock_write(&RECORDING_FIGHTER).take()\n}\n\nfn recording_drill_question_live(ticket: u64) -> bool {\n    crate::engine::rr_host::drill_question_live(std::path::Path::new(crate::model::storage::ROOT), ticket)\n}\n\nfn retire_stale_recording_drill_question() {\n"
     }
    ]
   },

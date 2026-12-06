@@ -2750,15 +2750,23 @@ fn drill_file_is_current(root: &Path, question: &DrillQuestion) -> bool {
         && question.generation == revision()
 }
 
+/// Cache-only admission for the menu's first frame and its first input.
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn drill_question_owned(ticket: u64) -> bool {
+    lock(&DRILL_QUESTION).as_ref().is_some_and(|question| {
+        question.ask.drill_ticket == ticket && question.generation == revision()
+    })
+}
+
 /// This runs only on the UI worker. Check the source after a catalog or index
 /// change. An in-progress menu catalog does not imply a missing file.
 #[cfg(any(test, target_os = "switch"))]
-pub(crate) fn drill_question_live(root: &Path, ticket: u64, recheck_file: bool) -> bool {
+pub(crate) fn drill_question_live(root: &Path, ticket: u64) -> bool {
     let mut current = lock(&DRILL_QUESTION);
     let Some(question) = current.as_mut().filter(|question| question.ask.drill_ticket == ticket) else { return false };
     let version = recording_version();
     if question.generation == revision() {
-        if !recheck_file && question.version == version { return true; }
+        if question.version == version { return true; }
         if drill_file_is_current(root, question) {
             question.version = version;
             return true;
@@ -7364,7 +7372,10 @@ mod tests {
         assert_eq!(ask.recorded_label, "Ryu");
         match change {
             "same-selection" => {
-                assert!(drill_question_live(&root, ask.drill_ticket, false));
+                assert!(drill_question_owned(ask.drill_ticket));
+                crate::model::store::advance_catalog(); // an unrelated catalog update
+                assert!(drill_question_owned(ask.drill_ticket));
+                assert!(drill_question_live(&root, ask.drill_ticket));
                 assert!(unshown_drill_question(|| false).is_none(), "an occupied layer cannot consume the question");
                 let offered = unshown_drill_question(|| true).unwrap();
                 assert_eq!(offered.drill_ticket, ask.drill_ticket, "the same question waits for modal hand-back");
@@ -7374,14 +7385,15 @@ mod tests {
             "session" | "reset" => {
                 use crate::model::input_delay::Clear;
                 clear_playback(if change == "session" { Clear::Session } else { Clear::TrainingReset });
-                assert!(!drill_question_live(&root, ask.drill_ticket, false));
+                assert!(!drill_question_owned(ask.drill_ticket));
+                assert!(!drill_question_live(&root, ask.drill_ticket));
             }
             "replaced-selection" | "replacement-ticket" => {
                 select(&ken);
-                assert!(!drill_question_live(&root, ask.drill_ticket, false));
+                assert!(!drill_question_live(&root, ask.drill_ticket));
                 if change == "replacement-ticket" {
                     let newer = service_at(&root, &none(), "2026-12-06", state(8), state(7)).mismatch.unwrap();
-                    assert!(drill_question_live(&root, newer.drill_ticket, false));
+                    assert!(drill_question_live(&root, newer.drill_ticket));
                     assert_ne!(newer.drill_ticket, ask.drill_ticket);
                 }
             }
