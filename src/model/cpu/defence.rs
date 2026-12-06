@@ -10,7 +10,7 @@
 use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use super::rng::Rng;
-use super::settings::{CpuSettings, Strength};
+use super::settings::{CpuSettings, Strength, Weights};
 
 /// Indices of the Direction option set.
 pub mod direction {
@@ -111,8 +111,9 @@ pub enum SdiAnswer {
 /// One body's defensive state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Defence {
-    /// The direction drawn on the first correction for the latest knockback hit.
+    /// The DI direction held for this victim hitlag or hitstun episode.
     pub di_case: Option<u8>,
+    victim_hitlag_left: i32,
     /// The SDI direction rolled by the reset bundle or by a row change, held until the next of either.
     pub sdi_dir: Option<u8>,
     pub sdi_counter: u32,
@@ -126,6 +127,7 @@ impl Defence {
     pub(crate) const fn new() -> Self {
         Self {
             di_case: None,
+            victim_hitlag_left: 0,
             sdi_dir: None,
             sdi_counter: 0,
             air_dodge_case: None,
@@ -138,7 +140,7 @@ impl Defence {
 
     /// The game is about to correct a damage vector for this body: the DI vector to write into the
     /// two stick floats, or `None` to write nothing (an empty row leaves the native CPU's DI). The
-    /// first correction after a confirmed hit draws once. Each correction mirrors the selected
+    /// first correction of a hitstun episode without hitlag draws once. Each correction mirrors the selected
     /// direction using the current positions.
     pub fn di_correction(&mut self, s: &CpuSettings, rng: &mut Rng, player_x: f32, cpu_x: f32) -> Option<(f32, f32)> {
         if s.di_state.is_empty() {
@@ -150,17 +152,22 @@ impl Defence {
         self.di_case.map(|dir| stick_vector(dir, player_x, cpu_x))
     }
 
-    /// Outside hitstun a later episode must draw afresh, even without a native hit notification.
-    pub fn di_frame(&mut self, in_hitstun: bool) {
-        if !in_hitstun {
-            self.di_case = None;
+    /// Both the fighter frame and the first native correction can observe the same stop.
+    /// A rising counter is a new victim hitlag; an unavailable sample tells us nothing.
+    pub fn observe_victim_hitlag(&mut self, remaining: Option<i32>, directions: Option<&Weights<11>>, rng: &mut Rng) {
+        if let Some(ticks) = remaining {
+            if ticks > self.victim_hitlag_left {
+                self.di_case = directions.and_then(|row| row.pick(rng)).map(|case| case as u8);
+            }
+            self.victim_hitlag_left = ticks;
         }
     }
 
-    /// The game accepted another knockback hit for this body. Its first correction will
-    /// draw from the player's current settings. This notification never advances the RNG.
-    pub fn knockback_hit(&mut self) {
-        self.di_case = None;
+    /// Keep a choice drawn in hitlag even before the game enters its damage status.
+    pub fn di_frame(&mut self, in_hitstun: bool) {
+        if !in_hitstun && self.victim_hitlag_left == 0 {
+            self.di_case = None;
+        }
     }
 
     // ---- SDI -----------------------------------------------------------------------------------

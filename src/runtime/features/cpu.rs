@@ -671,6 +671,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
     let prev_situation = natives::prev_situation_kind(accessor);
     let motion_frame = natives::motion_frame(accessor) as i32;
     let cpu_x = natives::pos_x(accessor);
+    let victim_hitlag = super::tech_native::victim_hitlag_remaining(accessor);
     let (catch_cliff, cont_cliff_attack) = ledge_facts(accessor, situation);
     let (falling, reserve_dive) = mash_facts(accessor);
     let penalty_flag = konst(C::WorkFlagDisableEscapePenalty);
@@ -686,7 +687,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
     let out = with(|cpu| {
         if !cpu.roles.set(receipt, accessor, key) { return None; }
         let facts = FrameFacts {
-            victim_hitlag: None,
+            victim_hitlag,
             status,
             prev_status,
             situation: Situation::of(&cpu.ids, situation),
@@ -1426,7 +1427,8 @@ pub(crate) unsafe fn di_before(accessor: usize) {
         return;
     }
     let cpu_x = natives::pos_x(accessor);
-    if let Some(Some((vx, vy))) = with(|cpu| cpu.di_correction(key, player_x(), cpu_x)) {
+    let victim_hitlag = super::tech_native::victim_hitlag_remaining(accessor);
+    if let Some(Some((vx, vy))) = with(|cpu| cpu.di_correction(key, player_x(), cpu_x, victim_hitlag)) {
         natives::set_float(accessor, vx, x);
         natives::set_float(accessor, vy, y);
         cpu_event!("di entry={} x={vx:.3} y={vy:.3} player_x={:.1} cpu_x={cpu_x:.1}", key.entry, player_x());

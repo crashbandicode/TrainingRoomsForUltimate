@@ -83,7 +83,7 @@ The two `get_stick_*` thunks and the clatter thunk are four-instruction leaf thu
 
 ### DI
 
-- Each confirmed knockback hit invalidates the body's last DI draw. The first correction for that hit picks once from `di_state`; later corrections for that hit use the same choice. Consecutive hits may independently draw the same direction, including hits within one move or combo. This supersedes the per-hitstun rule by the 2026-12-05 CPU reactions decision.
+- Each onset or increase of victim hitlag draws once from the weighted DI row. Both fighter frames and corrections observe the same per-body counter. An unavailable sample leaves the counter untouched. A nonlaunching contact can consume an unused draw. Without hitlag, the first correction of a new hitstun episode draws; further launches in that same episode without hitlag reuse it. Repeated draws may agree.
 - Mirroring is evaluated at the moment of the correction (the player's position then).
 - Neutral: write `(0, 0)` (an explicit no-DI, overriding the native CPU's DI). Empty row: do not write anything (native CPU DI).
 
@@ -140,7 +140,7 @@ Nothing is written. Settings live in the menu JSON.
 | Metric | Fork today (measured, source) | Target | How it will be measured |
 | --- | --- | --- | --- |
 | resident bytes (code + data) | see docs/resource-costs.md (W5) | per-fighter state: DI case, SDI direction + counter, air-dodge direction, clatter counter + step: < 32 bytes per CPU fighter | `tools/build/nro_size.py` per-feature build |
-| per-frame work | see docs/resource-costs.md (W5) | DI: nothing per frame except one "in hitstun" check; SDI: one counter step per hitlag query; air dodge: one predicate per stick read while airborne in hitstun; clatter: one status check per frame; staling: one flag read per frame, a write only when it differs (see §5) | diag counters |
+| per-frame work | see docs/resource-costs.md (W5) | DI: read victim hitlag in the existing fighter frame and correction; compare one per-body counter; SDI: one counter step per hitlag query; air dodge: one predicate per stick read while airborne in hitstun; clatter: one status check per frame; staling: one flag read per frame, a write only when it differs (see §5) | diag counters |
 | heap allocations in hooks | upstream: one per weighted pick | 0 | counting allocator, install line |
 
 ## 9. Test provenance
@@ -149,7 +149,7 @@ Nothing is written. Settings live in the menu JSON.
 | --- | --- | --- | --- |
 | Direction → angle table, Neutral none, Left/Right absolute | `cpu02_direction_angles` | — | `evidence/cpu-02/host.md` |
 | Mirroring when the player is to the CPU's right, never for Left/Right | `cpu02_mirror_rule` | `cpu-02-di-out-both-sides` | `evidence/cpu-02/di.md` |
-| One weighted draw per confirmed knockback hit, reused across its corrections. Neutral writes (0,0). Empty writes nothing. | `cpu02_di_case_lifetime`, `each_knockback_hit_draws_once_across_repeated_corrections` | `cpu-02-di-multihit`, `cpu-02-di-neutral` | `evidence/cpu-02/di.md` |
+| One weighted draw per victim hitlag onset or counter increase, reused through corrections. Neutral writes (0,0). Empty writes nothing. | `a_victim_hitlag_draws_before_any_correction_and_only_once_per_rise`, `the_first_correction_can_observe_hitlag_before_the_fighter_frame`, `cpu02_di_case_lifetime` | `cpu-02-di-multihit`, `cpu-02-di-neutral` | `evidence/cpu-02/di.md` |
 | SDI period 8/6/4, None never; input frame writes vector and returns 1 | `cpu02_sdi_period` | `cpu-02-sdi-high-up` | `evidence/cpu-02/sdi.md` |
 | SDI direction re-rolls on the reset bundle and on a row change, **not** per hitlag episode (revised 2026-11-01, Q18 A) | `cpu02_sdi_reroll` | `cpu-02-sdi-two-directions` | `evidence/cpu-02/sdi.md` |
 | Air-dodge direction: consistent x/y per episode, only airborne in hitstun | `cpu02_airdodge_direction_consistency` | `cpu-02-airdodge-down-out` | `evidence/cpu-02/airdodge.md` |

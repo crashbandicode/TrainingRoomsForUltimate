@@ -399,6 +399,7 @@ impl Cpu {
         );
         out.fast_fall =
             throw::fast_fall_frame(Step { t: ids, s: settings, rng, counters: &mut fighter.counters, mash: &mut fighter.mash, ctx }, f);
+        fighter.defence.observe_victim_hitlag(f.victim_hitlag, covered.then_some(&settings.di_state), rng);
         fighter.defence.di_frame(status::in_hitstun(ids, f.status));
         out
     }
@@ -414,12 +415,12 @@ impl Cpu {
     // ---- the hooks' questions ------------------------------------------------------------------
 
     /// The game corrects a damage vector for the body `key` (the `common` script hook).
-    pub fn di_correction(&mut self, key: FighterKey, player_x: f32, cpu_x: f32) -> Option<(f32, f32)> {
-        if !self.covered_applies() {
-            return None;
-        }
+    pub fn di_correction(&mut self, key: FighterKey, player_x: f32, cpu_x: f32, victim_hitlag: Option<i32>) -> Option<(f32, f32)> {
+        let covered = self.covered_applies();
         let Self { settings, rng, fighters, .. } = self;
-        fighters[key.index()].defence.di_correction(settings, rng, player_x, cpu_x)
+        let defence = &mut fighters[key.index()].defence;
+        defence.observe_victim_hitlag(victim_hitlag, covered.then_some(&settings.di_state), rng);
+        if covered { defence.di_correction(settings, rng, player_x, cpu_x) } else { None }
     }
 
     /// The SDI hook (`check_hit_stop_delay_command`) for the body `key`.

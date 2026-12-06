@@ -126,8 +126,8 @@ fn cpu02_di_case_lifetime() {
     assert!(near(d.di_correction(&changed, &mut r, 10.0, 0.0).unwrap(), (0.0, 1.0)), "held for that hit");
     assert_eq!(d.di_case, Some(direction::UP));
     // A new hit in the same combo draws from the changed row.
-    d.knockback_hit();
-    assert_eq!(d.di_case, None);
+    d.observe_victim_hitlag(Some(5), Some(&changed.di_state), &mut r);
+    assert_eq!(d.di_case, Some(direction::DOWN));
     assert!(near(d.di_correction(&changed, &mut r, 10.0, 0.0).unwrap(), (0.0, -1.0)));
     // Neutral writes an explicit (0, 0); an empty row writes nothing.
     let neutral = settings(&[("di_state", &dirs(&[direction::NEUTRAL]))]);
@@ -155,14 +155,60 @@ fn a_victim_hitlag_draws_before_any_correction_and_only_once_per_rise() {
         assert_eq!(cpu.rng, oracle, "remaining {remaining:?}, before any DI query");
         assert!(cpu.fighters[body.index()].defence.di_case.is_some());
         for _ in 0..3 {
-            let _ = cpu.di_correction(body, -5.0, 5.0);
+            let _ = cpu.di_correction(body, -5.0, 5.0, None);
             assert_eq!(cpu.rng, oracle, "repeated corrections must reuse this hitlag's draw");
         }
     }
 }
 
 #[test]
-fn each_knockback_hit_draws_once_across_repeated_corrections() {
+fn playback_tracks_hitlag_without_spending_a_di_draw() {
+    let mut cpu = Cpu::new(settings(&[("di_state", &dirs(&[direction::LEFT, direction::RIGHT]))]), 73);
+    cpu.ids = table();
+    let key = FighterKey::new(1, false).unwrap();
+    let frame = |ticks| FrameFacts { status: HITSTUN, victim_hitlag: Some(ticks), ..FrameFacts::default() };
+    cpu.frame(key, &frame(0));
+    let mut oracle = cpu.rng.clone();
+    cpu.playback = PlaybackState { running: true, ..PlaybackState::default() };
+    assert_eq!(cpu.di_correction(key, -5.0, 5.0, Some(6)), None);
+    cpu.frame(key, &frame(6));
+    cpu.frame(key, &frame(0));
+    assert_eq!(cpu.rng, oracle);
+    assert_eq!(cpu.fighters[key.index()].defence.di_case, None);
+    cpu.playback = PlaybackState::default();
+    let next = cpu.settings.di_state.pick(&mut oracle).unwrap() as u8;
+    cpu.frame(key, &frame(3));
+    assert_eq!(cpu.di_correction(key, -5.0, 5.0, Some(3)), Some(stick_vector(next, -5.0, 5.0)));
+    assert_eq!(cpu.rng, oracle);
+}
+
+#[test]
+fn the_first_correction_can_observe_hitlag_before_the_fighter_frame() {
+    let mut cpu = Cpu::new(settings(&[("di_state", &dirs(&[direction::LEFT, direction::RIGHT]))]), 73);
+    cpu.ids = table();
+    let key = FighterKey::new(1, false).unwrap();
+    let frame = |status, ticks| FrameFacts { status, victim_hitlag: Some(ticks), ..FrameFacts::default() };
+    cpu.frame(key, &frame(1, 0));
+    let mut oracle = cpu.rng.clone();
+    let first = cpu.settings.di_state.pick(&mut oracle).unwrap() as u8;
+    let _ = cpu.di_correction(key, -5.0, 5.0, Some(5));
+    assert_eq!(cpu.fighters[key.index()].defence.di_case, Some(first));
+    cpu.frame(key, &frame(1, 5)); // The damage status has yet to be published.
+    let again = cpu.di_correction(key, -5.0, 5.0, Some(4));
+    assert_eq!(again, Some(stick_vector(first, -5.0, 5.0)));
+    cpu.frame(key, &frame(HITSTUN, 0));
+    assert_eq!(cpu.di_correction(key, -5.0, 5.0, Some(0)), again);
+    assert_eq!(cpu.rng, oracle, "a second launch without its own hitlag holds the choice");
+
+    cpu.frame(key, &frame(1, 0));
+    assert_eq!(cpu.fighters[key.index()].defence.di_case, None);
+    let next = cpu.settings.di_state.pick(&mut oracle).unwrap() as u8;
+    assert_eq!(cpu.di_correction(key, -5.0, 5.0, Some(0)), Some(stick_vector(next, -5.0, 5.0)));
+    assert_eq!(cpu.rng, oracle, "a fresh hitstun episode can start without hitlag");
+}
+
+#[test]
+fn each_victim_hitlag_draws_once_across_repeated_corrections() {
     let settings = settings(&[("di_state", &dirs(&[direction::UP_OUT, direction::UP_IN]))]);
     let mut body = Defence::new();
     let mut actual = rng();
@@ -171,9 +217,10 @@ fn each_knockback_hit_draws_once_across_repeated_corrections() {
     let mut equal = false;
     let mut different = false;
     for hit in 1..=24 {
-        body.knockback_hit();
-        assert_eq!(actual, expected, "hit {hit} must wait for its first correction to draw");
+        body.observe_victim_hitlag(Some(0), Some(&settings.di_state), &mut actual);
+        body.observe_victim_hitlag(Some(6), Some(&settings.di_state), &mut actual);
         let pick = settings.di_state.pick(&mut expected).unwrap() as u8;
+        assert_eq!(actual, expected, "victim hitlag {hit} must draw on entry");
         equal |= last == Some(pick);
         different |= last.is_some_and(|old| old != pick);
         last = Some(pick);
@@ -187,7 +234,7 @@ fn each_knockback_hit_draws_once_across_repeated_corrections() {
 }
 
 #[test]
-fn a_knockback_hit_preserves_other_defensive_inputs() {
+fn a_victim_hitlag_preserves_other_defensive_inputs() {
     let settings = settings(&[
         ("di_state", &dirs(&[direction::UP])),
         ("sdi_state", &dirs(&[direction::LEFT])),
@@ -202,8 +249,8 @@ fn a_knockback_hit_preserves_other_defensive_inputs() {
     body.di_correction(&settings, &mut rng, 1.0, 0.0);
     let before = (body.sdi_dir, body.sdi_counter, body.air_dodge_case);
     assert_eq!(before, (Some(direction::LEFT), 1, Some(direction::RIGHT)));
-    body.knockback_hit();
-    assert_eq!(body.di_case, None);
+    body.observe_victim_hitlag(Some(4), Some(&settings.di_state), &mut rng);
+    assert_eq!(body.di_case, Some(direction::UP));
     assert_eq!((body.sdi_dir, body.sdi_counter, body.air_dodge_case), before);
 }
 
@@ -417,7 +464,7 @@ fn cpu02_per_fighter_state() {
         cpu.sdi_query(popo, 5.0, 0.0);
     }
     cpu.clatter_start(popo, 4.0);
-    cpu.di_correction(popo, 5.0, 0.0);
+    cpu.di_correction(popo, 5.0, 0.0, None);
     assert_eq!(cpu.fighters[popo.index()].defence.sdi_counter, 3);
     assert_eq!(cpu.fighters[nana.index()].defence.sdi_counter, 0);
     assert_eq!(cpu.fighters[nana.index()].defence.clatter_step, CLATTER_STEP_DEFAULT);
@@ -441,13 +488,13 @@ fn cpu02_playback_wins_default() {
     cpu.hub_step(HubStep::Sdi);
     cpu.playback = PlaybackState { running: true, ..PlaybackState::default() };
     // While a playback possesses the CPU and the override row is Off, none of the three overrides acts.
-    assert_eq!(cpu.di_correction(key, 5.0, 0.0), None);
+    assert_eq!(cpu.di_correction(key, 5.0, 0.0, None), None);
     assert_eq!(cpu.sdi_query(key, 5.0, 0.0), SdiAnswer::Native, "the SDI hook calls the original");
     into_aerial_hitstun(&mut cpu, key);
     assert_eq!(cpu.air_dodge_stick(key, 5.0, 0.0), None);
     // They apply again when the playback ends.
     cpu.playback = PlaybackState::default();
-    assert!(cpu.di_correction(key, 5.0, 0.0).is_some());
+    assert!(cpu.di_correction(key, 5.0, 0.0, None).is_some());
     assert!(cpu.air_dodge_stick(key, 5.0, 0.0).is_some());
 }
 
@@ -463,7 +510,7 @@ fn cpu02_playback_override_on() {
     cpu.hub_step(HubStep::Sdi);
     cpu.playback = PlaybackState { running: true, ..PlaybackState::default() };
     into_aerial_hitstun(&mut cpu, key);
-    assert!(cpu.di_correction(key, 5.0, 0.0).is_some(), "Settings override playback On: the settings win");
+    assert!(cpu.di_correction(key, 5.0, 0.0, None).is_some(), "Settings override playback On: the settings win");
     assert!(cpu.air_dodge_stick(key, 5.0, 0.0).is_some());
     assert_ne!(cpu.sdi_query(key, 5.0, 0.0), SdiAnswer::Native);
 }
@@ -471,7 +518,7 @@ fn cpu02_playback_override_on() {
 fn cpu02_di_case_clears_in_the_frame_dispatch() {
     let s = settings(&[("di_state", &dirs(&[direction::UP]))]);
     let (mut cpu, key) = cpu_with(s);
-    cpu.di_correction(key, 5.0, 0.0);
+    cpu.di_correction(key, 5.0, 0.0, None);
     cpu.frame(key, &FrameFacts { status: HITSTUN, ..FrameFacts::default() });
     assert_eq!(cpu.fighters[key.index()].defence.di_case, Some(direction::UP));
     cpu.frame(key, &FrameFacts { status: 1, ..FrameFacts::default() });
