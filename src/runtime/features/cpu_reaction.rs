@@ -9,12 +9,17 @@ use crate::model::cpu::state::Cpu;
 use crate::model::cpu::status::Situation;
 use crate::model::recording::Inject;
 use crate::runtime::game::natives;
-use crate::runtime::scene::Session;
+use crate::runtime::scene::{PRACTICE, Session};
 
-use super::{MASH_ON, PARRY_MOTION, konst, player_pos, recorder, term_on, try_with};
+use super::{CPU, MASH_ON, PARRY_MOTION, konst, player_pos, recorder, term_on};
+
+pub(super) fn try_current<R>(session: Session, apply: impl FnOnce(&mut Cpu) -> R) -> Option<R> {
+    let mut table = CPU.try_lock()?;
+    table.as_mut()?.in_reaction_session(&PRACTICE, session, apply)
+}
 
 fn receipt(session: Session, key: FighterKey, accessor: usize, wants: impl FnOnce(&Cpu) -> bool) -> Option<FrameReceipt> {
-    try_with(|cpu| {
+    try_current(session, |cpu| {
         if cpu.roles.accessor_of(Some(session.scene()), key) != Some(accessor) || !wants(cpu) {
             return None;
         }
@@ -68,7 +73,7 @@ pub(crate) unsafe fn contribution(
     facts.falling = gravity != UNRESOLVED && natives::sum_speed_y(accessor, gravity) < 0.0;
     facts.actionable = super::actionable(accessor);
     let facing = recorder::facing_of(natives::lr(accessor));
-    try_with(|cpu| {
+    try_current(session, |cpu| {
         if !cpu.roles.current(receipt) || cpu.roles.accessor_of(Some(session.scene()), key) != Some(accessor) {
             return None;
         }
@@ -91,7 +96,7 @@ pub(crate) unsafe fn interrupt(session: Session, key: FighterKey, accessor: usiz
     }
     let Some(receipt) = receipt(session, key, accessor, |cpu| cpu.wants_playback_interrupt(key)) else { return false };
     let (mut facts, situation) = trigger_facts(accessor);
-    try_with(|cpu| {
+    try_current(session, |cpu| {
         if !cpu.roles.current(receipt) || cpu.roles.accessor_of(Some(session.scene()), key) != Some(accessor) {
             return false;
         }

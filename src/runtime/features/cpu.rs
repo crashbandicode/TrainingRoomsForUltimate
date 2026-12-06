@@ -245,11 +245,6 @@ fn with<R>(f: impl FnOnce(&mut Cpu) -> R) -> Option<R> {
     Some(f(adopt_live(guard.as_mut()?)))
 }
 
-fn try_with<R>(f: impl FnOnce(&mut Cpu) -> R) -> Option<R> {
-    let mut guard = CPU.try_lock()?;
-    Some(f(adopt_live(guard.as_mut()?)))
-}
-
 fn adopt_live(cpu: &mut Cpu) -> &mut Cpu {
     if DEPARTED.swap(false, Ordering::AcqRel) {
         role_adapter::scene_departed(cpu);
@@ -415,7 +410,7 @@ pub(super) fn role_of(accessor: usize) -> Option<FighterKey> {
 /// different game thread is updating the CPU table.
 pub(super) fn controller_role(session: crate::runtime::scene::Session, accessor: usize) -> Option<FighterKey> {
     let scene = session.scene();
-    available_role(scene, accessor, || try_with(|cpu| cpu.roles.find(Some(scene), accessor)).flatten())
+    available_role(scene, accessor, || reaction::try_current(session, |cpu| adopt_live(cpu).roles.find(Some(scene), accessor)).flatten())
 }
 
 fn available_role(scene: Scene, accessor: usize, find: impl FnOnce() -> Option<FighterKey>) -> Option<FighterKey> {

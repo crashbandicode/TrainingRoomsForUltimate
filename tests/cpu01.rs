@@ -103,6 +103,32 @@ fn pads(cpu: &mut Cpu, key: FighterKey, facts: &CmdFacts) -> Inject {
     frame(cpu, key, facts).0.unwrap_or(Inject::NEUTRAL)
 }
 
+#[test]
+fn a_new_session_rejects_the_old_controller_sample_before_it_rolls() {
+    use model::cpu::role::Scene;
+    use model::cpu::settings::trigger;
+    use model::scene::session::PracticeClock;
+
+    let clock = PracticeClock::new();
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    let first = clock.current().unwrap();
+    clock.finish(clock.player_destroyed().unwrap());
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    let second = clock.current().unwrap();
+    assert_ne!(first, second);
+
+    let (mut cpu, key) = cpu_with(base(), &[("mash_triggers", triggers(&[trigger::ALWAYS as usize])),
+        ("mash_state", actions(&[Action::JAB.0 as usize, Action::GRAB.0 as usize]))]);
+    let before_rng = cpu.rng.clone();
+    let before_queue = cpu.fighters[key.index()].mash;
+    let sample = |cpu: &mut Cpu| frame(cpu, key, &facts(WAIT));
+    assert_eq!(cpu.in_reaction_session(&clock, first, sample), None);
+    assert_eq!(cpu.rng, before_rng);
+    assert_eq!(cpu.fighters[key.index()].mash, before_queue);
+    assert!(cpu.in_reaction_session(&clock, second, sample).unwrap().0.is_some());
+    assert_ne!(cpu.rng, before_rng);
+}
+
 fn cpu01_native_attack_result_releases_input_and_advances_followup() {
     // The test game's resolver sees the exact same reaction input in all three states.
     // These synthetic item statuses belong to the resolver, not the CPU's constants.

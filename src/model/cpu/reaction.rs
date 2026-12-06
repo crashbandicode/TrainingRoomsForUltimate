@@ -214,6 +214,17 @@ impl Mash {
 }
 
 impl Cpu {
+    /// Called with the CPU table already acquired. The native controller owner validates
+    /// the scene again before it writes a pad.
+    pub fn in_reaction_session<R>(
+        &mut self,
+        clock: &crate::model::scene::session::PracticeClock,
+        session: crate::model::scene::session::Session,
+        apply: impl FnOnce(&mut Self) -> R,
+    ) -> Option<R> {
+        clock.owns(session).then(|| apply(self))
+    }
+
     pub fn wants_playback_interrupt(&self, key: FighterKey) -> bool {
         self.playback.running
             && !self.playback.recording
