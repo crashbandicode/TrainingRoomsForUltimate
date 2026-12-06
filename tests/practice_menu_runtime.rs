@@ -1565,7 +1565,16 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
         .map(|name| item(cpu, name)).join("\n");
     let terms = ["pub unsafe fn cpu_transition_term_hook(", "unsafe fn trap_climb(", "fn climb_answer("]
         .map(|name| item(cpu, name)).join("\n");
+    let taunt_rows = cpu.lines().filter(|line| line.starts_with("static TAUNT_BODY:") || line.starts_with("static TAUNT_MASK:")).collect::<Vec<_>>().join("\n");
+    let taunts = ["fn taunt_publisher(", "fn taunt_denied(", "unsafe fn taunt_frame("]
+        .map(|name| item(cpu, name)).join("\n");
+    let policy = include_str!("../src/model/taunts.rs").split("#[cfg(test)]").next().unwrap();
+    let receipt = item(include_str!("../src/runtime/scene.rs"), "pub(crate) fn receipt(");
     let fixture = include_str!("support/session_ledge_term_runtime.rs")
+        .replace("// RUNTIME_RECEIPT", receipt)
+        .replace("// TAUNT_POLICY", policy)
+        .replace("// TAUNT_ROWS", &taunt_rows)
+        .replace("// TAUNT_FUNCTIONS", &taunts)
         .replace("// PRACTICE_CLOCK", clock)
         .replace("// ROLE_TABLE", roles)
         .replace("// FRAME_OWNER", &owner)

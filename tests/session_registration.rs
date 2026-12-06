@@ -55,8 +55,10 @@ fn native_taunt_publications_do_not_cross_practice_lifetimes() {
         .collect::<Vec<_>>();
     assert_eq!(entries.len(), 2);
     let publish = top_level(cpu, "unsafe fn taunt_frame(");
+    let publisher = top_level(cpu, "fn taunt_publisher(");
     let decision = top_level(cpu, "fn taunt_denied(");
     let cpu = format!("{}
+{publisher}
 {decision}
 {publish}", entries.join("
 "));
@@ -509,7 +511,9 @@ fn native_loan_departure_between_remember_and_store_is_returned_by_the_writer() 
 fn taunt_denials_require_live_practice_and_departure_retires_the_mask() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     let denied = fun(&graph, "cpu::taunt_denied");
-    ordered(denied, &["TAUNT_BODY[slot].load", "TAUNT_MASK[slot].peek", "crate::runtime::scene::receipt() == Some(origin)"]);
+    ordered(fun(&graph, "cpu::cpu_transition_term_hook"), &["taunt_publisher(accessor, term)", "call_original!", "taunt_denied(accessor, term, origin, slot)"]);
+    ordered(fun(&graph, "cpu::taunt_publisher"), &["TAUNT_BODY.iter()", "TAUNT_MASK[slot].live_owner", "TAUNT_BODY[slot].load"]);
+    ordered(denied, &["TAUNT_MASK[slot].peek", "TAUNT_BODY[slot].load", "crate::runtime::scene::receipt() == Some(origin)"]);
     ordered(fun(&graph, "cpu::end_practice"), &["clear_taunts()"]);
 }
 

@@ -3,6 +3,9 @@ use std::cell::Cell;
 const BODY: usize = 0x2200;
 const CLIMB: i32 = 77;
 const ENTRY: i32 = 1;
+const NANA: usize = BODY + 8;
+static IS_TRAINING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static SUITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Probe { Original, TrapOptions, Status }
@@ -15,6 +18,7 @@ thread_local! {
     static INACTIVE: Cell<bool> = const { Cell::new(false) };
     static STOCK: Cell<bool> = const { Cell::new(true) };
     static INTERRUPT: Cell<Option<(Probe, Replacement)>> = const { Cell::new(None) };
+    static APPEAL_CHANGE: Cell<Option<(usize, i32, bool)>> = const { Cell::new(None) };
     static ORDINARY: Cell<u8> = const { Cell::new(0) };
     static TRAPPED: Cell<u8> = const { Cell::new(0) };
 }
@@ -31,7 +35,11 @@ mod model {
         pub struct Scene { pub initialized: bool, pub mode: u32, pub melee: u8 }
         pub fn is_waiting_room(_: Scene) -> bool { false }
     }
+    pub mod taunts {
+        // TAUNT_POLICY
+    }
     pub mod cpu {
+        pub mod ids { pub const UNRESOLVED: i32 = -1; }
         pub mod role {
             // ROLE_TABLE
         }
@@ -50,8 +58,11 @@ mod model {
 
 mod runtime {
     pub mod scene {
-        pub use crate::model::scene::session::{PRACTICE, Session};
-        pub fn receipt() -> Option<Session> { PRACTICE.current() }
+        pub use crate::model::scene::session::{PRACTICE, Request, Session};
+        fn eligible() -> Option<crate::model::cpu::role::Scene> {
+            crate::IS_TRAINING.load(std::sync::atomic::Ordering::Acquire).then_some(crate::model::cpu::role::Scene::Training)
+        }
+        // RUNTIME_RECEIPT
     }
 }
 mod engine {
@@ -79,7 +90,8 @@ mod cpu {
     impl Ledge { fn bound_released(self) -> bool { false } }
     #[derive(Clone, Copy)]
     struct Fighter { ledge: Ledge }
-    struct Cpu { scene: Scene, roles: RoleTable, fighters: [Fighter; FighterKey::COUNT] }
+    struct Settings { taunts: bool }
+    struct Cpu { settings: Settings, scene: Scene, roles: RoleTable, fighters: [Fighter; FighterKey::COUNT] }
     impl Cpu {
         fn ledge_transition_term(&self, key: FighterKey, _: i32, _: i32, _: bool, _: bool) -> bool {
             assert_eq!(i32::from(key.entry), ENTRY);
@@ -98,7 +110,7 @@ mod cpu {
         fn try_lock(&self) -> Option<std::sync::MutexGuard<'_, Option<Cpu>>> { self.0.try_lock().ok() }
     }
     static CPU: CpuLock = CpuLock(std::sync::Mutex::new(Some(Cpu {
-        scene: Scene::Training, roles: RoleTable::new(), fighters: [Fighter { ledge: Ledge }; FighterKey::COUNT],
+        settings: Settings { taunts: false }, scene: Scene::Training, roles: RoleTable::new(), fighters: [Fighter { ledge: Ledge }; FighterKey::COUNT],
     })));
     fn with<T>(f: impl FnOnce(&mut Cpu) -> T) -> Option<T> { Some(f(CPU.try_lock()?.as_mut()?)) }
 
@@ -108,6 +120,7 @@ mod cpu {
         let cpu = guard.as_mut().unwrap();
         match replacement {
             Replacement::Practice => {
+                IS_TRAINING.store(true, Ordering::Release);
                 if let Some(end) = clock.player_destroyed() { clock.finish(end); }
                 assert!(clock.sample(clock.observe(), Some(Scene::Training), true, true).is_none());
                 cpu.roles.observe_scene(None);
@@ -131,19 +144,32 @@ mod cpu {
         }
     }
     mod natives {
+        pub(super) unsafe fn is_flag(_: usize, _: i32) -> bool { false }
         pub(super) fn status_kind(accessor: usize) -> i32 {
             assert_eq!(accessor, super::BODY);
             super::probe(super::Probe::Status);
             41
         }
     }
-    enum C { TermContCliffClimb }
-    fn konst(_: C) -> i32 { CLIMB }
-    fn taunt_denied(_: usize, _: i32) -> bool { false }
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use model::cpu::ids::UNRESOLVED;
+    const FIGHTER_KIND_FIELD: usize = 0;
+    #[repr(i32)]
+    #[derive(Clone, Copy)]
+    pub(super) enum C { TermContCliffClimb = CLIMB, TermContAppealU, TermContAppealS, TermContAppealLw, KirbyFlagCopy, KindKirby, KindNana }
+    fn konst(id: C) -> i32 { id as i32 }
+    // TAUNT_ROWS
+    pub(super) fn publish_appeal(body: usize, kind: i32) {
+        unsafe { taunt_frame((&kind as *const i32) as usize, body, runtime::scene::receipt()); }
+    }
     fn original(accessor: usize, term: i32) -> bool {
-        assert_eq!(accessor, BODY);
-        assert_eq!(term, CLIMB);
-        probe(Probe::Original);
+        if term == CLIMB {
+            assert_eq!(accessor, BODY);
+            probe(Probe::Original);
+        } else if let Some((body, kind, new_practice)) = APPEAL_CHANGE.with(Cell::take) {
+            if new_practice { replace(Replacement::Practice); }
+            publish_appeal(body, kind);
+        }
         STOCK.with(Cell::get)
     }
     macro_rules! call_original { ($($arg:expr),*) => { original($($arg),*) }; }
@@ -151,7 +177,7 @@ mod cpu {
         let _: (usize, usize, Option<u64>, _) = ($id, $slot, $value, format_args!($($arg)*));
     }}; }
     macro_rules! cpu_event_rearm { ($id:expr, $slot:expr) => { let _ = ($id, $slot); }; }
-    mod ev { pub const CLIMB_DENIED: usize = 0; }
+    mod ev { pub const CLIMB_DENIED: usize = 0; pub const TAUNT: usize = 1; }
     mod counts_index { pub const TRANSITION_TERM: usize = 0; }
     fn bump(_: usize) {}
     struct HookScope;
@@ -161,11 +187,13 @@ mod cpu {
     #[derive(Clone, Copy)]
     // FRAME_OWNER
 
+    // TAUNT_FUNCTIONS
     // TERM_HOOK
 }
 
 #[test]
 fn reused_accessor_cannot_take_an_old_ordinary_or_trap_ledge_decision() {
+    let _guard = SUITE.lock().unwrap_or_else(|e| e.into_inner());
     let native = || unsafe { cpu::cpu_transition_term_hook(BODY, CLIMB) };
     cpu::replace(Replacement::Practice);
     for trap in [false, true] {
@@ -193,4 +221,28 @@ fn reused_accessor_cannot_take_an_old_ordinary_or_trap_ledge_decision() {
     assert!(native(), "an installed but inactive trap yields to stock");
     STOCK.with(|stock| stock.set(false));
     assert!(!native(), "a stock denial cannot be granted");
+}
+
+#[test]
+fn stock_appeal_cannot_adopt_a_reused_accessor_or_another_p1_body() {
+    let _guard = SUITE.lock().unwrap_or_else(|e| e.into_inner());
+    let term = cpu::C::TermContAppealU as i32;
+    for (body, kind) in [(BODY, 0), (NANA, cpu::C::KindNana as i32)] {
+        cpu::replace(Replacement::Practice);
+        cpu::publish_appeal(body, kind);
+        let stock = || unsafe { cpu::cpu_transition_term_hook(body, term) };
+        assert!(!stock(), "Taunts Off applies to either published P1 body");
+        for native_training in [true, false] {
+            IS_TRAINING.store(native_training, std::sync::atomic::Ordering::Release);
+            assert_eq!(runtime::scene::receipt().is_some(), native_training);
+            APPEAL_CHANGE.with(|change| change.set(Some((body, kind, true))));
+            assert!(stock(), "a successor mask cannot deny an incoming practice or real-match appeal");
+            assert!(APPEAL_CHANGE.with(Cell::get).is_none());
+            assert!(!stock(), "a new query in the new practice uses its own publication");
+        }
+        let other = body + 0x100;
+        APPEAL_CHANGE.with(|change| change.set(Some((other, kind, false))));
+        assert!(stock(), "the original body left this slot during stock");
+        assert!(!unsafe { cpu::cpu_transition_term_hook(other, term) });
+    }
 }

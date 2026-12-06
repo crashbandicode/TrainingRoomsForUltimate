@@ -55,6 +55,10 @@ fn publish(accessor: usize, origin: Option<Session>) {
     unsafe { taunt_frame(0, accessor, PUBLISH_ORIGIN); }
 }
 
+fn current_denial(accessor: usize, term: i32) -> bool {
+    taunt_publisher(accessor, term).is_some_and(|(origin, slot)| taunt_denied(accessor, term, origin, slot))
+}
+
 fn depart() {
     NATIVE_TRAINING.store(false, Ordering::Release);
     if let Some(end) = PRACTICE.player_destroyed() { PRACTICE.finish(end); }
@@ -73,8 +77,8 @@ fn begin() -> (std::sync::MutexGuard<'static, ()>, Session) {
     publish(0, None);
     let first = practice();
     publish(REUSED_ACCESSOR, Some(first));
-    assert!(taunt_denied(REUSED_ACCESSOR, APPEAL), "Taunts Off denies the practice appeal");
-    assert!(!taunt_denied(REUSED_ACCESSOR + 8, APPEAL), "this mask belongs to one body");
+    assert!(current_denial(REUSED_ACCESSOR, APPEAL), "Taunts Off denies the practice appeal");
+    assert!(!current_denial(REUSED_ACCESSOR + 8, APPEAL), "this mask belongs to one body");
     (guard, first)
 }
 
@@ -84,7 +88,7 @@ fn same_accessor_in_match_before_the_typed_clock_observes_departure() {
     NATIVE_TRAINING.store(false, Ordering::Release);
     assert_eq!(PRACTICE.current(), Some(first), "no departure callback has run");
     assert_eq!(runtime::scene::receipt(), None, "the native mode has already changed");
-    assert!(!taunt_denied(REUSED_ACCESSOR, APPEAL), "the old mask must not deny the match appeal");
+    assert!(!current_denial(REUSED_ACCESSOR, APPEAL), "the old mask must not deny the match appeal");
 }
 
 #[test]
@@ -92,7 +96,7 @@ fn same_accessor_in_match_after_practice_retires() {
     let (_guard, _) = begin();
     depart();
     assert!(PRACTICE.current().is_none(), "the practice receipt is retired");
-    assert!(!taunt_denied(REUSED_ACCESSOR, APPEAL), "retired practice must not deny the match appeal");
+    assert!(!current_denial(REUSED_ACCESSOR, APPEAL), "retired practice must not deny the match appeal");
 }
 
 #[test]
@@ -101,8 +105,8 @@ fn same_accessor_in_next_practice_requires_its_own_publication() {
     depart();
     let next = practice();
     assert_ne!(first, next);
-    let inherited = taunt_denied(REUSED_ACCESSOR, APPEAL);
+    let inherited = current_denial(REUSED_ACCESSOR, APPEAL);
     publish(REUSED_ACCESSOR, Some(next));
-    assert!(taunt_denied(REUSED_ACCESSOR, APPEAL), "the same mask still denies the new practice appeal after publication");
+    assert!(current_denial(REUSED_ACCESSOR, APPEAL), "the same mask still denies the new practice appeal after publication");
     assert!(!inherited, "an old publication must not deny the new practice appeal");
 }

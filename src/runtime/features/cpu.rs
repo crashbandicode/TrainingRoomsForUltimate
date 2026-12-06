@@ -1154,12 +1154,13 @@ pub unsafe fn cpu_transition_term_hook(accessor: usize, term: i32) -> bool {
     bump(counts_index::TRANSITION_TERM);
     let cliff_climb = term == konst(C::TermContCliffClimb);
     let owner = if cliff_climb { FrameOwner::capture(accessor) } else { None };
+    let appeal = if cliff_climb { None } else { taunt_publisher(accessor, term) };
     let original = call_original!(accessor, term);
     if !original {
         return original;
     }
     if !cliff_climb {
-        return !taunt_denied(accessor, term);
+        return !appeal.is_some_and(|(origin, slot)| taunt_denied(accessor, term, origin, slot));
     }
     let Some(owner) = owner.filter(|owner| owner.accessor().is_some()) else { return original };
     if let Some(options) = super::edge_juggle::trap_options(accessor) {
@@ -1204,18 +1205,23 @@ fn climb_answer(key: FighterKey, status: i32, answer: bool, released: bool) -> b
     answer
 }
 
-/// rc.13 Taunts: `term` is an appeal this Player 1 body may not start now (the table `taunt_frame` published). No lock,
-/// no native call: the hook answers every body's every query.
-fn taunt_denied(accessor: usize, term: i32) -> bool {
+/// Capture the publishing P1 slot before stock runs. Nana publishes separately
+/// from the leader and need not have the leader's role-table entry.
+fn taunt_publisher(accessor: usize, term: i32) -> Option<(crate::runtime::scene::Session, usize)> {
     let terms = [C::TermContAppealU, C::TermContAppealS, C::TermContAppealLw].map(konst);
-    (0..2).any(|slot| {
-        if TAUNT_BODY[slot].load(Ordering::Acquire) != accessor { return false; }
-        let Some(mask) = TAUNT_MASK[slot].peek(&crate::runtime::scene::PRACTICE) else { return false };
-        if !crate::model::taunts::denies(terms, mask, term) { return false; }
-        let Some(origin) = crate::runtime::scene::receipt() else { return false };
-        TAUNT_MASK[slot].peek(&crate::runtime::scene::PRACTICE) == Some(mask)
-            && crate::runtime::scene::receipt() == Some(origin)
-    })
+    if accessor == 0 || !crate::model::taunts::denies(terms, u8::MAX, term) { return None; }
+    let slot = TAUNT_BODY.iter().position(|body| body.load(Ordering::Acquire) == accessor)?;
+    let origin = TAUNT_MASK[slot].live_owner(&crate::runtime::scene::PRACTICE, crate::runtime::scene::receipt)?;
+    (TAUNT_BODY[slot].load(Ordering::Acquire) == accessor).then_some((origin, slot))
+}
+
+/// A true stock answer may be denied by the latest mask of that same body and practice.
+fn taunt_denied(accessor: usize, term: i32, origin: crate::runtime::scene::Session, slot: usize) -> bool {
+    let terms = [C::TermContAppealU, C::TermContAppealS, C::TermContAppealLw].map(konst);
+    let Some(mask) = TAUNT_MASK[slot].peek(&crate::runtime::scene::PRACTICE) else { return false };
+    crate::model::taunts::denies(terms, mask, term)
+        && TAUNT_BODY[slot].load(Ordering::Acquire) == accessor
+        && crate::runtime::scene::receipt() == Some(origin)
 }
 
 /// Retirement clears the publication without using a fighter or a native WorkModule read.
