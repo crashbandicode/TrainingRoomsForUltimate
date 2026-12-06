@@ -3610,3 +3610,11 @@ ceiling = 242547
 date = "2026-12-06"
 reason = "Measured v0.5.4 union of the reviewed practice session gate, Fixed Damage load fix and Drill fighter question, with the unused named input trace removed. The old ceiling was 233875."
 approved_by = "tr-primary-4, 2026-12-06, v0.5.4 integration instruction to record the measured union."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 242749
+date = "2026-12-06"
+reason = "Measured v0.5.4 integration with the reviewed Drill fighter question changes. This adds 202 normalized lines over the first integration gate."
+approved_by = "tr-primary-4, 2026-12-06, final integration instruction to record the measured ceiling after merging 72dec6be."
