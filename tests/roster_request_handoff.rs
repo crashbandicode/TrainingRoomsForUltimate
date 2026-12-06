@@ -707,7 +707,9 @@ fn clip_browser_release_status_needs_the_issuing_actor() {
     for (marker, source, items) in [
         ("// NAMED_PANEL", named, &["unsafe fn panel_actor_live(", "pub unsafe fn hold_panel_fighter("][..]),
         ("// CLIP_BROWSER", browser, &["pub(super) unsafe fn browser_needs_native_update("][..]),
-        ("// PANEL_LOOKUP", practice, &["pub unsafe fn panel_entry_in(", "unsafe fn native_entry_while("][..]),
+        ("// PANEL_LOOKUP", practice, &[
+            "pub unsafe fn panel_entry_in(", "unsafe fn native_entry_while(", "pub(crate) unsafe fn role_in_while(",
+        ][..]),
     ] {
         let selected = items.iter().map(|item| block(source, item)).collect::<Vec<_>>().join("
 ");

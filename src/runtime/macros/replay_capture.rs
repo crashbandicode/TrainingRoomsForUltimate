@@ -704,7 +704,7 @@ pub(super) unsafe fn browser_needs_native_update(
     live: &dyn Fn() -> bool,
 ) -> bool {
     use crate::runtime::lobby::training::practice;
-    if !quiescing_capture() || !live() || practice::role_in(context, module) != Some(1) || !live() {
+    if !quiescing_capture() || practice::role_in_while(context, module, live) != Some(1) || !live() {
         return false;
     }
     let clean = clean_statuses().contains(&StatusModule::status_kind(module));

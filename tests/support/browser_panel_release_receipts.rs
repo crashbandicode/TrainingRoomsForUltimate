@@ -1,13 +1,14 @@
 use std::cell::Cell;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Fault { None, RoleScene, RoleReplaced, StatusScene, PanelReplaced }
+enum Fault { None, CategoryScene, RoleScene, RoleReplaced, StatusScene, PanelReplaced }
 thread_local! {
     static FAULT: Cell<Fault> = const { Cell::new(Fault::None) };
     static SESSION: Cell<u8> = const { Cell::new(1) };
     static OBJECT: Cell<u32> = const { Cell::new(7) };
     static ACCESSOR: Cell<usize> = const { Cell::new(0) };
     static CLEAN: Cell<bool> = const { Cell::new(false) };
+    static CATEGORY: Cell<u8> = const { Cell::new(0) };
     static ROLE: Cell<u8> = const { Cell::new(0) };
     static STATUS: Cell<u8> = const { Cell::new(0) };
     static PANEL_LOOKUP: Cell<u8> = const { Cell::new(0) };
@@ -61,17 +62,15 @@ mod runtime {
                 use crate::*;
                 use crate::engine::lobby::practice_policy::Context;
                 pub fn try_context() -> Result<Option<Context>, ()> { Ok(Some(Context::Waiting)) }
-                pub fn role_in(_: Option<Context>, _: &BattleObjectModuleAccessor) -> Option<usize> {
-                    tick(&ROLE);
-                    if fault() == Fault::RoleScene { SESSION.with(|session| session.set(0)); }
-                    if fault() == Fault::RoleReplaced { OBJECT.with(|object| object.set(8)); }
-                    Some(1)
-                }
                 fn enabled_in(context: Option<Context>) -> bool { context.is_some() }
                 mod common {
-                    use crate::BattleObjectModuleAccessor;
+                    use crate::*;
                     pub static FIGHTER_MANAGER_ADDR: usize = 32;
-                    pub fn is_fighter(_: &BattleObjectModuleAccessor) -> bool { true }
+                    pub fn is_fighter(_: &BattleObjectModuleAccessor) -> bool {
+                        tick(&CATEGORY);
+                        if fault() == Fault::CategoryScene { SESSION.with(|session| session.set(0)); }
+                        true
+                    }
                 }
                 mod native_fields {
                     pub fn child(_: usize, _: usize) -> Option<usize> { Some(32) }
@@ -146,27 +145,34 @@ enum FighterId { Player = 0 }
 static FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID: &i32 = &3;
 impl WorkModule {
     fn get_int(_: *mut BattleObjectModuleAccessor, _: i32) -> i32 {
-        if fault() == Fault::PanelReplaced { OBJECT.with(|object| object.set(8)); }
+        if CATEGORY.with(Cell::get) == 1 {
+            tick(&ROLE);
+            if fault() == Fault::RoleScene { SESSION.with(|session| session.set(0)); }
+            if fault() == Fault::RoleReplaced { OBJECT.with(|object| object.set(8)); }
+        } else if fault() == Fault::PanelReplaced {
+            OBJECT.with(|object| object.set(8));
+        }
         4
     }
 }
 
 #[test]
 fn stale_role_or_status_never_uses_a_later_actor() {
-    for (scenario, clean, status, lookup, holds) in [
-        (Fault::RoleScene, false, 0, 0, 0), (Fault::RoleReplaced, false, 0, 0, 0),
-        (Fault::StatusScene, true, 1, 0, 0), (Fault::PanelReplaced, true, 1, 0, 0),
-        (Fault::None, false, 1, 0, 0), (Fault::None, true, 1, 1, 1),
+    for (scenario, clean, role, status, lookup, holds) in [
+        (Fault::CategoryScene, false, 0, 0, 0, 0),
+        (Fault::RoleScene, false, 1, 0, 0, 0), (Fault::RoleReplaced, false, 1, 0, 0, 0),
+        (Fault::StatusScene, true, 1, 1, 0, 0), (Fault::PanelReplaced, true, 1, 1, 0, 0),
+        (Fault::None, false, 1, 1, 0, 0), (Fault::None, true, 1, 1, 1, 1),
     ] {
         FAULT.with(|fault| fault.set(scenario));
         CLEAN.with(|saved| saved.set(clean));
         SESSION.with(|session| session.set(1));
         OBJECT.with(|object| object.set(7));
-        for count in [&ROLE, &STATUS, &PANEL_LOOKUP, &BODY_HOLDS] { count.with(|n| n.set(0)); }
+        for count in [&CATEGORY, &ROLE, &STATUS, &PANEL_LOOKUP, &BODY_HOLDS] { count.with(|n| n.set(0)); }
         let mut module = BattleObjectModuleAccessor { battle_object_id: 7 };
         ACCESSOR.with(|accessor| accessor.set(&mut module as *mut BattleObjectModuleAccessor as usize));
         unsafe { runtime::macros::named_macros::hold_panel_fighter(1, &mut module); }
         assert_eq!((ROLE.with(Cell::get), STATUS.with(Cell::get), PANEL_LOOKUP.with(Cell::get),
-            BODY_HOLDS.with(Cell::get)), (1, status, lookup, holds), "{scenario:?}");
+            BODY_HOLDS.with(Cell::get)), (role, status, lookup, holds), "{scenario:?}");
     }
 }

@@ -6790,7 +6790,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "2bfbb54ae0f558690a412da008f93f870969883a8a6594aaafbb414ef55a9edc",
+   "dest_sha256": "c1e02c0b00cf4bfc67763507e79bb744417a61ac55b526af96528eef389b8a56",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -8286,6 +8286,11 @@
      "reason": "Keep the clip browser status observation with its original native actor",
      "old": "        && crate::runtime::scene::current() == Some(crate::model::scene::Scene::Lobby)\n}\n\npub unsafe fn browser_needs_native_update(context: Option<crate::engine::lobby::practice_policy::Context>, module: &mut BattleObjectModuleAccessor) -> bool {\n    if !quiescing_capture() || crate::runtime::lobby::training::practice::role_in(context, module) != Some(1) { return false; }\n    let clean = clean_statuses().contains(&StatusModule::status_kind(module));\n    crate::runtime::macros::named_macros::hook_queries().browser_release && !clean\n}\n\nfn service_browser(screen: Option<&mut RecordingScreens>) {\n",
      "new": "        && crate::runtime::scene::current() == Some(crate::model::scene::Scene::Lobby)\n}\n\npub(super) unsafe fn browser_needs_native_update(\n    context: Option<crate::engine::lobby::practice_policy::Context>,\n    module: &mut BattleObjectModuleAccessor,\n    live: &dyn Fn() -> bool,\n) -> bool {\n    use crate::runtime::lobby::training::practice;\n    if !quiescing_capture() || !live() || practice::role_in(context, module) != Some(1) || !live() {\n        return false;\n    }\n    let clean = clean_statuses().contains(&StatusModule::status_kind(module));\n    live() && super::named_macros::hook_queries().browser_release && !clean\n}\n\nfn service_browser(screen: Option<&mut RecordingScreens>) {\n"
+    },
+    {
+     "reason": "Revalidate the clip browser actor after the native category getter",
+     "old": "    live: &dyn Fn() -> bool,\n) -> bool {\n    use crate::runtime::lobby::training::practice;\n    if !quiescing_capture() || !live() || practice::role_in(context, module) != Some(1) || !live() {\n        return false;\n    }\n    let clean = clean_statuses().contains(&StatusModule::status_kind(module));\n",
+     "new": "    live: &dyn Fn() -> bool,\n) -> bool {\n    use crate::runtime::lobby::training::practice;\n    if !quiescing_capture() || practice::role_in_while(context, module, live) != Some(1) || !live() {\n        return false;\n    }\n    let clean = clean_statuses().contains(&StatusModule::status_kind(module));\n"
     }
    ]
   },

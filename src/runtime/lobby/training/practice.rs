@@ -41,7 +41,7 @@ pub unsafe fn entry(role: usize) -> Option<usize> {
 pub unsafe fn panel_entry_in(
     current_context: Option<Context>, module: &BattleObjectModuleAccessor, live: &dyn Fn() -> bool,
 ) -> Option<usize> {
-    if !enabled_in(current_context) || !live() || !common::is_fighter(module) { return None; }
+    if !enabled_in(current_context) || !live() || !common::is_fighter(module) || !live() { return None; }
     let context = current_context?;
     let index = WorkModule::get_int(module as *const _ as *mut BattleObjectModuleAccessor,
         *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID);
@@ -134,7 +134,13 @@ pub unsafe fn role(module: &BattleObjectModuleAccessor) -> Option<usize> {
     role_in(context(), module)
 }
 pub unsafe fn role_in(current_context: Option<Context>, module: &BattleObjectModuleAccessor) -> Option<usize> {
-    if !enabled_in(current_context) || !common::is_fighter(module) { return None; }
+    role_in_while(current_context, module, &|| true)
+}
+
+pub(crate) unsafe fn role_in_while(
+    current_context: Option<Context>, module: &BattleObjectModuleAccessor, live: &dyn Fn() -> bool,
+) -> Option<usize> {
+    if !enabled_in(current_context) || !live() || !common::is_fighter(module) || !live() { return None; }
     current_context?.role(WorkModule::get_int(module as *const _ as *mut BattleObjectModuleAccessor,
         *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID))
 }
