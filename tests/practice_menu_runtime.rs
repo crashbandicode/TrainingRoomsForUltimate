@@ -1124,7 +1124,7 @@ fn a_pending_drill_start_does_not_publish_the_previous_run() {
 fn btt_poll_publishes_input_owned_changes() {
     let runtime = src("src/runtime/features/btt.rs");
     let poll = item(&runtime, "pub unsafe fn poll(");
-    assert!(poll.contains("PracticeCapture::of("));
+    assert!(poll.contains("PracticeCapture::in_session(Game::Btt, Some(origin))"));
     assert!(poll.contains("if !starting() {"));
     assert!(poll.contains("capture.submit(|| mode.practice_fields());"));
     let pass = item(&runtime, "unsafe fn pass(");
@@ -1411,7 +1411,9 @@ fn native_scene_departure_retires_trace_and_fences_borrowed_hud() {
     assert!(depart.find("features::session::end(end.owner)").unwrap() < depart.find("PRACTICE.finish(end)").unwrap());
     let lifecycle = src("src/runtime/features/session.rs");
     let end = item(&lifecycle, "pub(crate) fn end(");
-    assert!(end.contains("Activity::Editors => {\n                target_trace::session_clear();"));
+    let editors = end.split_once("Activity::Editors => {").unwrap().1.split_once("Activity::Drills =>").unwrap().0;
+    assert!(editors.find("scrub_hold::end_practice(owner)").unwrap()
+        < editors.find("target_trace::session_clear()").unwrap());
     let requests = end.split_once("Activity::Requests => {").unwrap().1;
     assert!(requests.find("crate::runtime::ui::facts::forget_frame_facts();").unwrap()
         < requests.find("crate::runtime::ui::worker::push_reset();").unwrap());

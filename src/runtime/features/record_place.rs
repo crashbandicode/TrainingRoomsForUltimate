@@ -538,7 +538,7 @@ unsafe fn give_live(start: &Start) {
 }
 
 pub unsafe fn poll(origin: scene::Session, controller: usize, sample: Sample, block: bool) -> bool {
-    if !states::origin_live(origin) || !INSTALLED.load(Ordering::Acquire) { return false; }
+    if !INSTALLED.load(Ordering::Acquire) || !states::origin_live(origin) { return false; }
     if !ACTIVE.load(Ordering::Acquire) {
         return false;
     }
@@ -1097,8 +1097,9 @@ pub fn look(active: bool) -> Marks {
 }
 
 pub(super) fn load_target(actor: placement::Actor, role: usize, target: StartWait) {
+    if !INSTALLED.load(Ordering::Acquire) { return; }
     let origin = actor.origin;
-    if !states::origin_live(origin) || !INSTALLED.load(Ordering::Acquire) { return; }
+    if !states::origin_live(origin) { return; }
     if role >= 2 {
         return;
     }

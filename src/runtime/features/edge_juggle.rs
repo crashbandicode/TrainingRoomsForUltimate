@@ -636,8 +636,6 @@ impl StockPad {
 }
 
 pub(super) unsafe fn ai_correction(origin: scene::Session, ai: usize, accessor: usize, stock: StockPad) -> Correction {
-    let Some(actor) = placement::Actor::read(origin, accessor) else { return Correction::default(); };
-    let buttons = stock.buttons;
     if !INSTALLED.load(Ordering::Acquire)
         || OPEN.load(Ordering::Acquire)
         || published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire)
@@ -647,6 +645,8 @@ pub(super) unsafe fn ai_correction(origin: scene::Session, ai: usize, accessor: 
     {
         return Correction::default();
     }
+    let Some(actor) = placement::Actor::read(origin, accessor) else { return Correction::default(); };
+    let buttons = stock.buttons;
     if let Some(reach) = controls_cpu(accessor).then(|| reach_pad(buttons)).flatten() {
         return reach;
     }
@@ -2067,10 +2067,10 @@ unsafe fn hold_preview(
 
 /// One step per primary P1 fighter frame, with current owned accessors and no waits.
 pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
-    let Some(origin) = origin.filter(|&owner| states::origin_live(owner)) else { return; };
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
+    let Some(origin) = origin.filter(|&owner| states::origin_live(owner)) else { return; };
     if OPEN.load(Ordering::Acquire) || saved::frame_asked() {
         saved::menu_pass(fighter);
     }

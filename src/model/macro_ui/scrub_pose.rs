@@ -275,11 +275,12 @@ mod tests {
         let normal = hide.split_once("pub(crate) unsafe fn hurtbox_normal(accessor: usize) {").unwrap().1.split("\n}").next().unwrap();
         let order = |texts: &[&str]| texts.iter().map(|text| normal.find(text)).collect::<Vec<_>>()
             .windows(2).all(|pair| pair[0].is_some() && pair[0] < pair[1]);
-        assert!(order(&["BASE.load(Ordering::Acquire)", "HIDDEN.load(Ordering::Acquire)", "return;", "NATIVES.into_iter()"]));
+        assert!(order(&["BASE.load(Ordering::Acquire)", "hidden()", "return;", "NATIVES.into_iter()"]));
         assert!(normal.contains("label == \"hide_cpu.hurtbox\""));
         assert!(normal.contains("(_, offset, _, [a, b])"));
         assert!(normal.contains("std::mem::transmute(base + offset)"));
         assert!(normal.contains("call(accessor, a, b);"));
+        assert!(hide.contains("HIDDEN.peek(&PRACTICE) == Some(1)"));
     }
 
     #[test]
