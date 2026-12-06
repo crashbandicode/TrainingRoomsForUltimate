@@ -937,6 +937,14 @@ impl FrameOwner {
         Some(cpu.roles.find(Some(cpu.scene), self.accessor)?.index())
     }
 
+    /// A stock transition query can retire this fighter before the next query.
+    unsafe fn actionable(self) -> Option<bool> {
+        for term in ACTIONABLE_TERMS {
+            if term_on(self.accessor()?, term) { return Some(true); }
+        }
+        Some(natives::is_enable_cancel(self.accessor()?))
+    }
+
     fn role(self) -> Option<FighterKey> {
         let key = role_of(self.accessor()?)?;
         self.accessor().map(|_| key)
@@ -1732,14 +1740,13 @@ pub(crate) unsafe fn strip_cpu(player: usize) -> Option<usize> {
     with(|cpu| role_adapter::primary_cpu(cpu, scene, player, fresh)).flatten()
 }
 
+const ACTIONABLE_TERMS: [C; 5] = [
+    C::TermContEscapeAir, C::TermContAttackAir, C::TermContGuardOn, C::TermContEscape, C::TermDownStand,
+];
+
 /// Whether a fighter can act now: any of the five transition terms or a cancel (SPEC-cpu-07 §3).
 pub(crate) unsafe fn actionable(accessor: usize) -> bool {
-    term_on(accessor, C::TermContEscapeAir)
-        || term_on(accessor, C::TermContAttackAir)
-        || term_on(accessor, C::TermContGuardOn)
-        || term_on(accessor, C::TermContEscape)
-        || term_on(accessor, C::TermDownStand)
-        || natives::is_enable_cancel(accessor)
+    ACTIONABLE_TERMS.into_iter().any(|term| term_on(accessor, term)) || natives::is_enable_cancel(accessor)
 }
 
 /// Frame advantage, on the player entry's frame: reads both fighters only while the row is On.

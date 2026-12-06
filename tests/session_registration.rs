@@ -320,8 +320,8 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         "&& scene::receipt() == Some(session) { interrupt_playback(session); }",
     ]);
     let interrupt = fun(&graph, "cpu_reaction::interrupt");
-    ordered(interrupt, &["receipt(session, key, accessor",
-        "trigger_facts(accessor)", "cpu.roles.current(receipt)",
+    ordered(interrupt, &["reaction_owner(session, key, accessor",
+        "trigger_facts(owner)", "cpu.roles.current(owner.frame)",
         "cpu.reaction_interrupt(key, &facts)"]);
     assert!(find(&interrupt.body, "write_controller").is_none());
     assert!(find(&interrupt.body, "interrupt_playback").is_none());
