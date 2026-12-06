@@ -34727,7 +34727,7 @@
    "dest": "src/runtime/lobby/training/practice.rs",
    "crate": "root",
    "src_sha256": "290e866742b0665a4d8b487a3c24f034adba166b43901e0bfd5e04a3769de49d",
-   "dest_sha256": "29418294eab2cb5fe5cc0f9ec2b14117dd76b06b2d65a4a53c2b6bda00847863",
+   "dest_sha256": "b3ee1de7c661eade2da778b3f3eca052d7e84547cc778613ce14af117b566b5e",
    "edits": [
     {
      "old": "    common::try_get_battle_object(owner).is_some_and(|body|\n        body.module_accessor.as_ref().is_some_and(|module|\n            module.battle_object_id == owner && role(module).is_some()))",
@@ -34908,6 +34908,11 @@
      "reason": "Revalidate the clip browser actor after the native category getter",
      "old": "pub unsafe fn panel_entry_in(\n    current_context: Option<Context>, module: &BattleObjectModuleAccessor, live: &dyn Fn() -> bool,\n) -> Option<usize> {\n    if !enabled_in(current_context) || !live() || !common::is_fighter(module) { return None; }\n    let context = current_context?;\n    let index = WorkModule::get_int(module as *const _ as *mut BattleObjectModuleAccessor,\n        *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID);\n",
      "new": "pub unsafe fn panel_entry_in(\n    current_context: Option<Context>, module: &BattleObjectModuleAccessor, live: &dyn Fn() -> bool,\n) -> Option<usize> {\n    if !enabled_in(current_context) || !live() || !common::is_fighter(module) || !live() { return None; }\n    let context = current_context?;\n    let index = WorkModule::get_int(module as *const _ as *mut BattleObjectModuleAccessor,\n        *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID);\n"
+    },
+    {
+     "reason": "Admit menu frame facts against the issuing practice CPU at each native read",
+     "old": "    OWNED.lock().acquire(current)\n}\n\nfn clear_scenario_lease() {\n    crate::engine::macro_ui::scrub_track::SLOT.with(|block| { block.set_stage_owned(false); });\n}\n",
+     "new": "    OWNED.lock().acquire(current)\n}\n\n/// Both native entry pointers and active bodies must belong to this frame's practice before its lease is published.\npub(crate) unsafe fn acquire_frame(origin: crate::runtime::scene::Session, context: Option<Context>, live: &dyn Fn() -> bool) -> bool {\n    if !enabled_in(context) || !live() { return false; }\n    let Some(context) = context else { return false; };\n    let Some(player) = native_entry_while(0, live) else { return false; };\n    let Some(cpu) = native_entry_while(context.cpu_entry(), live) else { return false; };\n    let has_body = |entry| crate::runtime::game::natives::fighter_accessor(crate::runtime::game::natives::entry_active_body(entry)) != 0;\n    if !live() || !has_body(player) || !has_body(cpu) { return false; }\n    let Some(mut lease) = OWNED.try_lock() else { return false; };\n    crate::runtime::scene::PRACTICE.owns(origin) && lease.acquire(Entries { context, player, cpu })\n}\n\nfn clear_scenario_lease() {\n    crate::engine::macro_ui::scrub_track::SLOT.with(|block| { block.set_stage_owned(false); });\n}\n"
     }
    ]
   },

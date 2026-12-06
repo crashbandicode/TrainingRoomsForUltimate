@@ -80,6 +80,18 @@ pub unsafe fn acquire_in(current_context: Option<Context>) -> bool {
     OWNED.lock().acquire(current)
 }
 
+/// Both native entry pointers and active bodies must belong to this frame's practice before its lease is published.
+pub(crate) unsafe fn acquire_frame(origin: crate::runtime::scene::Session, context: Option<Context>, live: &dyn Fn() -> bool) -> bool {
+    if !enabled_in(context) || !live() { return false; }
+    let Some(context) = context else { return false; };
+    let Some(player) = native_entry_while(0, live) else { return false; };
+    let Some(cpu) = native_entry_while(context.cpu_entry(), live) else { return false; };
+    let has_body = |entry| crate::runtime::game::natives::fighter_accessor(crate::runtime::game::natives::entry_active_body(entry)) != 0;
+    if !live() || !has_body(player) || !has_body(cpu) { return false; }
+    let Some(mut lease) = OWNED.try_lock() else { return false; };
+    crate::runtime::scene::PRACTICE.owns(origin) && lease.acquire(Entries { context, player, cpu })
+}
+
 fn clear_scenario_lease() {
     crate::engine::macro_ui::scrub_track::SLOT.with(|block| { block.set_stage_owned(false); });
 }

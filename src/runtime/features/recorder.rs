@@ -203,6 +203,16 @@ pub(crate) unsafe fn is_primary_cpu_body(module: &smash::app::BattleObjectModule
         && cpu_body().is_some_and(|body| body.accessor == module as *const smash::app::BattleObjectModuleAccessor as usize)
 }
 
+/// Keep the frame's original CPU body through each subsequent native fact query.
+pub(crate) unsafe fn primary_fact_owner(origin: scene::Session, module: &smash::app::BattleObjectModuleAccessor) -> Option<impl Fn() -> bool> {
+    let accessor = module as *const _ as usize;
+    let live = || scene::receipt() == Some(origin);
+    let body = body_of_while(i32::from(cpu::primary_entry_now()), &live)?;
+    if body.accessor != accessor { return None; }
+    let actor = super::placement::Actor { origin, accessor, object: body.object_id };
+    actor.live().then_some(move || actor.live())
+}
+
 /// The active body of `entry_id` (0 is P1), using the guarded F11 bank reader.
 ///
 /// # Safety

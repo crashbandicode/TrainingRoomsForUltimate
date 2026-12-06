@@ -114,10 +114,10 @@ pub(crate) unsafe fn practice_frame_after(fighter: usize, origin: Option<crate::
             named_macros::hold_panel_fighter(owner, module);
         }
         step(24);
-        if receipt() == origin && crate::runtime::features::recorder::is_primary_cpu_body(module) && receipt() == origin {
+        if let Some(live) = crate::runtime::features::recorder::primary_fact_owner(owner, module) {
             step(27);
             // The facts the menu's entry points read (game reads stay in this wrapper, never on the menu worker).
-            crate::runtime::ui::facts::publish_frame_facts(module);
+            crate::runtime::ui::facts::publish_frame_facts(owner, module, &live);
             crate::runtime::ui::worker::wake();
             // Once per game frame, on the CPU body: the keyboard, the character request and the reload of the clip editor.
             step(28);
