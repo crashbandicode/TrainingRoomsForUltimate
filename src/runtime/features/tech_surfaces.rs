@@ -1,6 +1,7 @@
 //! Read-only native stage surfaces. Called only on the owned P1 game thread.
 //! Field/call evidence: DESIGN §4 and TECH-UI-SURFACE-GUARDS.json (owned 13.0.5).
 use super::stage_geometry::{native_ray, RayPoint};
+use crate::model::cpu::role::FrameReceipt;
 use crate::model::guard::{guard_outcome, GuardOutcome, SeamKind};
 use crate::model::sites_mashout::FLOOR_RAY;
 use crate::model::sites_tech_surfaces::windows as guards;
@@ -9,6 +10,7 @@ use crate::model::tech::surface::{damaging_material, Kind, Line, Source, Surface
 use crate::model::tech::Vec2;
 use crate::runtime::diag_log::diagnostic;
 use crate::runtime::game::{self, natives};
+use crate::runtime::scene;
 use std::sync::OnceLock;
 static VERIFIED: OnceLock<bool> = OnceLock::new();
 static MATERIAL_VERIFIED: OnceLock<bool> = OnceLock::new();
@@ -142,20 +144,34 @@ pub(super) unsafe fn passive_floor_touch(accessor: usize) -> Option<bool> {
         None
     }
 }
+pub(super) fn surface_walk_live(origin: scene::Session, training: FrameReceipt) -> bool {
+    scene::receipt() == Some(origin) && super::cpu::cached_tech_player_matches(training) && scene::PRACTICE.owns(origin)
+}
+
 /// Ephemeral reader: construct per P1 pass and never retain a live accessor.
 /// Construction works while airborne; only initial seed acquisition needs ground.
 pub struct NativeSource {
     accessor: usize,
     ground_vptr: usize,
     material_usable: Option<bool>,
+    surface_owner: Option<(scene::Session, FrameReceipt)>,
 }
 impl NativeSource {
     /// Caller owns this P1 accessor for the current native game-thread pass.
     pub unsafe fn new(accessor: usize) -> Option<Self> {
-        if crate::model::scene::scene(crate::runtime::scene::facts()).is_none()
+        Self::open(accessor, None)
+    }
+
+    pub(super) unsafe fn for_surface_walk(origin: scene::Session, training: FrameReceipt, accessor: usize) -> Option<Self> {
+        Self::open(accessor, Some((origin, training)))
+    }
+
+    unsafe fn open(accessor: usize, surface_owner: Option<(scene::Session, FrameReceipt)>) -> Option<Self> {
+        if crate::model::scene::scene(scene::facts()).is_none()
             || !guarded()
             || accessor & 7 != 0
             || !readable(accessor, 0x60)
+            || surface_owner.is_some_and(|(origin, training)| !surface_walk_live(origin, training))
         {
             return None;
         }
@@ -163,7 +179,12 @@ impl NativeSource {
             accessor,
             ground_vptr: ground_contract(accessor)?,
             material_usable: None,
+            surface_owner,
         })
+    }
+
+    fn surface_walk_current(&self) -> bool {
+        self.surface_owner.is_none_or(|(origin, training)| surface_walk_live(origin, training))
     }
     /// Use only after this source has validated the same live line in this pass.
     pub(super) unsafe fn damaging_floor(&mut self, line: Line) -> bool {
@@ -216,7 +237,7 @@ impl NativeSource {
     /// The second vector is a displacement; true leaves exclusion bit 0x2000 clear.
     /// Inputs and output reserve the complete 16-byte SIMD storage used by native.
     unsafe fn ray(&mut self, origin: Vec2, delta: Vec2) -> Result<Option<(Line, Vec2)>, ()> {
-        if !game::granted(FLOOR_RAY) {
+        if !game::granted(FLOOR_RAY) || !self.surface_walk_current() {
             return Err(());
         }
         let mut hit = RayPoint([f32::NAN; 4]);
@@ -240,7 +261,7 @@ impl NativeSource {
 impl Source for NativeSource {
     fn read(&mut self, id: usize) -> Option<Line> {
         unsafe {
-            if id & 7 != 0 || !readable(id, 0x120) {
+            if !self.surface_walk_current() || id & 7 != 0 || !readable(id, 0x120) {
                 return None;
             }
             // Borrowed line: the native touch getter checks this same active/alive state.

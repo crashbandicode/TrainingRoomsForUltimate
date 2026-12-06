@@ -3,12 +3,12 @@
 use super::{
     notices,
     tech_adapter::{Adapter, HitlagResolver},
-    tech_surfaces::{self, Discovery, Found, NativeSource},
+    tech_surfaces::{self, surface_walk_live, Discovery, Found, NativeSource},
 };
 use crate::model::btt::{self as model, Pad, LOOKS};
 use crate::model::chords::{field, Sample};
 use crate::model::cpu::hash::hash40;
-use crate::model::cpu::rng::Rng;
+use crate::model::cpu::{rng::Rng, role::FrameReceipt};
 use crate::model::floor_hop::Floor;
 use crate::model::panes::EggLook;
 use crate::model::settings::Snapshot;
@@ -63,7 +63,8 @@ struct ViewState {
     surfaces: Surfaces,
     /// The walk that fills `surfaces`: with it the lines say whether they are all there.
     discovery: Discovery,
-    snap_session: u32,
+    walk_origin: Option<scene::Session>,
+    snap_session: Option<(scene::Session, u32)>,
     snap_status: Found,
     range: Option<[f32; 4]>,
     start: bool,
@@ -77,7 +78,8 @@ static VIEW: Mutex<ViewState> = Mutex::new(ViewState {
     picker: Picker::EMPTY,
     surfaces: Surfaces::EMPTY,
     discovery: Discovery::NEW,
-    snap_session: 0,
+    walk_origin: None,
+    snap_session: None,
     snap_status: Found::More,
     range: None,
     start: false,
@@ -424,29 +426,44 @@ pub fn look(active: bool) -> [Option<([f32; 2], EggLook)>; LOOKS] {
     )
 }
 /// Bind the one Tech walk to the native stage/form, owned fighter and scan rectangle.
-fn bind_surface_walk(view: &mut ViewState, epoch: StageEpoch, range: [f32; 4]) -> bool {
-    let stale = scene::receipt().and_then(|owner| RESET.update(&scene::PRACTICE, owner, |v| v & !RESET_OUTLINE)).unwrap_or(0) & RESET_OUTLINE != 0;
+fn bind_surface_walk(origin: scene::Session, view: &mut ViewState, epoch: StageEpoch, range: [f32; 4]) -> Option<bool> {
+    if !surface_walk_live(origin, epoch.training) {
+        return None;
+    }
+    let stale = RESET.update(&scene::PRACTICE, origin, |v| v & !RESET_OUTLINE)
+        .unwrap_or(0) & RESET_OUTLINE != 0;
+    if !scene::PRACTICE.owns(origin) {
+        return None;
+    }
     let changed = Surfaces::bind(&mut view.surfaces, epoch);
-    if !changed && !stale && view.range == Some(range) {
-        return false;
+    if !changed && !stale && view.walk_origin == Some(origin) && view.range == Some(range) {
+        return Some(false);
     }
     if !changed {
         view.surfaces.discard();
     }
     view.range = Some(range);
     view.discovery = Discovery::NEW;
-    view.snap_session = 0;
+    view.walk_origin = Some(origin);
+    view.snap_session = None;
     view.snap_status = Found::More;
-    true
+    Some(true)
 }
 
-unsafe fn advance_surface_walk(view: &mut ViewState, p1: usize, range: [f32; 4], found: Found) -> Found {
+unsafe fn advance_surface_walk(
+    origin: scene::Session,
+    training: FrameReceipt,
+    view: &mut ViewState,
+    p1: usize,
+    range: [f32; 4],
+    found: Found,
+) -> Found {
     if view.discovery.walked(&view.surfaces) {
         Found::Done
     } else if found == Found::Failed {
         Found::Failed
     } else {
-        match NativeSource::new(p1) {
+        match NativeSource::for_surface_walk(origin, training, p1) {
             Some(mut source) => view.discovery.walk_step(&mut source, range, &mut view.surfaces),
             None => Found::Failed,
         }
@@ -456,6 +473,7 @@ unsafe fn advance_surface_walk(view: &mut ViewState, p1: usize, range: [f32; 4],
 /// Lend the completed Tech outline to the placement picker's floor hop. An
 /// incomplete walk yields zero floors; a busy cache or receipt is never waited on.
 pub(super) unsafe fn floors(
+    origin: scene::Session,
     p1: usize,
     (stage, form): (i32, u32),
     range: [f32; 4],
@@ -466,14 +484,20 @@ pub(super) unsafe fn floors(
         return Some(0);
     }
     let mut view = VIEW.try_lock()?;
-    let Some(training) = super::cpu::tech_player_receipt().ok()? else {
-        return Some(0);
-    };
-    if bind_surface_walk(&mut view, StageEpoch { stage, form, training }, range) {
-        *found = Found::More;
+    if scene::receipt() != Some(origin) {
+        return None;
     }
-    view.snap_session = 0;
-    *found = advance_surface_walk(&mut view, p1, range, *found);
+    let Some(training) = super::cpu::tech_player_receipt().ok()? else {
+        return (scene::receipt() == Some(origin)).then_some(0);
+    };
+    let changed = bind_surface_walk(origin, &mut view, StageEpoch { stage, form, training }, range)?;
+    let pending = if changed { Found::More } else { *found };
+    let scanned = advance_surface_walk(origin, training, &mut view, p1, range, pending);
+    if !surface_walk_live(origin, training) {
+        return None;
+    }
+    view.snap_session = None;
+    *found = scanned;
     if *found != Found::Done {
         return Some(0);
     }
@@ -487,35 +511,49 @@ pub(super) unsafe fn floors(
 
 /// Step the same walk for the current BTT placement session on its admitted P1 pass.
 #[inline(never)]
-pub(super) unsafe fn snap_scan(p1: usize, stage: i32, session: u32) {
+pub(super) unsafe fn snap_scan(origin: scene::Session, p1: usize, stage: i32, session: u32) {
     if !super::tech_adapter::tech_ready() {
         return;
     }
     let Some(mut view) = VIEW.try_lock() else { return; };
-    let previous = core::mem::take(&mut view.snap_session);
-    let Some(training) = super::cpu::tech_player_receipt().ok().flatten() else { return; };
-    let Some(form) = natives::stage_form(stage) else { return; };
-    let Some(range) = natives::camera_limit_range().filter(|range| picker::picker_range(*range)) else { return; };
-    bind_surface_walk(&mut view, StageEpoch { stage, form, training }, range);
-    if previous != session {
-        view.snap_status = Found::More;
+    if scene::receipt() != Some(origin) {
+        return;
     }
-    let found = view.snap_status;
-    view.snap_status = advance_surface_walk(&mut view, p1, range, found);
-    view.snap_session = session;
+    let previous = view.snap_session.take();
+    let Some(training) = super::cpu::tech_player_receipt().ok().flatten() else { return; };
+    if !surface_walk_live(origin, training) {
+        return;
+    }
+    let Some(form) = natives::stage_form(stage) else { return; };
+    if !scene::PRACTICE.owns(origin) {
+        return;
+    }
+    let Some(range) = natives::camera_limit_range().filter(|range| picker::picker_range(*range)) else { return; };
+    if bind_surface_walk(origin, &mut view, StageEpoch { stage, form, training }, range).is_none() {
+        return;
+    }
+    let pending = if previous == Some((origin, session)) { view.snap_status } else { Found::More };
+    let scanned = advance_surface_walk(origin, training, &mut view, p1, range, pending);
+    if surface_walk_live(origin, training) {
+        view.snap_status = scanned;
+        view.snap_session = Some((origin, session));
+    }
 }
 
 /// The controller poll sees copied geometry and the current cached receipt only.
 pub(super) fn snap_hover(session: u32, free: [f32; 2], delta: [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)> {
     let view = VIEW.try_lock()?;
-    if session == 0 || view.snap_session != session || RESET.peek(&scene::PRACTICE).unwrap_or(0) & RESET_OUTLINE != 0
+    let (origin, cached_session) = view.snap_session?;
+    if session == 0 || cached_session != session || !scene::PRACTICE.owns(origin)
+        || RESET.peek(&scene::PRACTICE).unwrap_or(0) & RESET_OUTLINE != 0
         || !view.discovery.walked(&view.surfaces)
     {
         return None;
     }
     let epoch = view.surfaces.epoch()?;
     let snapped = crate::model::btt_terrain::snap_surface(&view.surfaces, free, delta, view.range?);
-    if RESET.peek(&scene::PRACTICE).unwrap_or(0) & RESET_OUTLINE != 0 || !super::cpu::cached_tech_player_matches(epoch.training) {
+    if RESET.peek(&scene::PRACTICE).unwrap_or(0) & RESET_OUTLINE != 0
+        || !super::cpu::cached_tech_player_matches(epoch.training) || !scene::PRACTICE.owns(origin) {
         return None;
     }
     Some(snapped)
@@ -682,7 +720,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Sessio
             view.surfaces = Surfaces::EMPTY;
             view.discovery = Discovery::NEW;
             view.range = None;
-            view.snap_session = 0;
+            view.snap_session = None;
             view.start = false;
             view.wizard = None;
             view.wizard_config = None;
@@ -745,7 +783,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Sessio
             published::WIZARDS.set_up(Kind::TechPlacing, false);
             return;
         }
-        view.snap_session = 0;
+        view.snap_session = None;
         if slot.is_none() {
             let Some(hitlag) = HITLAG.get().copied() else {
                 return;
@@ -878,6 +916,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Sessio
             view.start = false;
             view.surfaces = Surfaces::EMPTY;
             Surfaces::bind(&mut view.surfaces, epoch);
+            view.walk_origin = Some(origin);
         }
         if view.cancelled {
             run.pending = false;

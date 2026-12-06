@@ -923,8 +923,13 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
                     // on a frame it is in use, the fighter stands on the floor under a free crosshair.
                     let mut floors = [[[0.0; 2]; 2]; MAX_LINES];
                     let count = camera
-                        .and_then(|camera| super::tech::floors(p1, stage, camera, &mut engine.traced, &mut floors))
+                        .and_then(|camera| super::tech::floors(origin, p1, stage, camera, &mut engine.traced, &mut floors))
                         .unwrap_or(0);
+                    if !actor_live(actor, who.index()) {
+                        engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });
+                        leave(origin, &mut engine, Leave::Other);
+                        return;
+                    }
                     let outcome = wizard.step_on(&pad,
                         |at| camera.and_then(|camera| fit(at, record_place::reach(edited.place, camera, blast))),
                         |at| placement::floor_under(p1, at, true),

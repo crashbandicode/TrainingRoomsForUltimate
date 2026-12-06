@@ -2582,21 +2582,23 @@ mod tests {
         // are both done, for this stage, form and Training session, with no Training reset since.
         let floors = tech.split("pub(super) unsafe fn floors(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(floors.contains("VIEW.try_lock()?") && !floors.contains(".lock()"));
-        assert!(floors.contains("bind_surface_walk(&mut view, StageEpoch { stage, form, training }, range)"));
+        assert!(floors.contains("bind_surface_walk(origin, &mut view, StageEpoch { stage, form, training }, range)"));
         let bind = tech.split_once("fn bind_surface_walk(").unwrap().1.split_once("\n}").unwrap().0;
-        assert!(bind.contains("RESET.fetch_and(!RESET_OUTLINE") && bind.contains("Surfaces::bind(&mut view.surfaces, epoch)"));
+        assert!(bind.contains("RESET.update(&scene::PRACTICE, origin, |v| v & !RESET_OUTLINE)") && bind.contains("Surfaces::bind(&mut view.surfaces, epoch)"));
         let walk = tech.split_once("fn advance_surface_walk(").unwrap().1.split_once("\n}").unwrap().0;
         assert!(walk.find("view.discovery.walked(&view.surfaces)").unwrap() < walk.find("Found::Done").unwrap());
         let completed = floors.find("if *found != Found::Done").unwrap();
-        assert!(floors.find("*found = advance_surface_walk(").unwrap() < completed);
+        let advanced = floors.find("let scanned = advance_surface_walk(").unwrap();
+        let live = floors.find("if !surface_walk_live(origin, training)").unwrap();
+        assert!(advanced < live && live < completed);
         assert!(completed < floors.find("Some(SurfaceKind::Floor)").unwrap());
         // The walk's native calls stay Tech practice's own: the picker stops at its gate, before anything else.
         let gate = floors.find("if !super::tech_adapter::tech_ready() {\n        return Some(0);").unwrap();
         assert!(gate < floors.find("VIEW.try_lock()").unwrap());
         // A Training reset marks the outline stale in the byte Tech's own reset already has: no static is added.
-        let reset = tech.split("pub fn reset() {").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(reset.contains("RESET.store(RESET_RUN | RESET_OUTLINE"));
-        assert_eq!(tech.matches("\nstatic ").count(), 16);
+        let reset = tech.split("pub fn reset(origin: scene::Session) {").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(reset.contains("RESET.post(&scene::PRACTICE, origin, RESET_RUN | RESET_OUTLINE"));
+        assert!(tech.contains("static RESET: scene::Request = scene::Request::new()"));
     }
 
     #[test]

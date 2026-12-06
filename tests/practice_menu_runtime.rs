@@ -1581,3 +1581,19 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
         .replace("// TERM_HOOK", &terms);
     super::roster_request_handoff::run_fixture("native-ledge-term", &fixture);
 }
+
+#[test]
+fn tech_surface_replies_keep_the_issuing_practice() {
+    let tech = include_str!("../src/runtime/features/tech.rs");
+    let surfaces = include_str!("../src/runtime/features/tech_surfaces.rs");
+    let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
+    let entries = [
+        "pub fn reset(", "fn bind_surface_walk(", "unsafe fn advance_surface_walk(",
+        "pub(super) unsafe fn floors(", "pub(super) unsafe fn snap_scan(", "pub(super) fn snap_hover(",
+    ].map(|name| item(tech, name)).join("\n");
+    let fixture = include_str!("support/session_tech_surface.rs")
+        .replace("// PRACTICE_CLOCK", clock)
+        .replace("// TECH_SURFACE_LIVE", item(surfaces, "pub(super) fn surface_walk_live("))
+        .replace("// TECH_SURFACE_ENTRIES", &entries);
+    super::roster_request_handoff::run_fixture("session-tech-surface", &fixture);
+}

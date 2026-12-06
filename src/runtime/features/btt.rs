@@ -1464,7 +1464,10 @@ unsafe fn pass(origin: scene::Session, facts: crate::model::scene::Facts, at: us
             && owns_terrain_pass(at, stage)
         {
             if !super::states::is_loading() && save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire) {
-                super::tech::snap_scan(at, stage, mode.snap_session());
+                super::tech::snap_scan(origin, at, stage, mode.snap_session());
+                if scene::receipt() != Some(origin) {
+                    return 0;
+                }
             }
             if mode.placement_pending() || ASKS.has_held() {
                 check_placements_live(&mut mode, at, stage, save_at);
