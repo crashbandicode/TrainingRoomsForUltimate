@@ -349,7 +349,7 @@ pub(crate) unsafe fn seed_token(accessor: usize) -> Option<SeedToken> {
     }
     let session = scene::receipt()?;
     let generation = ARMED.load(Ordering::Acquire);
-    if generation == 0
+    if generation == 0 || !interposer::owns_slots(session)
         || ARM_SESSION.load(Ordering::Acquire) != session.serial()
         || natives::module_accessor(0) != Some(accessor)
     {
@@ -463,7 +463,7 @@ pub(crate) unsafe fn owns_cpu(accessor: usize) -> bool {
     }
     let entry = CPU_ENTRY.load(Ordering::Acquire);
     let Some(session) = scene::receipt() else { return false };
-    OWN_SESSION.load(Ordering::Acquire) == session.serial() && entry >= 0
+    interposer::owns_slots(session) && OWN_SESSION.load(Ordering::Acquire) == session.serial() && entry >= 0
         && natives::module_accessor(entry) == Some(accessor) && scene::receipt() == Some(session)
         && natives::battle_object_id(accessor) == OWN_OBJECT.load(Ordering::Acquire)
         && scene::PRACTICE.owns(session)
@@ -1113,7 +1113,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game, session: scene::Session, p
     // temporary CPU through the existing frame path.
     // rc.15 practice menu: Mash out runs while it is the running game (Start and Stop), no longer while its row is On.
     let wanted = wanted();
-    if wanted && !SLOTS_READY.load(Ordering::Acquire) {
+    if wanted && !interposer::owns_slots(session) {
         revoke();
         OWN_CPU.store(0, Ordering::Release);
         return;
@@ -1826,7 +1826,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game, session: scene::Session, p
                 let control = unsafe { *((p1 + 0x48) as *const usize) };
                 let generation = game.generation as u32;
                 if !frame_owned() { return; }
-                let armed = clatter_set::arm(generation, request.id, control).ok();
+                let armed = clatter_set::arm(generation, request.id, control, frame_owned).ok();
                 game.writes = armed.and_then(|g| crate::model::mashout::clatter::Writes::new(g, request.id));
                 if game.writes.is_none() {
                     // restriction: MASH-NATIVE-SLOT
@@ -2312,6 +2312,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game, session: scene::Session, p
 }
 
 pub(super) fn end_practice() {
+    SLOTS_READY.store(false, Ordering::Release);
     revoke();
     START.clear();
     OWN_CPU.store(0, Ordering::Release);

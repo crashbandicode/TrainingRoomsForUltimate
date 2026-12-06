@@ -419,6 +419,8 @@ fn actual_interposer_install_restore_and_foreign_slot_refusal() {
             "// READER_TABLE",
             block(source, "pub(super) unsafe fn reader_table(").replace("pub(super)", "pub"),
         ),
+        ("// OWNS_SLOTS", block(source, "pub(super) fn owns_slots(").replace("pub(super)", "pub")),
+        ("// RETURN_SLOTS", block(source, "fn return_slots(").to_owned()),
         ("// TARGETS", block(source, "fn targets()").to_owned()),
         (
             "// STARTED",

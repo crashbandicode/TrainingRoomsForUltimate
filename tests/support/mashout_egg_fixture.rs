@@ -74,7 +74,7 @@ mod clatter_set {
         PUBLISHED.with_borrow(|v| v.iter().copied().find(|w| w.generation == generation && w.seq == seq))
             .map_or(crate::model::mashout::clatter::Poll::Empty, crate::model::mashout::clatter::Poll::Event)
     }
-    pub fn arm(generation: u32, tag: u16, _: usize) -> Result<u32, ()> {
+    pub fn arm(generation: u32, tag: u16, _: usize, _: impl Fn() -> bool) -> Result<u32, ()> {
         ARMS.with_borrow_mut(|v| v.push((generation, tag)));
         Ok(generation)
     }
@@ -111,6 +111,7 @@ extern "C" fn threshold_getter(_: usize) -> f32 {
 }
 // Allocation-backed reader fixture; real exact-vptr/slot policy has its own interposer tests.
 mod interposer {
+    pub fn owns_slots(_: super::FixtureSession) -> bool { super::SLOTS_READY.load(super::Ordering::Acquire) }
     pub unsafe fn reader_table(table: usize) -> bool {
         *((table + 0x78) as *const usize) == super::runtime::game::text_base() + 0x6b9150
     }
