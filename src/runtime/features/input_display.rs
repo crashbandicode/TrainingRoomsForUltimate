@@ -43,6 +43,15 @@ static EGG_CONTACT_READ: AtomicBool = AtomicBool::new(false);
 static OWNER_ON: AtomicBool = AtomicBool::new(false);
 static LANES: Lanes = Lanes::new();
 static GRADER: Grader = Grader::new();
+static DEPARTED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn end_practice() {
+    DEPARTED.store(true, Ordering::Release);
+    CLEAR_DUE.store(true, Ordering::Release);
+    GRADER_LIVE.store(false, Ordering::Release);
+    skip_frame(true);
+}
+
 static CLEAR_DUE: AtomicBool = AtomicBool::new(false);
 /// The acting side of the last sampled frame was the CPU (a Make pass on the CPU, `rr_host::make_actor_cpu`).
 static ACTOR_CPU: AtomicBool = AtomicBool::new(false);
@@ -387,6 +396,7 @@ pub unsafe fn sample_frame(player: usize) {
         skip_frame(false);
         return;
     }
+    if DEPARTED.swap(false, Ordering::AcqRel) { super::combo::session_clear(); }
     let settings = settings();
     let grader = settings.grader;
     let panes = PANES.load(Ordering::Acquire);

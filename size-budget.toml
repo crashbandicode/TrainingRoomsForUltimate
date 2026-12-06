@@ -3594,3 +3594,11 @@ ceiling = 232662
 date = "2026-12-05"
 reason = "Read typed file metadata before opening the INI or its backup because Skyline read-only open loses NotFound. The review follow-up adds 16 normalized lines over 232646."
 approved_by = "tr-primary-4, 2026-12-05 23:20:09Z, exact measured settings-writer ceiling; 23:40:39Z, shared INI transaction review ruling."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 233790
+date = "2026-12-06"
+reason = "The shared practice lifetime, registered activities, native value restoration and role-specific controller delivery add 1128 normalized implementation lines against v0.5.3."
+approved_by = "tr-primary-4, 2026-12-06 01:05:03Z, final measured session-gate source count."

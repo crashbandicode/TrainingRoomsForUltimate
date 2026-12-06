@@ -1385,3 +1385,8 @@ fn costume_restore_holds_other_loads_and_rejects_a_replaced_course_ticket() {
     let loading = states.split("pub fn is_loading()").nth(1).unwrap().split("\n}").next().unwrap();
     assert!(loading.contains("costume_pending() || is_placing()"));
 }
+
+#[path = "session_replay_ko.rs"]
+mod session_replay_ko;
+#[path = "session_replay_observers.rs"]
+mod session_replay_observers;

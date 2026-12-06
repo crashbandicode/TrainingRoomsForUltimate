@@ -6854,3 +6854,15 @@ The [later inventory](../MENU-DRAFT.md) records the 2026 decisions.
 | Settings JSON | Preserve keys so the fork's `training_modpack.json` files load unchanged. |
 | Swap groups | Keep seven settings fields behind one checklist. |
 | Layout archive (SPEC-core-05) | Add dropdown and section-header panes with original artwork (SPEC-core-07). |
+
+## Practice session lifetime (operator, 2026-12-05)
+
+“I would discard the recording if those happen and there should be a general gate for things that run so they don't continue outside of training or stop when training ends”.
+
+Training and supported waiting-room practice each have one session while Player 1's entry is live. Leaving practice revokes its work, including queued actions and worker results. An in-place fighter swap, opening the menu, and a restore owned by the current activity retain the session. See the approved [activity and transition table](../SESSION-GATE-DESIGN.md).
+
+Reset Positions, a native Training reset, an accepted waiting-room Quick Reset and leaving practice discard an unfinished take and stop both playback roles. Previously saved takes and settings survive. On 2026-12-05 the operator added “yes discard on load too”. An accepted external load, including a named setup, numbered state or KO autoload, discards the ongoing take and cuts playback. A recording-owned start warp, placement restore or preview home return preserves its own workflow.
+
+The eight practice games use their Training reset rules in the waiting room. The integrated P1 CPU pilot operates in Training and with the waiting-room partner in entry 4. Its previous LAN battle admission ends. Native match replay collection and Vault replay observation retain their separate read-only lifetimes. The standalone pilot is a separate plugin.
+
+A save-state request that needs a different costume can interrupt a take after the roster accepts that change. A refused load leaves the take running. Manual swaps, fighter cycles and other roster requests retain their existing recording refusal (primary ruling 00:26:20Z).

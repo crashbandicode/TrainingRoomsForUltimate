@@ -1,4 +1,4 @@
-//! Private, default-off native AI-as-pad and command adapter, Training and exact audited online 1v1 scope only.
+//! Private, default-off native AI-as-pad and command adapter, for the current Training or waiting-room practice session.
 //! No operation-CPU change persists beyond the synchronous native initialization.
 //! Inert when the standalone ssbu-cpu-pilot plugin is installed (see `init`).
 use std::convert::TryFrom;
@@ -19,7 +19,7 @@ use smash::app::{lua_bind::*, BattleObjectModuleAccessor};
 use smash::lib::lua_const::*;
 // The AI-as-pad primitives (rank ladder, pad encoding, and the native
 // qualify/ready/arm/think/release calls) come from the shared core library.
-// This module keeps the online stage session, request.json, the menu session
+// This module keeps the practice receipt, request.json, the menu session
 // and the logging.
 use ssbu_cpu_pilot_core::native::{self as core_native, Native};
 use ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};
@@ -30,7 +30,7 @@ use crate::runtime::compat::common::input::MappedInputs;
 mod pilot_core;
 use self::pilot_core::move_observer::{MoveObserver, Observation};
 use crate::engine::p1_session::menu_session as menu_session;
-use crate::engine::p1_session::stage_session as stage_session;
+use crate::model::scene::{self, session::{PRACTICE, Session}};
 
 // Publication is lock-free: menu commits may hold the App lock while on_frame
 // holds STATE and asks whether the menu captures input. Never acquire STATE here.
@@ -67,7 +67,7 @@ static STATE: Mutex<State> = Mutex::new(State {
 
 // The fallback's file work runs on the heartbeat (`service`), never in a hook (no heap in hooks): the hook asks for a read of
 // request.json at its old cadence and takes what the heartbeat parsed and planned; it posts its receipts to the heartbeat.
-static READ_WANTED: AtomicBool = AtomicBool::new(false);
+static READ_WANTED: AtomicU64 = AtomicU64::new(0);
 static POSTED: Mutex<Option<Posted>> = Mutex::new(None);
 /// The run id of the last request posted: an old request cannot re-arm a new match (the heartbeat's own).
 static SEEN: Mutex<Option<RunId>> = Mutex::new(None);
@@ -79,6 +79,7 @@ static OUTBOX_TURN: Mutex<()> = Mutex::new(());
 
 /// A request read, validated and planned off the hook.
 struct Posted {
+    origin: Session,
     request: RequestFacts,
     planned: Result<(u8, Option<u32>, Option<CommandRun>), &'static str>,
 }
@@ -88,7 +89,7 @@ enum Outgoing {
     /// A request run's receipt, `armed` or its end; `trace` is the command trace at its end.
     Receipt { facts: ReceiptFacts, reason: &'static str, trace: Vec<TraceRow> },
     /// A request that ended before it armed; its planned command is freed off the hook.
-    Rejected { request: RequestFacts, reason: &'static str, stage: Option<StageSession>, command: Option<CommandRun> },
+    Rejected { request: RequestFacts, reason: &'static str, command: Option<CommandRun> },
     /// A planned command the hook did not take up.
     Discard(CommandRun),
 }
@@ -262,7 +263,6 @@ struct Run {
     binding: Binding,
     observed_fim_mask: u8,
     arming_cpu_flags: ArmingFlags,
-    stage_initialization: Option<StageSession>,
     native_rank: u8,
     raw_frames: Option<u32>,
     command: Option<CommandRun>,
@@ -331,7 +331,6 @@ struct ReceiptFacts {
     observed_fim_mask: u8,
     arming_cpu_flags: ArmingFlags,
     native_rank: u8,
-    stage_initialization: Option<StageSession>,
     samples: u32,
     nonneutral: u32,
     first_outputs: FixedList<u64, 24>,
@@ -368,7 +367,6 @@ impl ReceiptFacts {
             observed_fim_mask: run.observed_fim_mask,
             arming_cpu_flags: run.arming_cpu_flags,
             native_rank: run.native_rank,
-            stage_initialization: run.stage_initialization,
             samples: run.samples,
             nonneutral: run.nonneutral,
             first_outputs: run.first_outputs,
@@ -412,10 +410,6 @@ struct Snapshot {
 unsafe fn read<T: Copy>(address: usize) -> T {
     crate::engine::seams::native_fields::read_unchecked(address, 0)
 }
-#[inline]
-unsafe fn write<T: Copy>(address: usize, value: T) {
-    crate::engine::seams::native_fields::write_unchecked(address, 0, value);
-}
 unsafe fn ptr(address: usize) -> Option<usize> {
     let value: usize = read(address);
     (value != 0 && value.is_multiple_of(8)).then_some(value)
@@ -437,29 +431,6 @@ unsafe fn native(entry: Entry, slot: u8) -> Result<Native, &'static str> {
     })
 }
 
-// Never acquire STATE here, and never hold STAGE across a native call. The
-// manager task may call hooked code; a STATE -> original -> STATE cycle deadlocks.
-static STAGE: Mutex<Option<StageSession>> = Mutex::new(None);
-static STAGE_GENERATION: AtomicU64 = AtomicU64::new(0);
-static STAGE_CALLING: AtomicBool = AtomicBool::new(false);
-
-#[derive(Clone, Copy)]
-enum StageIntent {
-    None,
-    Request,
-    Menu,
-}
-impl StageIntent {
-    fn enabled(self) -> bool {
-        match self {
-            Self::None => false,
-            Self::Request => true,
-            // Observe Off immediately, even before the next owned fighter tick.
-            Self::Menu => (1..=9).contains(&((MENU_DESIRED.load(Ordering::Acquire) & 15) as u8)),
-        }
-    }
-}
-
 #[derive(Clone, Copy, serde::Serialize)]
 struct StageSnapshot {
     phase: i32,
@@ -478,277 +449,9 @@ unsafe fn stage_snapshot(service: usize) -> StageSnapshot {
     }
 }
 
-#[derive(Clone, Copy)]
-struct StageSession {
-    generation: u64,
-    binding: Binding,
-    service: usize,
-    random_address: usize,
-    random: [u8; 20],
-    initial: StageSnapshot,
-    last_phase: i32,
-    progress: stage_session::Session,
-    intent: StageIntent,
-}
-/// A stage session's evidence: written straight into a hook's diag line, or converted for a receipt on the heartbeat. The fields
-/// are the sorted keys the fork's `json!` wrote.
-#[derive(Clone, Copy)]
-struct Evidence(StageSession);
-impl serde::Serialize for Evidence {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let s = self.0;
-        serde::Serialize::serialize(&Obj((
-            ("activation_binding", s.binding),
-            ("after_phase", s.last_phase),
-            ("analysis_game_frames", s.progress.frames),
-            ("before", s.initial),
-            ("d0_restored_each_call", true),
-            ("frame_limit", stage_session::LIMIT),
-            ("shared_rng_restored_each_call", true),
-            ("status", DebugStr(s.progress.status)),
-        )), serializer)
-    }
-}
-
-fn clear_stage() {
-    STAGE_GENERATION.fetch_add(1, Ordering::AcqRel);
-    *STAGE.lock() = None;
-}
-
-fn cancel_stage_initialization() {
-    let mut guard = STAGE.lock();
-    // Losing pilot identity must not expose the extra phase-2 manager body to
-    // shared RNG. A timeout also remains refused until the actual scene ends.
-    if let Some(session) = guard.as_mut() {
-        if session.progress.status == stage_session::Status::Pending {
-            session.progress.status = stage_session::Status::Cancelled;
-        }
-    }
-}
-
-fn stage_evidence(binding: Binding) -> Option<StageSession> {
-    let stage = *STAGE.lock();
-    stage.filter(|s| s.binding.scene == binding.scene)
-}
-
-unsafe fn random_address() -> Option<usize> {
-    let base = BASE.load(Ordering::Acquire);
-    ptr(ptr(ptr(base + 0x52c35b0)?)?).map(|state| state + 0x50)
-}
-
-unsafe fn service_address() -> Option<(usize, usize)> {
-    let owner = ptr(BASE.load(Ordering::Acquire) + 0x52b6fd8)?;
-    Some((owner, ptr(owner)?))
-}
-
-unsafe fn human_only(local: Entry, peer: Entry, service: usize) -> bool {
-    [local, peer].iter().all(|entry| {
-        (0..8).contains(&entry.slot)
-            && read::<usize>(entry.ctrl + 0x60) == 0
-            && read::<u8>(entry.ctrl + 0x70) == 0
-            && read::<u8>(entry.info + 0x92) == 0
-            && read::<u8>(service + 0x80 + entry.slot as usize) == 0
-    })
-}
-
-// Called only with a current validated online pair and a fully validated request
-// or measured menu level. first_pair and DefaultOff never call start themselves.
-unsafe fn stage_admission(
-    binding: Binding,
-    local: Entry,
-    peer: Entry,
-    n: Native,
-    intent: StageIntent,
-) -> Result<Option<StageSession>, &'static str> {
-    if binding.scene.scope != Scope::LanOnline1v1 {
-        return Ok(None);
-    }
-    let snapshot = stage_snapshot(n.service);
-    let humans = human_only(local, peer, n.service);
-    let mut guard = STAGE.lock();
-    if let Some(session) = guard.as_mut() {
-        if session.progress.status == stage_session::Status::Invalid
-            || session.binding.scene != binding.scene
-            || (session.progress.status != stage_session::Status::Ready
-                && session.binding != binding)
-            || session.service != n.service
-            || session.random_address != n.random
-            || session.initial.stage_id != snapshot.stage_id
-        {
-            return Err("stage_ai_identity_changed");
-        }
-        // Never suppress RNG draws belonging to a real native CPU/subfighter.
-        if snapshot.d0 & 1 != 0 || !humans {
-            *guard = None;
-            return Ok(None);
-        }
-        session.intent = intent;
-        if session.progress.status != stage_session::Status::Cancelled {
-            return Ok(Some(*session));
-        }
-        *guard = None;
-    }
-    if snapshot.stage_id == -1 || snapshot.stage_id == 0x138 {
-        return Ok(None);
-    }
-    if let Some(progress) =
-        stage_session::Session::start(intent.enabled(), humans, snapshot.phase, snapshot.d0)
-    {
-        let session = StageSession {
-            generation: STAGE_GENERATION.fetch_add(1, Ordering::AcqRel) + 1,
-            binding,
-            service: n.service,
-            random_address: n.random,
-            random: read(n.random),
-            initial: snapshot,
-            last_phase: snapshot.phase,
-            progress,
-            intent,
-        };
-        *guard = Some(session);
-        return Ok(Some(session));
-    }
-    Ok(None)
-}
-
-unsafe fn stage_live(session: StageSession, svc: usize) -> Option<(usize, usize)> {
-    if current_scene()? != session.binding.scene {
-        return None;
-    }
-    let manager = manager()?;
-    if FighterManager::is_result_mode(manager) || FighterManager::entry_count(manager) != 2 {
-        return None;
-    }
-    let (owner, data) = service_address()?;
-    let random = random_address()?;
-    if owner != svc
-        || data != session.service
-        || random != session.random_address
-        || read::<i32>(data + 0x150) != session.initial.stage_id
-    {
-        return None;
-    }
-    // The native manager keeps running after a stock/BOID or pilot-owner change.
-    // Once initialized its RNG lease belongs to this scene/service, not a fighter.
-    if session.progress.status == stage_session::Status::Ready {
-        return Some((data, random));
-    }
-    let mask = FIM_MASK.load(Ordering::Acquire) as u8;
-    let (binding, local, peer) = pair(session.binding.scene, mask, manager).ok()?;
-    if binding != session.binding {
-        return None;
-    }
-    let n = native(local, binding.slot).ok()?;
-    (n.service == data && n.random == random && human_only(local, peer, data))
-        .then_some((data, random))
-}
-
-fn invalidate_stage(generation: u64) {
-    let mut guard = STAGE.lock();
-    if let Some(session) = guard.as_mut().filter(|s| s.generation == generation) {
-        session.progress.status = stage_session::Status::Invalid;
-    }
-    clear_output();
-}
-
-#[skyline::hook(offset = 0x30c710)]
-unsafe fn ai_process_begin(svc: usize) {
-    // A recursive call is already inside the outer call's RNG transaction.
-    if STAGE_CALLING.swap(true, Ordering::AcqRel) {
-        original!()(svc);
-        return;
-    }
-    let session = *STAGE.lock();
-    let Some(session) = session else {
-        original!()(svc);
-        STAGE_CALLING.store(false, Ordering::Release);
-        return;
-    };
-    if matches!(
-        session.progress.status,
-        stage_session::Status::Failed
-            | stage_session::Status::Cancelled
-            | stage_session::Status::Invalid
-    ) {
-        original!()(svc);
-        STAGE_CALLING.store(false, Ordering::Release);
-        return;
-    }
-    let Some((service, random)) = stage_live(session, svc) else {
-        invalidate_stage(session.generation);
-        original!()(svc);
-        STAGE_CALLING.store(false, Ordering::Release);
-        return;
-    };
-    let saved_d0: u8 = read(service + 0xd0);
-    if saved_d0 & 1 != 0 {
-        clear_stage();
-        original!()(svc);
-        STAGE_CALLING.store(false, Ordering::Release);
-        return;
-    }
-    let paused = menu_busy();
-    let action = {
-        let mut guard = STAGE.lock();
-        guard
-            .as_mut()
-            .filter(|s| s.generation == session.generation)
-            .map_or(stage_session::Action::Pass, |s| {
-                s.progress.before(s.intent.enabled(), paused)
-            })
-    };
-    if action == stage_session::Action::Pass {
-        original!()(svc);
-        STAGE_CALLING.store(false, Ordering::Release);
-        return;
-    }
-    let shared: [u8; 20] = read(random);
-    write(random, session.random);
-    // Online d1 remains set, so native process_begin rechecks stage analysis
-    // even after reaching phase 2. Maintain its AI-present input for every
-    // leased manager call, including Ready/Isolate; restore before returning.
-    write(service + 0xd0, saved_d0 | 1);
-    original!()(svc);
-    // Re-resolve owners after original: never dereference a cached service/RNG
-    // after a transition. Restore only storage that is still the live singleton.
-    let same_random = random_address() == Some(random);
-    let private = same_random.then(|| read::<[u8; 20]>(random));
-    if same_random {
-        write(random, shared);
-    }
-    let same_service = service_address() == Some((svc, service));
-    if same_service {
-        write(service + 0xd0, saved_d0);
-    }
-    let phase = same_service.then(|| read::<i32>(service + 0x1fc));
-    let mut completed = session;
-    if phase == Some(2) && action == stage_session::Action::Initialize {
-        completed.progress.status = stage_session::Status::Ready;
-    }
-    if same_service && same_random && stage_live(completed, svc).is_some() {
-        let mut guard = STAGE.lock();
-        if let Some(s) = guard
-            .as_mut()
-            .filter(|s| s.generation == session.generation)
-        {
-            s.random = private.unwrap();
-            s.last_phase = phase.unwrap();
-            if completed.progress.status == stage_session::Status::Ready {
-                // Owner cancellation cannot undo the native phase-2 transition.
-                s.progress.status = stage_session::Status::Ready;
-            } else {
-                s.progress.after(phase.unwrap());
-            }
-        }
-    } else {
-        invalidate_stage(session.generation);
-    }
-    STAGE_CALLING.store(false, Ordering::Release);
-}
-
 fn menu_busy() -> bool {
     use crate::{engine::rr_host, model::recording::{fallback_waits, RecorderUse}};
-    let recorder = match (rr_host::slot_running(), rr_host::taking()) {
+    let recorder = match (rr_host::slot_running() || rr_host::cpu_playback_blocks_drill() || rr_host::player_playback_blocks_preview(), rr_host::taking()) {
         (true, _) => RecorderUse::Playback,
         (false, true) => RecorderUse::Take,
         (false, false) => RecorderUse::Idle,
@@ -758,7 +461,7 @@ fn menu_busy() -> bool {
     fallback_waits(menu, recorder)
 }
 
-/// Whether `init` installed the pilot's hook (the main base is set only after the guards passed and the hook went in).
+/// Whether the integrated adapter owns practice P1 and its native calls passed validation.
 pub(crate) fn installed() -> bool {
     BASE.load(Ordering::Acquire) != 0
 }
@@ -767,6 +470,12 @@ pub(crate) fn installed() -> bool {
 /// is off, not installed, or paused for a menu or a playback.
 pub(crate) fn emitting() -> bool {
     installed() && EMITTING.load(Ordering::Acquire)
+        && PRACTICE.current().is_some_and(|s| EMIT_SCENE.load(Ordering::Acquire) == s.serial())
+}
+
+pub(super) fn end_practice() {
+    READ_WANTED.store(0, Ordering::Release);
+    clear_output();
 }
 
 fn clear_output() {
@@ -781,12 +490,12 @@ fn clear_output() {
 enum Scope {
     #[default]
     OfflineTraining,
-    #[serde(rename = "lan_online_1v1")]
-    LanOnline1v1,
+    WaitingPractice,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, PartialEq, Eq)]
 struct Scene {
+    session: u64,
     scope: Scope,
     initialized: bool,
     melee: u8,
@@ -794,10 +503,7 @@ struct Scene {
 }
 impl Scene {
     fn key(self) -> u64 {
-        1 | (u64::from(self.scope == Scope::LanOnline1v1) << 1)
-            | (u64::from(self.initialized) << 2)
-            | (u64::from(self.melee) << 3)
-            | (u64::from(self.mode) << 11)
+        self.session
     }
 }
 
@@ -828,22 +534,13 @@ struct Entry {
 }
 
 unsafe fn current_scene() -> Option<Scene> {
-    let mode = crate::runtime::lobby::game_mode::current();
-    if crate::runtime::compat::common::is_native_training_mode() {
-        return Some(Scene {
-            scope: Scope::OfflineTraining,
-            initialized: mode.is_some_and(|m| m.initialized),
-            melee: mode.map_or(0, |m| m.melee),
-            mode: mode.map_or(0, |m| m.mode),
-        });
-    }
-    let mode = mode?;
-    (mode.initialized && mode.melee == 0x0e && mode.mode == 0x07010101).then_some(Scene {
-        scope: Scope::LanOnline1v1,
-        initialized: true,
-        melee: mode.melee,
-        mode: mode.mode,
-    })
+    let session = crate::runtime::scene::receipt()?;
+    let scope = match session.scene() {
+        scene::Scene::Training => Scope::OfflineTraining,
+        scene::Scene::Lobby => Scope::WaitingPractice,
+    };
+    let mode = crate::runtime::lobby::game_mode::current()?;
+    Some(Scene { session: session.serial(), scope, initialized: mode.initialized, melee: mode.melee, mode: mode.mode })
 }
 
 unsafe fn manager() -> Option<*mut smash::app::FighterManager> {
@@ -895,7 +592,6 @@ unsafe fn entry(
 
 unsafe fn pair(
     scene: Scene,
-    mask: u8,
     manager: *mut smash::app::FighterManager,
 ) -> Result<(Binding, Entry, Entry), &'static str> {
     // Preserve the practice loader exclusion used by the original common
@@ -903,48 +599,13 @@ unsafe fn pair(
     if crate::runtime::roster::character_roster::busy() {
         return Err("character_roster_loading");
     }
-    let (local, peer, slot) = if scene.scope == Scope::OfflineTraining {
-        (
-            entry(manager, 0)?.ok_or("offline_entry0_missing")?,
-            entry(manager, 1)?.ok_or("offline_entry1_missing")?,
-            0,
-        )
-    } else {
-        if mask.count_ones() != 1 {
-            return Err("fim_slot_not_unique");
-        }
-        if FighterManager::entry_count(manager) != 2 {
-            return Err("online_not_1v1");
-        }
-        let slot = mask.trailing_zeros() as u8;
-        let mut entries: [Option<Entry>; 2] = [None, None];
-        let mut count = 0;
-        for index in 0..8 {
-            if let Some(value) = entry(manager, index)? {
-                if count == 2 {
-                    return Err("online_extra_entry");
-                }
-                entries[count] = Some(value);
-                count += 1;
-            }
-        }
-        if count != 2 {
-            return Err("online_entry_pair_missing");
-        }
-        let first = entries[0].ok_or("online_entry_pair_missing")?;
-        let second = entries[1].ok_or("online_entry_pair_missing")?;
-        let first_matches = first.slot == i32::from(slot);
-        let second_matches = second.slot == i32::from(slot);
-        if first_matches == second_matches {
-            return Err("local_slot_not_unique_entry");
-        }
-        let (local, peer) = if first_matches {
-            (first, second)
-        } else {
-            (second, first)
-        };
-        (local, peer, slot)
+    let peer_entry = match scene.scope {
+        Scope::OfflineTraining => 1,
+        Scope::WaitingPractice => crate::model::cpu::role::LOBBY_CPU_ENTRY,
     };
+    let local = entry(manager, 0)?.ok_or("practice_player_missing")?;
+    let peer = entry(manager, peer_entry)?.ok_or("practice_cpu_missing")?;
+    let slot = 0;
     if local.boid == peer.boid {
         return Err("shared_battle_object");
     }
@@ -1091,7 +752,6 @@ fn reset_admission(state: &mut State, scene: Option<Scene>, result: bool) {
     clear_output();
     FIM_MASK.store(0, Ordering::Release);
     reject_pending(state, "scene_exit");
-    clear_stage();
     if let Some(run) = state.active.take() {
         unsafe {
             finish(run, None, "scene_exit");
@@ -1201,7 +861,7 @@ fn receipt_value(run: &ReceiptFacts, reason: &str, trace: &[TraceRow]) -> serde_
     json!({"run":request.run,"event":reason,
         "scope":request.scope,"binding":run.binding,"observed_fim_mask":run.observed_fim_mask,
         "arming_cpu_flags":run.arming_cpu_flags,"emit":request.emit,"native_rank":run.native_rank,
-        "stage_initialization":run.stage_initialization.map(Evidence),
+        "stage_initialization":null,
         "samples":run.samples,"nonneutral":run.nonneutral,"first_outputs":&*run.first_outputs,
         "start_x":run.start.p1_x,"end_x":run.end.p1_x,
         "start_damage":run.start.p1_damage,"end_damage":run.end.p1_damage,
@@ -1219,9 +879,9 @@ fn receipt_value(run: &ReceiptFacts, reason: &str, trace: &[TraceRow]) -> serde_
 }
 
 #[inline(never)] // stream/stack, as `receipt_value`
-fn rejected_value(request: RequestFacts, reason: &str, stage: Option<StageSession>) -> serde_json::Value {
+fn rejected_value(request: RequestFacts, reason: &str) -> serde_json::Value {
     json!({"run":request.run,"event":reason,"scope":request.scope,
-        "armed":false,"samples":0,"stage_initialization":stage.map(Evidence)})
+        "armed":false,"samples":0,"stage_initialization":null})
 }
 
 fn write_receipt(run: RunId, reason: &str, value: &serde_json::Value) {
@@ -1243,8 +903,9 @@ pub(crate) fn service() {
     if dropped > 0 {
         crate::engine::compat::logging::diagnostic(format_args!("[CpuPilot] receipts_dropped={dropped} (outbox full)"));
     }
-    if READ_WANTED.swap(false, Ordering::AcqRel) {
-        read_request();
+    let wanted = READ_WANTED.swap(0, Ordering::AcqRel);
+    if let Some(origin) = PRACTICE.current().filter(|s| s.serial() == wanted) {
+        read_request(origin);
     }
 }
 
@@ -1264,9 +925,9 @@ fn next_receipt() -> Option<(RunId, &'static str, serde_json::Value)> {
             Outgoing::Receipt { facts, reason, trace } => {
                 return Some((facts.request.run, reason, receipt_value(&facts, reason, &trace)));
             }
-            Outgoing::Rejected { request, reason, stage, command } => {
+            Outgoing::Rejected { request, reason, command } => {
                 drop(command);
-                return Some((request.run, reason, rejected_value(request, reason, stage)));
+                return Some((request.run, reason, rejected_value(request, reason)));
             }
             Outgoing::Discard(command) => drop(command),
         }
@@ -1275,7 +936,7 @@ fn next_receipt() -> Option<(RunId, &'static str, serde_json::Value)> {
 
 /// Read, validate and plan a new request (one whose run id differs from the last one posted) for the hook to take.
 #[inline(never)] // stream/stack, as `receipt_value`
-fn read_request() {
+fn read_request(origin: Session) {
     let Some((request, kind)) = request() else { return };
     let Some(run) = RunId::of(&request.run) else { return };
     {
@@ -1294,7 +955,7 @@ fn read_request() {
     };
     // SAFETY: `plan` reads the game's rank table under the main base `init` validated (static data, any thread).
     let planned = unsafe { plan(kind, &request.run) };
-    let replaced = POSTED.lock().replace(Posted { request: facts, planned });
+    let replaced = POSTED.lock().replace(Posted { origin, request: facts, planned });
     drop(replaced);
 }
 
@@ -1367,8 +1028,7 @@ fn reject_pending(state: &mut State, reason: &'static str) {
         ..
     }) = state.pending_request.take()
     {
-        let stage = state.observed_binding.and_then(stage_evidence);
-        post(Outgoing::Rejected { request, reason, stage, command });
+        post(Outgoing::Rejected { request, reason, command });
     }
 }
 
@@ -1376,12 +1036,13 @@ unsafe fn poll_request(state: &mut State, binding: Binding, n: Native) {
     state.polls = state.polls.wrapping_add(1);
     if state.polls % 60 == 1 {
         // The heartbeat reads the file (`service`); the hook takes what it planned.
-        READ_WANTED.store(true, Ordering::Release);
+        READ_WANTED.store(binding.scene.key(), Ordering::Release);
     }
-    let Some(Posted { request, planned }) = POSTED.try_lock().and_then(|mut posted| posted.take()) else {
+    let Some(Posted { origin, request, planned }) = POSTED.try_lock().and_then(|mut posted| posted.take()) else {
         return;
     };
-    if request.scope != binding.scene.scope
+    if !PRACTICE.owns(origin) || origin.serial() != binding.scene.key()
+        || request.scope != binding.scene.scope
         || request.local_slot.is_some_and(|slot| slot != binding.slot)
     {
         if let Ok((_, _, Some(command))) = planned {
@@ -1523,7 +1184,6 @@ unsafe fn arm(
             peer: entry_details(peer),
             service_slot_operation: read::<u8>(n.service + 0x80 + usize::from(n.slot & 7)),
         },
-        stage_initialization: stage_evidence(binding),
         native_rank: rank,
         raw_frames,
         command,
@@ -1554,6 +1214,7 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
         return;
     }
     let scene = current_scene();
+    // Only the game-frame callback owns STATE. The input callback uses try_lock.
     let mut state = STATE.lock();
     let result = scene.is_some() && result_mode() == Some(true);
     reset_admission(&mut state, scene, result);
@@ -1589,7 +1250,6 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
     let Some(manager) = manager() else {
         clear_output();
         reject_pending(&mut state, "identity_changed");
-        cancel_stage_initialization();
         if let Some(run) = state.active.take() {
             finish(run, None, "identity_changed");
         }
@@ -1597,13 +1257,12 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
         return;
     };
     let mask = FIM_MASK.load(Ordering::Acquire) as u8;
-    let pair = pair(scene, mask, manager);
+    let pair = pair(scene, manager);
     let (binding, local, peer) = match pair {
         Ok(pair) => pair,
         Err(reason) => {
             clear_output();
             reject_pending(&mut state, "identity_changed");
-            cancel_stage_initialization();
             if let Some(run) = state.active.take() {
                 finish(run, None, "identity_changed");
             }
@@ -1621,19 +1280,8 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
     {
         // A new object/slot/pointer pair must acquire fresh ownership evidence,
         // even if result/scope transitions happened between observed callbacks.
-        if scene.scope == Scope::OfflineTraining {
-            state.scene = None;
-            reset_admission(&mut state, Some(scene), false);
-        } else {
-            clear_output();
-            FIM_MASK.store(0, Ordering::Release);
-            reject_pending(&mut state, "identity_changed");
-            cancel_stage_initialization();
-            if let Some(run) = state.active.take() {
-                finish(run, None, "identity_changed");
-            }
-            state.observed_binding = None;
-        }
+        state.scene = None;
+        reset_admission(&mut state, Some(scene), false);
         gate(
             &mut state,
             "pair_identity_changed",
@@ -1659,7 +1307,6 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
                 .is_ok_and(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot)
         {
             reject_pending(&mut state, "identity_changed");
-            cancel_stage_initialization();
             finish(run, native.ok(), "identity_changed");
             gate(
                 &mut state,
@@ -1688,7 +1335,6 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
         Err(reason) => {
             clear_output();
             reject_pending(&mut state, "identity_changed");
-            cancel_stage_initialization();
             gate(&mut state, reason, || Obj((("binding", binding),)));
             return;
         }
@@ -1730,58 +1376,6 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
         );
         return;
     }
-    if scene.scope == Scope::LanOnline1v1 {
-        // A validated request can now authorize initialization while phase is 1.
-        // GO/menu/identity guards still precede polling, as in the original path.
-        poll_request(&mut state, binding, n);
-        let request_owner = state.pending_request.is_some()
-            || state
-                .active
-                .as_ref()
-                .is_some_and(|run| matches!(&run.source, RunSource::Request(_)));
-        let menu_level = state
-            .menu
-            .observe(MENU_DESIRED.load(Ordering::Acquire), request_owner);
-        let intent = if request_owner {
-            StageIntent::Request
-        } else if let Some(level) = menu_level {
-            match measured_ranks(level) {
-                Ok(_) => StageIntent::Menu,
-                Err(reason) => {
-                    gate(&mut state, reason, || Obj((("menu_level", level),)));
-                    StageIntent::None
-                }
-            }
-        } else {
-            StageIntent::None
-        };
-        match stage_admission(binding, local, peer, n, intent) {
-            Ok(Some(session)) if session.progress.status == stage_session::Status::Failed => {
-                clear_output();
-                reject_pending(&mut state, "stage_ai_not_ready");
-                gate(&mut state, "stage_ai_not_ready", || Evidence(session));
-                return;
-            }
-            Err(reason) => {
-                reject_pending(&mut state, reason);
-                if let Some(run) = state.active.take() {
-                    finish(run, None, "identity_changed");
-                }
-                clear_stage();
-                clear_output();
-                gate(&mut state, reason, || Obj((("binding", binding),)));
-                return;
-            }
-            Ok(Some(session)) if session.progress.status == stage_session::Status::Pending => {
-                clear_output();
-                gate(&mut state, "stage_ai_pending", || Evidence(session));
-                return;
-            }
-            // ready() below remains the sole native AI readiness gate. This
-            // snapshot is carried into the armed and final request receipts.
-            _ => {}
-        }
-    }
     let cpu = peer.module;
     // Native AI may be inactive at DEAD/REBIRTH. Let an already commanding
     // pilot observe its terminal stock loss before the AI-ready gate pauses it.
@@ -1822,12 +1416,9 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
     gate(
         &mut state,
         "admission_ready",
-        || Obj((("binding", binding), ("fim_mask", mask), ("stage_initialization", stage_evidence(binding).map(Evidence)))),
+        || Obj((("binding", binding), ("fim_mask", mask))),
     );
-    if scene.scope == Scope::OfflineTraining {
-        // Preserve offline request polling after every original ready gate.
-        poll_request(&mut state, binding, n);
-    }
+    poll_request(&mut state, binding, n);
     if let Some(plan) = state.pending_request.take() {
         state.active = Some(arm(plan, (binding, local, peer, mask), n, module));
     }
@@ -1893,12 +1484,9 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
             run.first_outputs.push(decision);
         }
     }
-    // Recheck ownership after native think; FIM can observe another slot concurrently.
-    if run.binding.scene.scope == Scope::LanOnline1v1
-        && FIM_MASK.load(Ordering::Acquire) != 1usize << run.binding.slot
-    {
+    if current_scene() != Some(run.binding.scene) {
         let run = state.active.take().unwrap();
-        finish(run, Some(n), "identity_changed");
+        finish(run, None, "scene_exit");
         return;
     }
     EMIT_SLOT.store(usize::from(run.binding.slot), Ordering::Release);
@@ -1921,14 +1509,8 @@ pub(crate) unsafe fn input(player_idx: i32, out: *mut MappedInputs) {
     if let Some(state) = state_guard.as_mut() {
         reset_admission(state, scene, result);
     }
-    // Observe only exact online battle scope, never waiting practice or results.
-    if scene.is_some_and(|s| s.scope == Scope::LanOnline1v1)
-        && !result
-        && (0..8).contains(&player_idx)
-    {
-        FIM_MASK.fetch_or(1usize << player_idx, Ordering::AcqRel);
-    } else if scene.is_none() || result || scene.is_some_and(|s| s.scope != Scope::LanOnline1v1) {
-        FIM_MASK.store(0, Ordering::Release);
+    if player_idx == 0 && scene.is_some() && !result {
+        FIM_MASK.store(1, Ordering::Release);
     }
     if let Some(state) = state_guard.as_mut() {
         // This proves FIM reaches the feature even if an upstream fighter-hook
@@ -1949,18 +1531,6 @@ pub(crate) unsafe fn input(player_idx: i32, out: *mut MappedInputs) {
         clear_output();
         return;
     };
-    let mask = FIM_MASK.load(Ordering::Acquire);
-    if scene.scope == Scope::LanOnline1v1 && mask.count_ones() != 1 {
-        clear_output();
-        if let Some(mut state) = STATE.try_lock() {
-            reject_pending(&mut state, "identity_changed");
-            cancel_stage_initialization();
-            if let Some(run) = state.active.take() {
-                finish(run, None, "identity_changed");
-            }
-        }
-        return;
-    }
     if menu_busy() {
         clear_output();
         if let Some(mut state) = STATE.try_lock() {
@@ -1974,26 +1544,17 @@ pub(crate) unsafe fn input(player_idx: i32, out: *mut MappedInputs) {
         clear_output();
         return;
     }
-    if !(0..8).contains(&player_idx) || EMIT_SLOT.load(Ordering::Acquire) != player_idx as usize {
+    if player_idx != 0 || EMIT_SLOT.load(Ordering::Acquire) != 0 {
         return;
     }
-    if scene.scope == Scope::LanOnline1v1 && mask != 1usize << player_idx {
-        clear_output();
-        return;
-    }
-    if EMITTING.load(Ordering::Acquire) {
+    if emitting() {
         const _: () = assert!(std::mem::size_of::<MappedInputs>() == 8);
         *out = std::mem::transmute::<u64, MappedInputs>(PENDING.load(Ordering::Acquire));
     }
 }
 
-/// Seam-table rows (`native_seams::rows_a1`, group `cpu_pilot`): the one hook this module installs and
-/// the three game functions ssbu-cpu-pilot-core's `native` calls (think, set_rank, AI reset). The core
-/// library leaves the version and 64-byte guards to its host (`core/src/native.rs`); the version guard
-/// runs in `main` before `init` (WP-B). Shadow until the group is flipped: the body checks in `init`
-/// still decide.
+/// Native functions used by the practice adapter.
 const SEAMS: &[&str] = &[
-    "cpu_pilot.ai_process_begin",
     "cpu_pilot.ai_think",
     "cpu_pilot.ai_set_rank",
     "cpu_pilot.ai_reset",
@@ -2020,18 +1581,10 @@ pub(crate) fn init() {
         ));
         return;
     }
-    // Body bytes remain stable even after the existing set_cpu_controls hook installs.
+    // Validate the native AI functions used by the practice adapter.
     let expected: &[(usize, &[u8])] = &[
         (0x6b8420, &[0xa8, 0x03, 0x00, 0xb4, 0x95, 0x2e, 0x40, 0xf9]),
         (0x2da1a0, &[0xf6, 0x57, 0x15, 0xa9, 0xf4, 0x4f, 0x16, 0xa9]),
-        // Owned 13.0.5 ELF, process_begin +0x30; beyond hook-patched entry bytes.
-        (
-            0x30c740,
-            &[
-                0x08, 0x24, 0x40, 0x39, 0x68, 0x94, 0x02, 0x34, 0x08, 0x00, 0x40, 0xf9, 0x09, 0xfd,
-                0x41, 0xb9,
-            ],
-        ),
     ];
     let legacy = expected.iter().all(|&(offset, bytes)| {
         let stock =
@@ -2055,6 +1608,5 @@ pub(crate) fn init() {
         return;
     }
     BASE.store(base, Ordering::Release);
-    skyline::install_hooks!(ai_process_begin);
     crate::engine::compat::logging::diagnostic(format_args!("[CpuPilot] offline_probe_ready"));
 }

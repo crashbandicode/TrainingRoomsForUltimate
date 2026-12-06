@@ -312,3 +312,8 @@ mod ui_owner;
 mod ui_readiness;
 #[path = "../ui_sites.rs"]
 mod ui_sites;
+
+#[path = "../session_registration.rs"]
+mod session_registration;
+#[path = "../session_swap_admission.rs"]
+mod session_swap_admission;

@@ -28,7 +28,7 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
     let facts = lra_reset::Facts {
         x8: ctx.registers[8].x(),
         lra_reset_on: published::lra_reset(),
-        native_training: scene::is_training(),
+        native_training: scene::practice_scene() == Some(crate::model::scene::Scene::Training),
         loading: loading || editor,
         menu_open,
         save_state_loading: super::states::is_loading(),
@@ -45,8 +45,9 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
     });
     let step = lra_reset::defer_step(&mut pending, facts);
     let after = step.write.unwrap_or(facts.x8);
-    // Active waiting-room practice also passes this predicate; its owed flag waits for an eligible native Training CPU init.
+    // Retire a take when the native reset passes, including Training with no CPU to initialize.
     if lra_reset::reset_passes(after, facts.native_training) {
+        super::recorder::clear_playback(crate::model::input_delay::Clear::TrainingReset);
         lra_reset::RESET_OWED.owe();
     }
     if step.post_notice && !editor {
@@ -69,4 +70,10 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
     if let Some(value) = step.write {
         ctx.registers[8].set_x(value);
     }
+}
+
+pub(super) fn end_practice() {
+    lra_reset::RESET_OWED.clear();
+    PENDING_SINCE.store(u64::MAX, Ordering::Release);
+    PENDING_NOTIFIED.store(false, Ordering::Release);
 }

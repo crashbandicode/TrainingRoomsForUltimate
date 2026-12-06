@@ -269,7 +269,14 @@ fn the_drills_run_in_a_waiting_room_against_the_first_training_partner() {
 
     let reset = src("src/runtime/features/states/quick_reset.rs");
     let request = item(&reset, "fn request(");
-    assert!(request.find("begin_temporary(").unwrap() < request.find("edge_juggle::restart(Restart::Loaded);").unwrap());
+    let load = request.find("begin_temporary(").unwrap();
+    let refused = request.find("if !accepted {\n        return Err(").unwrap();
+    let restart = request.find("session::reset(crate::runtime::features::session::Reset::Waiting)").unwrap();
+    assert!(load < refused && refused < restart);
+    let session = src("src/runtime/features/session.rs");
+    let reset = item(&session, "pub(crate) fn reset(");
+    let edge = reset.find("edge_juggle::restart(match reason {").unwrap();
+    assert!(reset[edge..].contains("Reset::Waiting => edge_juggle::Restart::Loaded"));
     let cpu = src("src/runtime/features/cpu.rs");
     assert!(item(&cpu, "pub fn entry_departed(").contains("owner == LOBBY_CPU_ENTRY as u32"));
 
@@ -357,16 +364,24 @@ fn lobby_practice_off_stops_the_drill_and_waits_for_the_partner() {
     let ready = item(&lobby, "fn ui_ready(");
     assert!(ready.contains("UI_READY.load(") && ready.contains("RELEASING.load("));
     assert!(item(&lobby, "pub fn active(").contains("requested() && ui_ready()"));
-    assert!(item(&lobby, "pub fn try_active(").contains("try_requested()? && ui_ready()"));
-    assert!(item(&lobby, "pub fn requested(").contains("practice_setting("));
-    assert!(item(&lobby, "pub fn try_requested(").contains("practice_setting("));
+    assert!(item(&lobby, "pub fn try_active(").contains("active_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice)"));
+    assert!(item(&lobby, "pub fn active_in(").contains("requested_in(setting) && ui_ready()"));
+    assert!(item(&lobby, "pub fn requested(").contains("requested_in(read(&MENU).lobby_practice)"));
+    assert!(item(&lobby, "pub fn try_requested(").contains("requested_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice)"));
+    assert!(item(&lobby, "fn requested_in(").contains("practice_setting(setting == OnOff::ON)"));
     let edge = src("src/runtime/features/edge_juggle.rs");
     let holds = item(&edge, "pub(crate) fn holds_partner(");
     for term in ["wanted().is_some()", "ENGINE_ACTIVE.load(", "super::cpu_level::partner_held()", "practice_cpu::restoring()"] {
         assert!(holds.contains(term), "{term}");
     }
     let level = src("src/runtime/features/cpu_level.rs");
-    assert_eq!(level.matches("DRILL_PARTNER_HELD.store(").count(), 1);
+    let updated = item(&level, "pub(super) fn poll_drill(");
+    let lock = updated.find("STATE.try_lock()").unwrap();
+    let poll = updated.find("poll_drill_locked(").unwrap();
+    let publish = updated.find("DRILL_PARTNER_HELD.store(state.drill_partner.held(), Ordering::Release)").unwrap();
+    assert!(lock < poll && poll < publish);
+    assert!(item(&level, "pub(super) fn end_practice()").contains("DRILL_PARTNER_HELD.store(false, Ordering::Release)"));
+    assert_eq!(level.matches("DRILL_PARTNER_HELD.store(").count(), 2);
     let poll = item(&level, "fn poll_drill_locked(");
     let branch = &poll[poll.find("if scene.is_none() {").unwrap()..poll.find("let level =").unwrap()];
     assert!(branch.contains("PartnerLease::new()"));
@@ -859,7 +874,7 @@ fn guard_the_edge_runtime_enters_and_leaves_through_the_shared_path() {
     let worker = src("src/runtime/ui/worker.rs");
     assert!(item(&worker, "fn handle(").contains("edge_juggle::menu_opened()"));
     assert!(item(&worker, "fn press(").contains("m.take_stop()"));
-    assert!(item(&worker, "fn press(").contains("practice::stop()"), "Stop follows menu opening");
+    assert!(item(&worker, "fn press(").contains("practice::post_stop()"), "Stop follows menu opening");
     let practice = src("src/runtime/features/practice.rs");
     assert!(lowers_directly_or_through(item(&practice, "pub fn stop()"), "edge_juggle", &edge, "DrillStart"), "Stop ends the drill");
     assert!(frame.contains("if drill.is_none() && !ENGINE_ACTIVE.load(Ordering::Acquire)"), "a live engine keeps its frame until the frame lowers the bit");
@@ -891,7 +906,7 @@ fn egg_zone_runtime_enters_and_leaves_through_the_shared_path() {
     let worker = src("src/runtime/ui/worker.rs");
     assert!(item(&worker, "fn handle(").contains("egg_zone::menu_opened()"));
     assert!(item(&worker, "fn press(").contains("m.take_stop()"));
-    assert!(item(&worker, "fn press(").contains("practice::stop()"), "Stop follows menu opening");
+    assert!(item(&worker, "fn press(").contains("practice::post_stop()"), "Stop follows menu opening");
     let left = frame.split_once("if !scene::is_training()").unwrap().1.split_once("return;").unwrap().0;
     assert!(left.contains("close();"), "leaving Training closes on the next frame");
     let departure = src("src/runtime/lobby/training/mod.rs");
@@ -915,7 +930,7 @@ fn every_wizard_is_lowered_by_the_menu_and_by_its_own_frame() {
     let worker = src("src/runtime/ui/worker.rs");
     let opening = item(&worker, "fn handle(");
     let press = item(&worker, "fn press(");
-    assert!(press.contains("m.take_stop()") && press.contains("practice::stop()"));
+    assert!(press.contains("m.take_stop()") && press.contains("practice::post_stop()"));
     for (kind, module, implementation) in [
         ("TechWizard", "tech", &tech),
         ("TechPlacing", "tech", &tech),
@@ -1017,9 +1032,20 @@ fn the_bridge_reports_the_committed_zone_not_a_queued_apply() {
 #[test]
 fn cpu_think_counts_follow_the_hooks_training_or_lobby_gate() {
     let recorder = src("src/runtime/features/recorder.rs");
-    assert!(recorder.contains("note_ai_think(matched.map(|body| body.entry_id), |entry| {"));
-    assert!(recorder.contains("native_training && owns_controller(natives::fighter_entry(entry))"));
-    assert!(!recorder.contains("if native_training {"));
+    let ai = item(&recorder, "unsafe fn on_ai_frame(");
+    let gate = ai.find("let Some(session) = scene::receipt() else { return };").unwrap();
+    let native_training = ai.find("let native_training = session.scene() == crate::model::scene::Scene::Training;").unwrap();
+    let (before, after) = ai.split_once("note_ai_think(matched.map(|body| body.entry_id), |entry| {").unwrap();
+    assert!(gate < native_training && native_training < before.len());
+    assert!(!before.contains("if native_training {"), "count the waiting partner on the same path");
+    let (matches, reaction) = after.split_once("});").unwrap();
+    assert_eq!(matches.trim(), "native_training && owns_controller(natives::fighter_entry(entry))");
+    assert!(reaction.contains("let Some(body) = matched else {\n        if native_training {"),
+        "native Training's extra-CPU reactions occur after reporting the count");
+    let bridge = src("src/runtime/bridge_state.rs");
+    let count = item(&bridge, "pub fn note_ai_think(");
+    assert!(count.find("practice::think_entry(practice_admission(), primary_match, matches)").unwrap()
+        < count.find("THINKS[entry].fetch_add(").unwrap());
 }
 
 #[test]
@@ -1119,7 +1145,10 @@ fn location_editors_use_one_camera_and_cpu_session() {
     let placement = ai.find("btt_camera::placement_pad").expect("the shared Place hold");
     let drill = ai.find("drill_owns_pad").unwrap();
     assert!(controller < placement && placement < drill);
-    assert!(src("src/runtime/features/reset_hub.rs").contains("btt_camera::interrupt_placement()"));
+    let reset_hub = src("src/runtime/features/reset_hub.rs");
+    assert!(reset_hub.contains("super::session::reset(if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed });"));
+    let lifecycle = src("src/runtime/features/session.rs");
+    assert!(item(&lifecycle, "pub(crate) fn reset(").contains("btt_camera::interrupt_placement()"));
     assert!(src("src/runtime/ui/worker.rs").contains("btt_camera::interrupt_placement()"));
     let cpu = src("src/runtime/features/cpu.rs");
     assert!(item(&cpu, "fn role_of(").contains("btt_camera::placing()"));
@@ -1321,16 +1350,19 @@ fn trace_review_restores_only_the_camera_it_borrowed() {
     let restore = item(&camera, "unsafe fn review_camera(");
     assert!(restore.contains("(false, previous) => {"));
     assert!(restore.contains("if let Some(p) = previous"));
-    assert!(restore.contains(".write_volatile(p.saved)"));
+    assert!(restore.contains("write_centre(manager, p.saved)"));
     let (_, after_native) = pass.split_once("natives::change_active_camera(manager, to)").unwrap();
     assert!(after_native.contains("if to == model::FIXED && review.is_none()"));
     assert!(after_native.contains("if let Some(p) = same_camera"));
-    assert!(after_native.contains(".write_volatile(p.saved)"));
+    assert!(after_native.contains("write_centre(manager, p.saved)"));
 
     let fit = item(&camera, "unsafe fn frame_review(");
     let (before_recheck, after_recheck) = fit.split_once("if !super::target_trace::camera_frame_current(&frame) { return; }").unwrap();
     assert!(!before_recheck.contains(".write_volatile("));
-    assert!(after_recheck.contains("field.write_volatile(next)"));
+    assert!(!before_recheck.contains("write_centre("));
+    assert!(after_recheck.contains("write_centre(review.manager, next)"));
+    let write = item(&camera, "pub(super) unsafe fn write_centre(");
+    assert!(write.find("loan.remember(").unwrap() < write.find("field.write_volatile(value)").unwrap());
 }
 
 #[test]
@@ -1339,13 +1371,24 @@ fn native_scene_departure_retires_trace_and_fences_borrowed_hud() {
     let clock = item(&lobby, "pub fn update()");
     let changed = clock.split_once("if decision.scene_changed").unwrap().1;
     assert!(changed.contains("super::practice::scene_departed();"));
-    assert!(item(&lobby, "pub fn try_requested()").contains("&& is_waiting_scene()"));
+    assert!(item(&lobby, "fn requested_in(").contains("&& is_waiting_scene()"));
 
     let lease = src("src/runtime/lobby/training/practice.rs");
-    assert!(item(&lease, "pub fn scene_departed()").contains("depart_session();"));
-    assert!(item(&lease, "fn depart_session()").contains("|| super::clear_session_state(false)"));
+    assert!(item(&lease, "pub fn scene_departed()").contains("scene::poll(false)"));
+    let scene = src("src/runtime/scene.rs");
+    let poll = item(&scene, "pub(crate) fn poll(");
+    assert!(poll.contains("if let Some(end) = PRACTICE.sample(before, scene, present, initialized_player) {\n        depart(end);"));
+    let depart = item(&scene, "fn depart(");
+    assert!(depart.find("features::session::end(end.owner)").unwrap() < depart.find("PRACTICE.finish(end)").unwrap());
+    let lifecycle = src("src/runtime/features/session.rs");
+    let end = item(&lifecycle, "pub(crate) fn end(");
+    assert!(end.contains("Activity::Editors => {\n                target_trace::session_clear();"));
+    let requests = end.split_once("Activity::Requests => {").unwrap().1;
+    assert!(requests.find("crate::runtime::ui::facts::forget_frame_facts();").unwrap()
+        < requests.find("crate::runtime::ui::worker::push_reset();").unwrap());
     let training = src("src/runtime/lobby/training/mod.rs");
-    assert!(item(&training, "pub(crate) fn clear_session_state(keep_clip: bool)").contains("recorder::session_clear(keep_clip);"));
+    assert!(item(&training, "pub(crate) fn clear_session_state(keep_clip: bool)").contains("clear_session_state_for(keep_clip, None)"));
+    assert!(item(&training, "pub(crate) fn clear_session_state_for(").contains("recorder::session_clear(keep_clip);"));
     let recorder = src("src/runtime/features/recorder.rs");
     let end = item(&recorder, "pub fn session_clear(");
     assert!(end.contains("target_trace::session_clear();"));
@@ -1389,9 +1432,12 @@ fn target_numbers_borrow_tile_panes_only_while_the_course_owns_the_hud() {
 fn actual_scene_exit_retires_btt_before_a_new_stage_can_reuse_its_layout() {
     let lease = src("src/runtime/lobby/training/practice.rs");
     let native_departure = item(&lease, "pub fn scene_departed()");
-    assert!(native_departure.contains("features::practice::retire_btt_scene();"));
-    assert!(!item(&lease, "pub fn entry_departed(").contains("features::practice::retire_btt_scene();"),
-        "fighter replacement is not a new practice scene");
+    assert!(native_departure.contains("scene::poll(false)"));
+    assert!(item(&lease, "pub fn entry_departed(").contains("if owner == 0 { crate::runtime::scene::player_destroyed(); }"));
+    let session = src("src/runtime/features/session.rs");
+    assert!(item(&session, "pub(crate) fn end(").contains("Activity::Games => {"));
+    assert!(item(&session, "pub(crate) fn end(").contains("practice::end_practice();"));
+    assert!(item(&src("src/runtime/features/practice.rs"), "pub(super) fn end_practice()").contains("btt::retire_scene();"));
     let runtime = src("src/runtime/features/btt.rs");
     let pass = item(&runtime, "unsafe fn pass(");
     assert!(pass.find("retire_departed_mode(").unwrap() < pass.find("mode.enter(stage)").unwrap());
@@ -1400,7 +1446,7 @@ fn actual_scene_exit_retires_btt_before_a_new_stage_can_reuse_its_layout() {
     assert!(item(&runtime, "pub fn menu_opened()").contains("practice::btt_scene_generation()"));
     let worker = src("src/runtime/ui/worker.rs");
     let close = item(&worker, "fn close(menu:");
-    assert!(close.contains(".then(crate::runtime::features::btt::menu_generation)"));
+    assert!(close.contains("Some(crate::runtime::features::btt::menu_generation())"));
     assert!(close.contains("btt_menu_scene });"));
 }
 

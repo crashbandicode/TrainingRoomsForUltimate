@@ -1063,6 +1063,7 @@ pub unsafe fn frame(fighter: usize) {
         OWN_CPU.store(0, Ordering::Release);
         return;
     };
+    if DEPARTED.swap(false, Ordering::AcqRel) { *game = Game::new(); }
     let capture = crate::runtime::bridge_state::PracticeCapture::of(PracticeGame::Mashout);
     frame_game(fighter, &mut game);
     if START.load(Ordering::Acquire) == 0 {
@@ -2236,3 +2237,15 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
         }
     }
 }
+
+pub(super) fn end_practice() {
+    revoke();
+    START.store(0, Ordering::Release);
+    OWN_CPU.store(0, Ordering::Release);
+    TEMP_KIND.store(u32::MAX, Ordering::Release);
+    let ended = GENERATION.fetch_add(1, Ordering::AcqRel);
+    post(worker::Event::Cancel(ended), ended);
+    DEPARTED.store(true, Ordering::Release);
+}
+
+static DEPARTED: AtomicBool = AtomicBool::new(false);

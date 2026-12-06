@@ -2145,6 +2145,11 @@ pub unsafe fn frame(fighter: usize) {
     let Some(mut engine) = ENGINE.try_lock() else {
         return;
     };
+    if DEPARTED.swap(false, Ordering::AcqRel) {
+        engine.run = None;
+        engine.held_cpu = None;
+        engine.preview = None;
+    }
     saved::apply(&mut engine);
     if scene::practice_scene().is_none() {
         clear_trap_publication();
@@ -2664,3 +2669,15 @@ pub fn look(active: bool) -> Marks {
     // Without the game HUD its magnifier is hidden too, so the border pointer stays.
     wizard.marks().shown(engine.preview.is_some() && published::hud())
 }
+
+pub(super) fn end_practice() {
+    stopped();
+    START.store(0, Ordering::Release);
+    RESTART.store(0, Ordering::Release);
+    BACK.store(false, Ordering::Release);
+    ENGINE_ACTIVE.store(false, Ordering::Release);
+    practice_cpu::end_practice();
+    DEPARTED.store(true, Ordering::Release);
+}
+
+static DEPARTED: AtomicBool = AtomicBool::new(false);

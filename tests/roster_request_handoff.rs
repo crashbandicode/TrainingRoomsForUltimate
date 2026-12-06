@@ -80,6 +80,14 @@ fn replace_once(template: String, marker: &str, replacement: &str) -> String {
     template.replace(marker, replacement)
 }
 
+fn requester_model() -> String {
+    let source = include_str!("../src/model/mii/ordinary_player.rs");
+    [
+        block(source, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum Requester"),
+        block(source, "impl Requester"),
+    ].join("\n")
+}
+
 // Include the declaration's own attributes and fields in the stand-alone host fixture.
 fn derived_type<'a>(source: &'a str, name: &str) -> &'a str {
     let marker = format!("pub struct {name}");
@@ -350,15 +358,20 @@ fn actual_cpu_request_handoff_and_reload_readiness() {
     let live_owner = block(roster, "fn live_owner(role: Role, kind: u32) -> Requester");
     let sync_selection = block(roster, "fn sync_selection(self, fighter: TrioFighter, owner: Requester)");
     let persists = block(model_player, "pub fn persists_selection(owner:Requester)->bool");
-    let mut fixture = FIXTURE.to_owned();
+    let mut fixture = replace_once(FIXTURE.to_owned(), "// REQUESTER_MODEL", &requester_model());
+    let policy = include_str!("../src/model/state/costume_restore.rs");
+    fixture = replace_once(fixture, "// RECORDING_POLICY", block(policy, "pub fn recording_blocks_swap("));
     let clip_commits = block(roster, "fn clip_commits(role: Role, selection: Selection, user: bool)");
     fixture = replace_once(fixture, "// CLIP_COMMITS", &clip_commits.replace("super::roster_requests::", "roster_requests::"));
     let selection_impl = block(roster, "impl Selection {");
     let state_blocks_roster = block(roster, "fn state_blocks_roster(restores_costume: bool)");
+    let recording_blocks = block(roster, "fn recording_blocks(owner: Requester)");
+    let recording_busy = roster.lines().find(|line| line.starts_with("const RECORDING_BUSY:"))
+        .expect("the production recording notice");
     fixture = replace_once(
         fixture,
         "// QUEUE_OWNED",
-        &format!("{selection_impl}\n{state_blocks_roster}\n{owned}"),
+        &format!("{selection_impl}\n{state_blocks_roster}\n{recording_busy}\n{recording_blocks}\n{owned}"),
     );
     fixture = replace_once(fixture, "// LIVE_OWNER", live_owner);
     fixture = replace_once(fixture, "// SYNC_SELECTION", sync_selection);
@@ -486,7 +499,11 @@ fn only_the_own_install_clear_preserves_the_editor() {
     let named = include_str!("../src/runtime/macros/named_macros.rs");
     let event = named.lines().find(|l| l.starts_with("enum Lifecycle ")).unwrap();
     let producer = block(named, "pub fn clear_session(");
+    let flags = ["static SUSPENDED:", "static END_DUE:"].map(|head|
+        named.lines().find(|line| line.starts_with(head)).expect(head)
+    ).join("\n");
     let source = include_str!("support/clip_clear_fixture.rs").replace("// EVENT", event)
+        .replace("// LIFECYCLE_FLAGS", &flags)
         .replace("// PRODUCER", &format!("{producer}\nuse clear_session as clear_for_test;"))
         .replace("// DRAIN",block(named,"pub fn worker_lifecycle()"));
     let scratch = crate::test_scratch::Scratch::new("clip-install-clear");
@@ -504,6 +521,7 @@ fn only_the_own_install_clear_preserves_the_editor() {
 fn clip_switch_reports_the_rosters_answer_on_the_next_worker_pass() {
     let runtime = include_str!("../src/runtime/macros/replay_capture.rs");
     let source = include_str!("support/clip_admission.rs")
+        .replace("// REQUESTER_MODEL", &requester_model())
         .replace("// WORKER", block(runtime, "fn service_wanted_fighter()"))
         .replace("PROJECT_ROOT", &env!("CARGO_MANIFEST_DIR").replace('\\', "/"));
     let scratch = crate::test_scratch::Scratch::new("clip-admission");

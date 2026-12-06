@@ -195,6 +195,7 @@ impl ResetOwed {
     pub const fn new() -> Self { Self(AtomicU32::new(0xff)) }
 
     /// Record a passed reset check.
+    pub fn clear(&self) { self.0.store(0, Ordering::Release); }
     pub fn owe(&self) { self.0.fetch_or(RESET_PASSED, Ordering::AcqRel); }
 
     /// Record the destruction of a native entry in the supported range.

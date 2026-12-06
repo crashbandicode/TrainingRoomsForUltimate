@@ -10,6 +10,7 @@ impl Queue {
 }
 static LIFECYCLE: Queue = Queue(Mutex::new(Vec::new()));
 static SESSION_GENERATION: AtomicU64 = AtomicU64::new(0);
+// LIFECYCLE_FLAGS
 static OPEN: AtomicBool = AtomicBool::new(true);
 static TRANSIENT_CLOSED: AtomicBool = AtomicBool::new(false);
 struct Ui;
@@ -25,7 +26,7 @@ static LIST_ACTION: Mutex<Option<()>>=Mutex::new(None);
 static LIST_CHOICE: Mutex<Option<()>>=Mutex::new(None);
 static LIST_RENAME: Mutex<Option<()>>=Mutex::new(None);
 fn post_lifecycle(e:Lifecycle){LIFECYCLE.0.lock().unwrap().push(e);}
-fn suspended()->bool{false}
+fn suspended()->bool { SUSPENDED.load(Ordering::Acquire) }
 fn retire_name(_:bool){}
 fn cancel_character_selection(){}
 mod engine {pub mod rr_host {pub fn drop_preview_home(){}}}

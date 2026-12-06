@@ -94,3 +94,10 @@ pub(in crate::runtime) fn service_practice_cpu_selection() {
         }
     }
 }
+
+pub(super) fn end_practice() {
+    ORIGINAL.store(NONE, Ordering::Release);
+    TEMPORARY.store(NONE, Ordering::Release);
+    SETTLED.store(NONE, Ordering::Release);
+    SWITCHING.store(false, Ordering::Release);
+}

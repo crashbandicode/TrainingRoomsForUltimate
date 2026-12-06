@@ -1677,10 +1677,12 @@ mod tests {
         assert!(copy.contains("if !block.set_stage_owned(true) { crate::runtime::ui::worker::wake(); }"));
         let practice = include_str!("../../runtime/lobby/training/practice.rs");
         assert!(practice.contains("block.set_stage_owned(false)"));
-        for name in ["pub fn forget()", "pub fn retire()", "fn depart_session()"] {
+        for name in ["pub fn forget()", "pub fn retire()"] {
             let body = practice.split_once(name).unwrap().1.split_once('}').unwrap().0;
             assert!(body.contains("clear_scenario_lease()"));
         }
+        let departed = practice.split_once("pub fn scene_departed()").unwrap().1.split_once('}').unwrap().0;
+        assert!(departed.contains("crate::runtime::scene::poll(false)") && departed.contains("forget()"));
     }
 
     fn scenario_worker_uses_bounded_cache_and_keeps_the_scan_awake() {

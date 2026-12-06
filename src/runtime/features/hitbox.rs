@@ -189,11 +189,15 @@ fn seed() -> u32 {
 }
 
 /// Start (the menu worker, `practice::start`; an atomic only).
-pub fn eggs_start() {
+pub(crate) fn prepare_eggs() {
     hitbox_choice::latch_eggs();
-    if hitbox_choice::egg_rules_needed() || egg_cpu_target() && !hitbox_choice::eggs_projectiles() {
+    let cpu = EGG_ROWS.load(Ordering::Acquire).to_le_bytes()[3] == eggs::CPU;
+    if hitbox_choice::egg_rules_needed() || cpu && !hitbox_choice::eggs_projectiles() {
         target_precision::prepare();
     }
+}
+
+pub fn eggs_start() {
     EGG_START.store(true, Ordering::Release);
 }
 
@@ -236,7 +240,7 @@ pub fn eggs_reset() {
     state.run.reset(seed());
     state.run.set_best_group(hitbox_choice::egg_best_group());
     state.cpu_streak_dirty = false;
-    if state.streak.enabled() {
+    if crate::model::hit_streak::Streak::enabled(&state.streak) {
         state.streak.restart(true);
     }
     EGG_FINISHED.store(false, Ordering::Release);
@@ -712,7 +716,7 @@ unsafe fn eggs_cpu(
     if run.target_id() != previous_target { EGG_POST_TARGET.fetch_add(2, Ordering::Release); }
     let event = run.event();
     let before = streak.counts();
-    let source = if streak.enabled() && matches!(event, TargetEvent::Hit | TargetEvent::Pending)
+    let source = if crate::model::hit_streak::Streak::enabled(streak) && matches!(event, TargetEvent::Hit | TargetEvent::Pending)
         && super::lockon::damage_source_ready()
     {
         super::lockon::damage_source(at)
@@ -2724,3 +2728,11 @@ mod stats {
 }
 
 pub(crate) fn egg_rule() -> u8 { EGG_LIVE.load(Ordering::Acquire).to_le_bytes()[1] }
+
+pub(super) fn end_eggs() {
+    EGG_START.store(false, Ordering::Release);
+    EGG_ARMED.store(false, Ordering::Release);
+    EGG_FINISHED.store(false, Ordering::Release);
+    EGG_GENERATION.fetch_add(1, Ordering::AcqRel);
+    EGG_POST_TARGET.fetch_add(2, Ordering::AcqRel);
+}

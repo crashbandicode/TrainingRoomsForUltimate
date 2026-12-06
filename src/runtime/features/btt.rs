@@ -816,8 +816,9 @@ pub(crate) fn menu_generation() -> u32 {
 
 /// Start (the menu worker, `practice::start`): Place targets or an empty
 /// layout opens Placing. An existing layout opens Ready.
+pub(crate) fn prepare_start() { target_precision::prepare(); }
+
 pub(super) fn start(place: bool, activation: u64, entry: Option<btt::PathEntry>) {
-    target_precision::prepare();
     STREAK_RUN.store(STREAK_SETTING.load(Ordering::Acquire), Ordering::Release);
     PROJECTILES_RUN.store(PROJECTILES.load(Ordering::Acquire), Ordering::Release);
     let place = if place { super::practice::STARTING } else { 0 };
@@ -1184,7 +1185,7 @@ fn retire_departed_mode(mode: &mut Btt, outside_practice: bool) -> bool {
     publish_path_input(mode, false);
     let _ = mode.take_ask();
     mode.take_reload();
-    if mode.streak.enabled() { mode.streak.restart(false); }
+    if crate::model::hit_streak::Streak::enabled(&mode.streak) { mode.streak.restart(false); }
     set_phase(Phase::Off);
     super::hitbox::expire_trace_receipts();
     DEPARTED.store(false, Ordering::Release);

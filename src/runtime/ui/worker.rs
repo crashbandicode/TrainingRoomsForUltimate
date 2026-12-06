@@ -53,6 +53,8 @@ fn push(generation: u32, event: Event) -> bool {
 pub fn input_generation() -> u32 { INPUT.generation() }
 
 pub fn push_open(generation: u32) -> bool {
+    let origin = crate::runtime::scene::PRACTICE.current().map_or(0, |s| s.serial());
+    OPEN_REQUEST.store(origin, Ordering::Release);
     push(generation, Event::Open)
 }
 
@@ -641,8 +643,19 @@ fn sync_input_generation(s: &mut Session) {
     }
 }
 
+// Only the game may issue a session. Worker events retain the receipt of the
+// opening that produced them, including delayed closes and roster replies.
+static OPEN_REQUEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static OPENED_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn menu_session() -> Option<crate::runtime::scene::Session> {
+    let stamp = OPENED_IN.load(Ordering::Acquire);
+    crate::runtime::scene::PRACTICE.current().filter(|s| s.serial() == stamp)
+}
+
 fn handle(event: Event, s: &mut Session) {
     if event == Event::Open {
+        OPENED_IN.store(OPEN_REQUEST.load(Ordering::Acquire), Ordering::Release);
         end_drill_preview(s, true);
         crate::engine::rr_host::arm_drill_record(false);
         s.stage_context = crate::runtime::lobby::practice_stage_request::menu_context();
@@ -865,7 +878,7 @@ fn press(button: Button, s: &mut Session) {
             }
             // rc.15 practice menu: Stop ends the running game now; the menu stays open.
             if m.take_stop() {
-                crate::runtime::features::practice::stop();
+                requests::practice::post_stop();
             }
             if let Some((tile, button)) = m.take_stage_press() {
                 s.stage_close = stage_press(m, tile, button);
@@ -905,6 +918,7 @@ fn post_recording_effect(menu: &mut Menu, observed: Option<(u64, u64)>) {
     use crate::model::recording_menu::Effect;
     use crate::engine::rr_host;
 
+    let Some(origin) = rr_host::Work::current().filter(|w| Some(w.session) == menu_session()) else { return };
     let screens = menu.recording_mut();
     let selection = screens.selection();
     rr_host::publish_menu_role(selection.record_role);
@@ -917,7 +931,7 @@ fn post_recording_effect(menu: &mut Menu, observed: Option<(u64, u64)>) {
         }
         follow_recording_drill(menu);
     }
-    if version != rr_host::recording_version() {
+    if !origin.live() || version != rr_host::recording_version() {
         return;
     }
     if effect == Effect::RecordDrill {
@@ -939,7 +953,7 @@ fn post_recording_effect(menu: &mut Menu, observed: Option<(u64, u64)>) {
             crate::runtime::macros::replay_capture::delete_recording(&id);
             menu.recording_mut().set_recordings(crate::runtime::macros::replay_capture::recordings());
         }
-        effect => rr_host::post_effect_at(effect, Some(version)),
+        effect => rr_host::post_work_effect(origin, effect, version),
     }
 }
 
@@ -1761,10 +1775,9 @@ fn close(menu: &mut Menu, setups: &mut super::setups::Ui) {
         notices::post("Break the Targets", "Course change pending. Try again.", 120, DEFAULT_COLOR);
     }
     if let Some(game) = outbox.start.filter(|game| *game != crate::model::practice_games::Game::Btt || options_applied) {
-        use crate::runtime::features::practice;
-        let btt_menu_scene = (game == crate::model::practice_games::Game::Btt)
-            .then(crate::runtime::features::btt::menu_generation);
-        practice::start(game, practice::How { place_targets: outbox.place_targets, btt_path_entry: outbox.btt_path_entry, tech_point: outbox.tech_point,
+        use super::requests::practice;
+        let btt_menu_scene = Some(crate::runtime::features::btt::menu_generation());
+        practice::post_start(game, practice::How { place_targets: outbox.place_targets, btt_path_entry: outbox.btt_path_entry, tech_point: outbox.tech_point,
             tech_wizard: outbox.tech_wizard, resume_parry: outbox.resume_parry, edge_juggle_setup: outbox.edge_juggle_setup, btt_menu_scene });
     }
     #[cfg(feature = "diag")]

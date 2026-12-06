@@ -10,11 +10,9 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::model::input_delay::Clear;
 use crate::model::{lra_reset, sites};
 use crate::runtime::alloc::{HookId, HookScope};
-use crate::runtime::{game, hub, published, scene};
-use super::edge_juggle::{self, Restart};
+use crate::runtime::{game, published, scene};
 
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
@@ -37,6 +35,8 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
     let original: OnInit = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
     let result = original(a0, a1, a2, a3, a4, a5, a6, a7);
     let _scope = HookScope::enter_hook(HookId::ResetHub);
+    let entry = if a0 == 0 { -1 } else { unsafe { ((a0 + lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read() } };
+    if entry == 0 { scene::poll(true); }
     // SPEC-core-06: the hitbox visualizer drops this fighter's sphere records (no game call; its effect module may reuse the numbers).
     crate::runtime::features::hitbox::forget_fighter(a0);
     // SPEC-input-06: the frame strip forgets what it showed (a reset, a fighter replaced), as on a save-state load.
@@ -49,8 +49,7 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
     let cpu = unsafe { cpu_operated(a0) };
     // This flag currently has no writer; an unowed swap init is stopped by the owed-reset decision.
     let hot_swap = published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire);
-    let training = scene::is_native_training();
-    let entry = if a0 == 0 { -1 } else { unsafe { ((a0 + lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read() } };
+    let training = scene::practice_scene() == Some(crate::model::scene::Scene::Training);
     let role_cpu = cpu && training && unsafe {
         crate::model::cpu::role::is_cpu_role(
             crate::model::cpu::role::Scene::Training,
@@ -75,16 +74,7 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
                 _ => super::states::BOTH,
             });
         }
-        super::btt_camera::interrupt_placement();
-        hub::run(Clear::TrainingReset);
-        // A passed reset check or newly destroyed entry restarts the run; a fighter swap alone does not.
-        crate::runtime::features::hitbox::eggs_reset();
-        crate::runtime::features::mashout::reset(passed);
-        crate::runtime::features::btt::reset();
-        crate::runtime::features::tech::reset();
-        crate::runtime::features::parry::reset();
-        edge_juggle::restart(if passed { Restart::Passed } else { Restart::Destroyed });
-        crate::runtime::features::egg_zone::reset();
+        super::session::reset(if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed });
         #[cfg(feature = "diag")]
         super::stage_probe::rearm();
     }

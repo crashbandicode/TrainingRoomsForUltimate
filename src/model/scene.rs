@@ -12,6 +12,9 @@
 
 pub use crate::model::cpu::role::Scene;
 
+#[path = "practice_session.rs"]
+pub mod session;
+
 /// What the runtime knows right now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Facts {

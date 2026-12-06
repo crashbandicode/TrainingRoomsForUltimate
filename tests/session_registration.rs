@@ -1,0 +1,257 @@
+//! Source wiring paired with the production runtime probes in parry_start_fresh_set, playback_immediate
+//! and state01_machine::session_replay_{ko,observers}. This suite covers the static dispatcher and
+//! the native word algorithm without needing a Switch callback.
+
+use crate::callgraph::{lex, Func, Graph, Tok};
+use crate::model::scene::session::Activity;
+use std::cell::Cell;
+use std::path::Path;
+
+#[path = "../src/runtime/features/native_loan.rs"]
+mod native_loan;
+use native_loan::Word;
+
+fn fun<'a>(graph: &'a Graph, key: &str) -> &'a Func {
+    let (path, key) = key.split_once('#').map_or((None, key), |(path, key)| (Some(path), key));
+    let indexes: Vec<_> = graph.find(key).into_iter().filter(|&at| {
+        let function = &graph.funcs[at];
+        !function.has_receiver && path.is_none_or(|path| function.file == path)
+    }).collect();
+    assert_eq!(indexes.len(), 1, "{key} must identify one production function");
+    &graph.funcs[indexes[0]]
+}
+
+fn find(tokens: &[Tok], expression: &str) -> Option<usize> {
+    let wanted = lex(expression);
+    tokens.windows(wanted.len()).position(|window| window == wanted)
+}
+
+fn ordered(source: &Func, expressions: &[&str]) {
+    let mut from = 0;
+    for &expression in expressions {
+        let offset = find(&source.body[from..], expression)
+            .unwrap_or_else(|| panic!("{} lost {expression} in its admission or revocation path", source.key()));
+        from += offset + lex(expression).len();
+    }
+}
+
+#[test]
+fn every_registered_participant_retires_inside_the_native_departure_barrier() {
+    use Activity::*;
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    let owners: &[(Activity, &str, &[&str])] = &[
+        (Recording, "Recording", &["recorder::end_practice()"]),
+        (Editors, "Editors", &["target_trace::session_clear()", "record_place::session_clear()", "named_macros::end_practice()"]),
+        (Drills, "Drills", &["input_display::end_practice()"]),
+        (Cpu, "Cpu", &["cpu::end_practice()"]),
+        (States, "States", &["states::end_practice()"]),
+        (Games, "Games", &["practice::end_practice()", "egg_zone::reset()", "hitbox::end_eggs()",
+            "mashout::end_practice()", "parry::stopped()", "tech::end_practice()", "edge_juggle::end_practice()"]),
+        (GameSpeed, "GameSpeed", &["game_speed::practice_changed()", "cpu_level::end_practice()"]),
+        (Input, "Input", &["chords::end_practice()", "input_delay::end_practice()", "lra_reset::end_practice()"]),
+        (Requests, "Requests", &["roster_requests::clear_clip()", "character_items::scene_changed()",
+            "lobby::training::practice::forget()", "facts::forget_frame_facts()", "worker::push_reset()"]),
+        (Pilot, "Pilot", &["p1::end_practice()"]),
+        (StageLoad, "StageLoad", &["stage_hazards::observe_mode(None)"]),
+        (MatchReplayAndVault, "MatchReplayAndVault", &[]),
+    ];
+    let registered: Vec<_> = owners.iter().map(|row| row.0).collect();
+    assert_eq!(Activity::ALL.as_slice(), registered.as_slice());
+    ordered(fun(&graph, "scene::poll"), &["PRACTICE.observe()", "PRACTICE.sample", "depart(end)"]);
+    ordered(fun(&graph, "scene::player_destroyed"), &["PRACTICE.player_destroyed()", "depart(end)"]);
+    ordered(fun(&graph, "scene::depart"), &["session::end(end.owner)", "PRACTICE.finish(end)"]);
+
+    let dispatch = fun(&graph, "session::end");
+    ordered(dispatch, &["btt_camera::end_practice(owner_valid)", "for activity in Activity::ALL { match activity {"]);
+    for (index, &(_, name, revocations)) in owners.iter().enumerate() {
+        let arm = format!("Activity::{name} =>");
+        let first = find(&dispatch.body, &arm).unwrap_or_else(|| panic!("unhandled activity {name}")) + lex(&arm).len();
+        let next = find(&dispatch.body[first..], "Activity::").map_or(dispatch.body.len(), |offset| first + offset);
+        for expression in revocations {
+            assert!(find(&dispatch.body[first..next], expression).is_some(), "{name} lost {expression}");
+        }
+        if index == owners.len() - 1 {
+            assert_eq!(lex("{}"), dispatch.body[first..first + 2], "native replay observers have no practice cleanup");
+        }
+    }
+
+    for (name, expressions) in [
+        ("recorder::end_practice", &["clear_playback(crate::model::input_delay::Clear::Session)", "LAST_PHASE.store(Phase::Idle as u8"][..]),
+        ("target_trace::session_clear", &["STATUS.fetch_update", "btt::retire_course_requests()"][..]),
+        ("record_place::session_clear", &["WATCHING.store(false", "ACTIVE.store(false", "rr_host::abort_warp()", "CLEAR.store(true"][..]),
+        ("named_macros::end_practice", &["END_DUE.store(true", "SESSION_GENERATION.fetch_add"][..]),
+        ("input_display::end_practice", &["DEPARTED.store(true", "GRADER_LIVE.store(false", "skip_frame(true)"][..]),
+        ("cpu::end_practice", &["release_shield_multiplier()", "DEPARTED.store(true", "hide_cpu::end_practice()"][..]),
+        ("hide_cpu::end_practice", &["restore()", "HIDDEN.store(false", "PANELS.store(0", "KEPT.store(0"][..]),
+        ("states::end_practice", &["SAVE_REQUEST.clear()", "LOAD_REQUEST.clear()", "quick_reset::clear()", "preview::clear()", "setups::retire_session()"][..]),
+        ("features/practice.rs#practice::end_practice", &["ACTIVE.fetch_update", "word & !(GAME_MASK | STARTING)", "btt::retire_scene()"][..]),
+        ("egg_zone::reset", &["EPOCH.fetch_add", "BACK.store(0"][..]),
+        ("hitbox::end_eggs", &["EGG_START.store(false", "EGG_GENERATION.fetch_add"][..]),
+        ("mashout::end_practice", &["revoke()", "START.store(0", "worker::Event::Cancel(ended)"][..]),
+        ("parry::stopped", &["rr_host::set_parry(false)"][..]),
+        ("tech::end_practice", &["START.store(false", "RUNNING.store(false", "release_camera_requests()"][..]),
+        ("edge_juggle::end_practice", &["stopped()", "START.store(0", "practice_cpu::end_practice()"][..]),
+        ("game_speed::practice_changed", &["release_training(base)", "release_slots(&WAITING_SLOTS", "session_clear()"][..]),
+        ("game_speed::release_training", &["scene::is_native_training()", "mode_object(base)", "pause_menu(base)",
+            "loan.restore(at", "TRAINING_SLOTS.iter().any(Word::held)", "release_slots(&TRAINING_SLOTS, table)"][..]),
+        ("game_speed::release_slots", &["if table == 0 { 0 }", "loan.restore(at", ".write_volatile(original as u16)"][..]),
+        ("cpu_level::end_practice", &["DRILL_PARTNER_HELD.store(false", "DRILL_APPLIED.store(false"][..]),
+        ("chords::end_practice", &["DEPARTED.store(true", "PENDING.store(false"][..]),
+        ("input_delay::end_practice", &["DEPARTED.store(true", "INPUT_OWNERS.store(0"][..]),
+        ("lra_reset::end_practice", &["RESET_OWED.clear()"][..]),
+        ("roster_requests::clear_clip", &["CLIP_REPLY.fetch_update", "word & !(STATE | WITHDRAW | BUSY)"][..]),
+        ("facts::forget_frame_facts", &["STAMP_MS.store(0", "SCENE_OWNER.store(0"][..]),
+        ("worker::push_reset", &["INPUT.reset()"][..]),
+        ("character_items::scene_changed", &["requests::take_give_item()", "cancel_pending()"][..]),
+        ("lobby/training/practice.rs#practice::forget", &["clear_scenario_lease()", "OWNED.lock().retire()"][..]),
+        ("p1::end_practice", &["cpu_pilot::end_practice()"][..]),
+        ("cpu_pilot::end_practice", &["READ_WANTED.store(0", "clear_output()"][..]),
+        ("btt_camera::end_practice", &["RETIRED.store(true", "HOLD.store(false", "OWNERS.clear()", "restore_native(owner_valid)"][..]),
+        ("btt_camera::restore_native", &["if !USABLE.load", "if owner_valid { manager() } else { 0 }",
+            "MODE_LOAN.restore", "CENTRE_LOANS.iter().enumerate()", "loan.restore"][..]),
+        ("stage_hazards::observe_mode", &["RULE_LOAN.compare_exchange", "flag.read_volatile()", "flag.write_volatile(original)"][..]),
+    ] {
+        ordered(fun(&graph, name), expressions);
+    }
+}
+
+#[test]
+fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    for (name, expressions) in [
+        ("scene::receipt", &["PRACTICE.current().filter", "eligible() == Some(s.scene())", "PRACTICE.owns(*s)"][..]),
+        ("worker::menu_session", &["OPENED_IN.load", "PRACTICE.current().filter(|s| s.serial() == stamp)"][..]),
+        ("recorder::on_ai_frame", &["let Some(session) = scene::receipt()", "reaction_pad(session"][..]),
+        ("recorder::reaction_pad", &["scene::receipt() != Some(session)", "cpu::reaction::contribution(session", "scene::receipt() == Some(session)", "write_controller(session, controller, pad)"][..]),
+        ("recorder::host_cpu", &["rr_host::cpu_controller(recording_host::take_cpu_frame)", "write_controller(session, controller, write)"][..]),
+        ("recorder::write_controller", &["if scene::receipt() != Some(session) { return; }", "at(CTRL_BUTTONS).write(write.buttons)"][..]),
+        ("recording_host::service", &["let Some(origin) = rr_host::Work::current()", "worker_tick", "if origin.live() { apply(&tick, origin); }"][..]),
+        ("states::request_save", &["scene::receipt()", "SAVE_REQUEST.post(&PRACTICE, origin, 1)"][..]),
+        ("states::request_load", &["scene::receipt()", "LOAD_REQUEST.post(&PRACTICE, origin, 1)"][..]),
+        ("states::take_named_load", &["origin.live()", "begin_temporary(pair)"][..]),
+        ("states::on_fighter_frame", &["if !crate::model::scene::is_training(scene_facts)", "SAVE_REQUEST.take(&PRACTICE)", "LOAD_REQUEST.take(&PRACTICE)", "state.machine.frame"][..]),
+        ("preview::request_home", &["origin.live().then_some(origin.stamp(ask))"][..]),
+        ("preview::take_home", &["Work::current()", "origin.stamp(ask) != pending", "ASK.compare_exchange", "!origin.live()", "request(false, false, false)"][..]),
+        ("worker::close", &["use super::requests::practice", "practice::post_start(game, practice::How"][..]),
+        ("worker::press", &["m.take_stop()", "requests::practice::post_stop()"][..]),
+        ("ui/requests.rs#practice::post_start", &["worker::menu_session()", "hitbox::prepare_eggs()", "btt::prepare_start()",
+            "PENDING.write(Some((owner, Some((game, how)))))"][..]),
+        ("ui/requests.rs#practice::post_stop", &["worker::menu_session()", "PENDING.write(Some((owner, None)))"][..]),
+        ("input_delay::note", &["lobby::update()", "if slot == 0 { crate::runtime::ui::requests::practice::service(); }"][..]),
+        ("ui/requests.rs#practice::service", &["PENDING.read()", "if scene::receipt() != Some(owner) { return; }",
+            "features::practice::start(game, how, owner)", "features::practice::stop()"][..]),
+        ("features/practice.rs#practice::start", &["PRACTICE.owns(origin)", "btt::open_placing_entry(", "btt::COURSE.cancel()", "next_activation(word, game)", "btt::start("][..]),
+        ("hitbox::prepare_eggs", &["hitbox_choice::latch_eggs()", "target_precision::prepare()"][..]),
+        ("btt::prepare_start", &["target_precision::prepare()"][..]),
+        ("features/practice.rs#practice::activation", &["Game::from_code", "PRACTICE.current().is_some()"][..]),
+        ("game_speed::on_hold", &["scene::receipt()", "TRAINING_WANTED.post(&scene::PRACTICE, origin"][..]),
+        ("game_speed::training_apply", &["scene::receipt()", "MODE_PENDING.take_if", "scene::PRACTICE.owns(origin)"][..]),
+        ("requests::give_item", &["worker::menu_session()", "GIVE_ITEM.post(&PRACTICE, origin, item)"][..]),
+        ("requests::take_give_item", &["GIVE_ITEM.take(&PRACTICE)"][..]),
+        ("roster_requests::request_clip_kind", &["worker::menu_session()", "post(origin, ticket, generation)"][..]),
+        ("roster_requests::service", &["REQUESTS.pop()", "scene::receipt().is_some_and(|s| s.serial() == stamp)",
+            "continue", "character_roster::request_recording_kind"][..]),
+        ("input_delay::apply", &["if !input_delay::applies(slot as i32, scene::is_training())", "return",
+            "retire_queue(&mut adapter)", "adapter.poll_with", "p1::input(slot as i32, out)"][..]),
+        ("cpu_pilot::poll_request", &["Posted { origin, request, planned }", "!PRACTICE.owns(origin)", "origin.serial() != binding.scene.key()"][..]),
+        ("cpu::on_frame", &["let origin = crate::runtime::scene::receipt()", "macros::frame_before(a0)", "original(a0",
+            "macros::frame_after(a0)", "if origin.is_none() || crate::runtime::scene::receipt() != origin { return result; }",
+            "macros::practice_frame_after(a0)", "fighter_frame(a0, receipt)", "p1::frame(a0)"][..]),
+        ("cpu::fighter_frame", &["role_adapter::current_frame", "if training && current_frame", "input_display::sample_frame(accessor)"][..]),
+    ] {
+        ordered(fun(&graph, name), expressions);
+    }
+
+    for key in ["worker::close", "worker::press", "ui/requests.rs#practice::post_start", "ui/requests.rs#practice::post_stop"] {
+        for actuator in ["features::practice::start(", "features::practice::stop(", "ACTIVE.fetch_update("] {
+            assert!(find(&fun(&graph, key).body, actuator).is_none(), "{key} must only queue the practice command");
+        }
+    }
+    for key in ["features/practice.rs#practice::start", "features/practice.rs#practice::stop",
+        "ui/requests.rs#practice::service", "hitbox::eggs_start", "btt::start"] {
+        let body = &fun(&graph, key).body;
+        assert!(find(body, "target_precision::prepare()").is_none(), "{key} moved worker-only preparation to P1");
+        assert!(find(body, "worker::menu_session()").is_none(), "{key} still depends on the closed menu's mutable state");
+    }
+
+    let ai = fun(&graph, "recorder::on_ai_frame");
+    ordered(ai, &[
+        "let Some(session) = scene::receipt()",
+        "HOT_SWAP_IN_PROGRESS.load", "return;",
+        "btt_camera::placement_pad(buttons)", "return;",
+        "drill_owns_pad(", "return;",
+        "mashout::owns_cpu(body.accessor)", "return;",
+        "let cpu_playing = rr_host::playback_roles()[1]",
+        "if cpu_playing && settings.mash_interrupt && !published::input_owners().any()",
+        "&& !states::is_loading() && !rr_host::taking() && !rr_host::previewing() && !super::parry::on()",
+        "cpu::reaction::interrupt(session, key, body.accessor)",
+        "&& scene::receipt() == Some(session) { interrupt_playback(); }",
+    ]);
+    let interrupt = fun(&graph, "cpu_reaction::interrupt");
+    ordered(interrupt, &["receipt(session, key, accessor",
+        "trigger_facts(accessor)", "cpu.roles.current(receipt)",
+        "cpu.reaction_interrupt(key, &facts)"]);
+    assert!(find(&interrupt.body, "write_controller").is_none());
+    assert!(find(&interrupt.body, "interrupt_playback").is_none());
+
+    let early = fun(&graph, "stage_hazards::hazard_rule");
+    ordered(fun(&graph, "scene::poll"), &["eligible()", "stage_hazards::poll(scene)", "PRACTICE.sample"]);
+    ordered(fun(&graph, "stage_hazards::poll"), &["RULE_LOAN.load", "observe_mode(scene.or_else(scene::stage_eligible))"]);
+    ordered(fun(&graph, "scene::stage_eligible"), &["eligible_with", "lobby_active()", "live.menu.lobby_practice"]);
+    ordered(early, &["scene::stage_eligible()", "observe_mode(scene)", "rule_byte(published::stage_hazards(), scene.is_some())",
+        "RULE_LOAN.store", ".write_volatile(byte)"]);
+    assert!(find(&early.body, "scene::receipt()").is_none(), "StageLoad is admitted before P1");
+}
+
+#[test]
+fn native_word_restores_the_original_after_a_series_of_changes_and_can_reborrow() {
+    let loan = Word::new();
+    let native = Cell::new(7);
+    let at = 0x1000;
+    for value in [2, 3, 4] {
+        loan.remember(at, native.replace(value), value);
+        assert!(loan.held());
+    }
+    assert!(loan.restore(at, || native.get(), |original| native.set(original)));
+    assert_eq!(native.get(), 7);
+    assert!(!loan.held());
+    assert!(!loan.restore(at, || panic!("released owner read"), |_| panic!("released owner wrote")));
+
+    native.set(11);
+    loan.remember(at, native.replace(0), 0);
+    assert!(loan.restore(at, || native.get(), |original| native.set(original)));
+    assert_eq!(native.get(), 11);
+    loan.remember(at, 11, 11);
+    assert!(!loan.held(), "an unchanged value creates no loan");
+
+    native.set(0);
+    loan.remember(at, native.replace(2), 2);
+    assert!(loan.restore(at, || native.get(), |original| native.set(original)));
+    assert_eq!(native.get(), 0, "zero is still an original value");
+    loan.remember(at, native.replace(2), 2);
+    loan.remember(at, native.replace(0), 0);
+    assert!(!loan.restore(at, || panic!("already original"), |_| panic!("already original")));
+    assert!(!loan.held());
+}
+
+#[test]
+fn native_word_does_not_read_replaced_owners_or_overwrite_a_new_native_value() {
+    let loan = Word::new();
+    let prior = Cell::new(1);
+    let replacement = Cell::new(8);
+    loan.remember(0x1000, prior.replace(9), 9);
+    assert!(!loan.restore(0x2000, || panic!("read a replacement"), |_| panic!("wrote a replacement")));
+    assert_eq!(replacement.get(), 8);
+    assert!(!loan.held());
+
+    loan.remember(0x2000, replacement.replace(5), 5);
+    replacement.set(6);
+    assert!(!loan.restore(0x2000, || replacement.get(), |_| panic!("overwrote the native edit")));
+    assert_eq!(replacement.get(), 6);
+
+    loan.remember(0x2000, replacement.replace(5), 5);
+    replacement.set(10);
+    loan.remember(0x2000, replacement.replace(5), 5);
+    assert!(loan.restore(0x2000, || replacement.get(), |original| replacement.set(original)));
+    assert_eq!(replacement.get(), 10, "a new native writer resets the baseline, even at the same address");
+}

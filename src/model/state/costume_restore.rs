@@ -1,3 +1,14 @@
+/// A state-owned palette restore interrupts a take only after roster admission.
+pub fn recording_blocks_swap(owns_reload: bool, recording: bool) -> bool {
+    recording && !owns_reload
+}
+
+pub fn admit_load_swap(request: impl FnOnce() -> bool, on_accepted: impl FnOnce()) -> bool {
+    let accepted = request();
+    if accepted { on_accepted(); }
+    accepted
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fighter {
     pub entry: usize,

@@ -963,7 +963,8 @@ mod tests {
         assert!(request.contains("read_record(&raws[0])"));
         assert!(request.contains("read_record(&raws[1])"));
         let take = checkpoint.split("unsafe fn take_home()").nth(1).unwrap().split("\n}").next().unwrap();
-        let claim = take.find("take_home_ask(&ASK").expect("the game claims the checked request");
+        let claim = take.find("ASK.compare_exchange(").expect("the game claims the checked request");
+        assert!(take.find("origin.stamp(ask) != pending").unwrap() < claim, "the pending request owns this session");
         assert!(take.find("LOADING.load(").unwrap() < claim, "a load leaves the request queued");
         let start = take.split("} else {").nth(1).expect("claimed Start");
         assert!(start.find("block.settled()").unwrap() < start.find("request(true,").unwrap());
@@ -2392,7 +2393,10 @@ mod tests {
         assert!(ran.contains("CLOCK.ran(natives::fighter_accessor(fighter));"));
         let on_frame = include_str!("../runtime/features/cpu.rs").split("extern \"C\" fn on_frame(").nth(1).unwrap();
         let ran = on_frame.split("let result = original(a0, a1, a2, a3, a4, a5, a6, a7);").nth(1).unwrap();
-        assert!(ran.trim_start().starts_with("unsafe { super::placement::ran(a0) };"));
+        let gate = ran.find("if origin.is_none() || crate::runtime::scene::receipt() != origin").unwrap();
+        let report = ran.find("unsafe { super::placement::ran(a0) };").unwrap();
+        let actuate = ran.find("fighter_frame(a0, receipt)").unwrap();
+        assert!(gate < report && report < actuate, "report the native frame only to the admitted practice hold");
         // The hold itself stays the three writes it was: the report changes nothing it does.
         let hold = placement.split("pub(super) unsafe fn hold(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(!hold.contains("displaced") && !hold.contains("init_pos"));

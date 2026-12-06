@@ -826,7 +826,8 @@ fn playback_delay_is_one_path_for_training_and_the_waiting_room() {
     assert!(runtime.contains("rr_host::set_playback_delay(super::recorder::settings().delay)"));
     assert!(host_source.contains("fn pop_frame(role: Role, taken: impl FnOnce(usize))"));
     assert!(recorder.contains("rr_host::cpu_controller"));
-    assert!(recorder.contains("if !(native_training || scene::lobby_term())"));
+    assert!(recorder.contains("let Some(session) = scene::receipt() else { return };"));
+    assert!(recorder.contains("session.scene() == crate::model::scene::Scene::Training"));
     assert!(recorder.contains("recording_host::on_player_poll(out)"));
     assert!(host_source.contains("pub unsafe fn on_player_poll"));
 }
@@ -1003,3 +1004,172 @@ fn f17_a_trim_press_reaches_the_macros_file_through_the_menu_worker() {
     assert_eq!(trim_row(&macro_file(&root, "Macro", "Trim")), "Start");
     assert_eq!(RecordingIndex::load(&root).unwrap().active(Role::Player), Some(id.as_str()), "Set active stays");
 }
+
+// A lifecycle boundary interrupts the current take without performing the
+// second Record press, which would commit a new macro and its start save.
+fn discarded_take(cause: crate::model::input_delay::Clear) {
+    let _guard = HostGuard::new();
+    for role in [Role::Player, Role::Cpu] {
+        host::reset_host();
+        let f = small(true);
+        tick(&f.root);
+        fn files(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+            let mut found = Vec::new();
+            for entry in std::fs::read_dir(root).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    found.extend(files(&path));
+                } else {
+                    found.push((path.clone(), std::fs::read(path).unwrap()));
+                }
+            }
+            found.sort_by(|a, b| a.0.cmp(&b.0));
+            found
+        }
+        let before = files(&f.root);
+        host::set_record_role(role);
+        host::on_chords(true, false, false);
+        let side = host::capture_role();
+        assert_ne!(side, 0);
+        host::push_capture(side, InputFrame { buttons: 1, ..InputFrame::default() });
+        assert_eq!(host::captured_frames(), 1);
+        if cause == crate::model::input_delay::Clear::SaveStateLoad {
+            host::note_load();
+        } else {
+            host::clear_playback(cause);
+        }
+        assert!(!host::taking(), "{role:?} still taking after {cause:?}");
+        host::push_capture(side, InputFrame { buttons: 2, ..InputFrame::default() });
+        tick(&f.root);
+        assert_eq!(host::captured_frames(), 0);
+        assert_eq!(files(&f.root), before, "discard changed library contents");
+    }
+}
+
+#[test]
+fn a_load_discards_an_open_take() {
+    discarded_take(crate::model::input_delay::Clear::SaveStateLoad);
+}
+
+#[test]
+fn a_takes_own_start_warp_does_not_discard_it() {
+    let _guard = HostGuard::new();
+    let f = small(true);
+    tick(&f.root);
+    chord(Role::Cpu);
+    let warp = tick(&f.root);
+    assert!(warp.warp.is_some());
+    host::on_chords(true, false, false);
+    let side = host::capture_role();
+    host::push_capture(side, InputFrame { buttons: 4, ..InputFrame::default() });
+    host::note_owned_load();
+    host::warp_landed();
+    assert!(host::taking());
+    assert_eq!(host::captured_frames(), 1);
+}
+
+#[test]
+fn reset_discards_an_open_take() {
+    discarded_take(crate::model::input_delay::Clear::TrainingReset);
+}
+
+#[test]
+fn ending_practice_discards_an_open_take() {
+    discarded_take(crate::model::input_delay::Clear::Session);
+}
+
+#[test]
+fn reset_retires_both_roles_and_loop_requests() {
+    let _guard = HostGuard::new();
+    let f = fixture(false, LoopCount::Finite(3), &[4]);
+    tick(&f.root);
+    host::on_chords(false, true, true);
+    tick(&f.root);
+    assert_eq!(host::playback_roles(), [true, true]);
+    host::clear_playback(crate::model::input_delay::Clear::TrainingReset);
+    for role in [Role::Player, Role::Cpu] {
+        assert_eq!(poll(role), None, "buffered frame escaped reset on {role:?}");
+    }
+    tick(&f.root);
+    assert_eq!(host::playback_roles(), [false, false]);
+}
+
+#[test]
+fn departed_work_cannot_act_in_a_new_session() {
+    use crate::model::scene::{session::PracticeClock, Scene};
+    let clock = PracticeClock::new();
+    for scene in [Scene::Training, Scene::Lobby] {
+        clock.sample(clock.observe(), Some(scene), true, false);
+        let first = clock.current().unwrap();
+        let interrupted = clock.observe();
+        let end = clock.player_destroyed().unwrap();
+        assert!(!clock.owns(first));
+        clock.sample(clock.observe(), Some(scene), true, true);
+        assert!(clock.current().is_none());
+        clock.finish(end);
+        clock.sample(interrupted, Some(scene), true, false);
+        clock.sample(clock.observe(), Some(scene), true, false);
+        assert!(clock.current().is_none(), "a dying entry remains visible");
+        clock.sample(clock.observe(), Some(scene), true, true);
+        let second = clock.current().unwrap();
+        assert_eq!(second.scene(), scene);
+        assert_ne!(first, second);
+        let end = clock.sample(clock.observe(), None, true, false).unwrap();
+        assert!(clock.player_destroyed().is_none());
+        clock.finish(end);
+        clock.sample(clock.observe(), Some(scene), true, false);
+        assert!(clock.current().is_none(), "a destructor raced the mode transition");
+        clock.sample(clock.observe(), None, false, false);
+    }
+}
+
+#[test]
+fn outside_practice_cannot_start_work() {
+    use crate::model::{lobby_flag, scene::{session::{eligible, PracticeClock}, Scene}};
+    let clock = PracticeClock::new();
+    for (mode, melee, native, waiting, expected) in [
+        (0x0404_0000, 0x20, true, false, Some(Scene::Training)),
+        (0x0201_0000, 0x0d, false, true, Some(Scene::Lobby)),
+        (0x0701_0101, 0x0d, false, true, Some(Scene::Lobby)),
+        (0x0701_0101, 0x0e, true, true, None),
+        (0x0201_0000, 0x0e, true, true, None),
+        (0x0201_0000, 0x0d, false, false, None),
+        (0x0404_0000, 0x20, false, false, None),
+    ] {
+        let words = lobby_flag::Scene { initialized: true, mode, melee };
+        assert_eq!(eligible(native, Some(words), waiting), expected);
+        assert!(eligible(native, Some(lobby_flag::Scene { initialized: false, ..words }), waiting).is_none());
+        assert!(eligible(native, None, waiting).is_none());
+        clock.sample(clock.observe(), expected, false, false);
+        assert!(clock.current().is_none());
+    }
+}
+
+#[test]
+fn only_an_accepted_costume_restore_discards_the_take() {
+    use crate::model::state::costume_restore::{admit_load_swap, recording_blocks_swap, Fighter, Restore, Step};
+    let _guard = HostGuard::new();
+    let mut live = [
+        Fighter { entry: 1, body: 7, kind: 8, costume: Some(0) },
+        Fighter { entry: 2, body: 9, kind: 7, costume: Some(0) },
+    ];
+    let mut restore = Restore::new(live, [(8, Some(2)), (7, None)]);
+    assert_eq!(restore.step(live), Step::Reload { role: 0, kind: 8, costume: 2 });
+    host::on_chords(true, false, false);
+    let side = host::capture_role();
+    host::push_capture(side, InputFrame { buttons: 1, ..InputFrame::default() });
+    assert!(recording_blocks_swap(false, host::taking()), "manual swap");
+    assert!(!recording_blocks_swap(true, host::taking()), "state-owned palette change");
+    assert!(!admit_load_swap(|| false, host::note_load));
+    assert!(host::taking());
+    assert_eq!(host::captured_frames(), 1);
+    assert!(admit_load_swap(|| true, host::note_load));
+    assert!(!host::taking());
+    assert_eq!(host::captured_frames(), 0);
+    live[0].body += 1;
+    live[0].costume = Some(2);
+    assert_eq!(restore.step(live), Step::Ready);
+}
+
+#[path = "session_swap_playback.rs"]
+mod session_swap_playback;

@@ -108,6 +108,14 @@ pub fn discard_external_name(token: u64) {
     if ui.external_name_token() == Some(token) { ui.on_pad(Pad::Back); }
 }
 
+static END_DUE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn end_practice() {
+    END_DUE.store(true, Ordering::Release);
+    SESSION_GENERATION.fetch_add(1, Ordering::AcqRel);
+    crate::runtime::ui::worker::wake();
+}
+
 pub fn suspended() -> bool { SUSPENDED.load(Ordering::Acquire) }
 #[derive(Clone, Copy)]
 enum Lifecycle { Suspend, SceneChanged { discard: bool }, Clear { keep: bool, keep_clip: bool } }
@@ -159,6 +167,14 @@ pub fn worker_lifecycle() {
             }
         }
     });
+    if END_DUE.swap(false, Ordering::AcqRel) {
+        SUSPENDED.store(false, Ordering::Release);
+        cancel_character_selection();
+        retire_name(false);
+        lock_write(&UI).close_transient();
+        crate::runtime::macros::replay_capture::discard_waiting();
+        crate::runtime::macros::replay_capture::close_editor();
+    }
     let dropped = LIFECYCLE.take_dropped();
     if dropped != 0 { println!("[MacroHandoff] lifecycle_events_dropped={dropped}"); }
 }

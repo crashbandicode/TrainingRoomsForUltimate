@@ -49,6 +49,15 @@ mod role_adapter;
 pub(crate) mod reaction;
 
 /// The CPU behaviours' state; `None` until `init`.
+static DEPARTED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn end_practice() {
+    unsafe { release_shield_multiplier(); }
+    DEPARTED.store(true, Ordering::Release);
+    hide_cpu::end_practice();
+    forget_player_position();
+}
+
 static CPU: Mutex<Option<Cpu>> = Mutex::new(None);
 
 // The few resolved constants a hook compares before it takes the lock.
@@ -242,8 +251,14 @@ fn try_with<R>(f: impl FnOnce(&mut Cpu) -> R) -> Option<R> {
 }
 
 fn adopt_live(cpu: &mut Cpu) -> &mut Cpu {
-    if let Some(live) = crate::runtime::published::live_if_newer(&ADOPTED) {
-        cpu.publish(live.cpu, crate::runtime::published::take_rerolls());
+    if DEPARTED.swap(false, Ordering::AcqRel) {
+        role_adapter::scene_departed(cpu);
+        hide_cpu::publish(cpu);
+    }
+    if crate::runtime::scene::PRACTICE.current().is_some() {
+        if let Some(live) = crate::runtime::published::live_if_newer(&ADOPTED) {
+            cpu.publish(live.cpu, crate::runtime::published::take_rerolls());
+        }
     }
     cpu
 }
@@ -356,11 +371,6 @@ pub fn mash_head(key: FighterKey) -> Option<u8> {
     with(|cpu| cpu.fighters[key.index()].mash.queue.current().and_then(|a| a.playback_slot())).flatten()
 }
 
-/// Aerial Drift for the body `key` at `cpu_x` facing `lr`: the recorder writes it to the CPU's controller.
-pub fn aerial_drift(key: FighterKey, cpu_x: f32, lr: f32) -> Option<Option<f32>> {
-    with(|cpu| cpu.aerial_drift(key, player_x() - cpu_x, lr)).flatten()
-}
-
 /// The recorder is done with the head (the playback it asked for ended or was refused).
 pub fn mash_pop(key: FighterKey) {
     with(|cpu| {
@@ -396,12 +406,12 @@ fn try_role_scene() -> Result<Option<Scene>, crate::runtime::compat::menu::MenuB
 }
 
 /// All accessor-only hooks pass through current scene AND generation admission.
-fn role_of(accessor: usize) -> Option<FighterKey> {
+pub(super) fn role_of(accessor: usize) -> Option<FighterKey> {
+    let scene = Some(role_scene()?);
     // The selected Mash attacker belongs to its real-move plan, including while it holds P1.
     if unsafe { super::mashout::owns_cpu(accessor) || super::edge_juggle::controls_cpu(accessor) } {
         return None;
     }
-    let scene = role_scene();
     with(|cpu| role_adapter::role(cpu, scene, accessor))
         .flatten()
         .filter(|&key| {
@@ -482,11 +492,14 @@ const FIGHTER_ENTRY_FIELD: usize = lra_reset::FIGHTER_ENTRY_ID_FIELD;
 const FIGHTER_ACCESSOR_FIELD: usize = 0x20;
 
 extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize, a7: usize) -> usize {
+    #[cfg(feature = "diag")]
+    first_fighter();
     // The waiting-room clock, on every fighter frame and every station, before this frame reads the scene.
     crate::runtime::lobby::update();
     // Revoke an ended scope BEFORE the original can enter role-based hooks.
     // A receipt captured now cannot register after destruction in a callback.
-    let receipt = {
+    let origin = crate::runtime::scene::receipt();
+    let receipt = origin.and_then(|_| {
         let _scope = HookScope::enter();
         let scene = role_scene();
         let entry = if a0 == 0 { -1 } else {
@@ -503,15 +516,17 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
         }).unwrap_or((None, false));
         if retired { recorder::session_clear(false); }
         receipt
-    };
+    });
     // SAFETY: `ORIGINAL_FRAME` holds the guarded original on-frame address (set by `install_frame`).
     let original: OnFrame = unsafe { std::mem::transmute(ORIGINAL_FRAME.load(Ordering::Acquire)) };
     // Package 4, S4-4: the capture observers and the clip preview see the state the game is about to advance.
     unsafe { crate::runtime::macros::frame_before(a0) };
     let result = original(a0, a1, a2, a3, a4, a5, a6, a7);
+    unsafe { crate::runtime::macros::frame_after(a0) };
+    if origin.is_none() || crate::runtime::scene::receipt() != origin { return result; }
     unsafe { super::placement::ran(a0) };
     unsafe { crate::runtime::roster::character_roster::mii_hud_portrait::hold_portrait_body(a0) };
-    unsafe { crate::runtime::macros::frame_after(a0) };
+    unsafe { crate::runtime::macros::practice_frame_after(a0) };
     let ready = ensure_consts();
     let _scope = HookScope::enter_hook(HookId::CpuFrame);
     if ready {
@@ -588,7 +603,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
     let current_frame = receipt.is_some_and(|receipt|
         with(|cpu| role_adapter::current_frame(cpu, scene_now, receipt)).unwrap_or(false));
     if entry == 0 {
-        // Also outside Training: leaving it restores the game's multiplier.
+        // A disabled override returns the borrowed parameter within practice.
         damage_multiplier_frame(training);
         // rc.13 Taunts: also outside Training, where it publishes "deny nothing".
         taunt_frame(fighter, accessor, training && current_frame);
@@ -1160,14 +1175,33 @@ pub unsafe fn cpu_quake_pos_hook(accessor: usize, kind: i32, pos: *const [f32; 3
 
 // ---- SPEC-cpu-05 hooks ----------------------------------------------------------------------------------
 
+#[cfg(feature = "diag")]
+fn first_fighter() {
+    static LAST: AtomicU64 = AtomicU64::new(u64::MAX);
+    let Some(words) = crate::runtime::lobby::game_mode::current() else { return };
+    if !words.initialized { return; }
+    let mode = words.mode;
+    let melee = words.melee;
+    let key = (u64::from(mode) << 9) | (u64::from(melee) << 1) | u64::from(words.initialized);
+    if LAST.swap(key, Ordering::Relaxed) == key { return; }
+    let params = COMMON_PARAMS.load(Ordering::Acquire);
+    let shield = (params != 0).then(|| unsafe { ((params + sites_pkg2::SHIELD_DAMAGE_MUL_FIELD) as *const u32).read_volatile() });
+    let [rate, updates, step] = super::game_speed::global_sample();
+    let hazard = super::stage_hazards::global_sample();
+    diagnostic(format_args!("[SessionGate] first_fighter mode=0x{mode:08x} melee=0x{melee:02x} shield_bits={shield:?} rate_code={rate:?} update_rate={updates:?} step_bits={step:?} hazard={hazard:?}"));
+}
+
 /// The game's `CommonParams` object, captured when the game fills it from its parameter file (0 until then).
 static COMMON_PARAMS: AtomicUsize = AtomicUsize::new(0);
+// Every loader fill invalidates the previous object before the game initializes the new one.
+static SHIELD_ORIGINAL: super::native_loan::Word = super::native_loan::Word::new();
 
 /// Inline hook on the `mov x19, x0` of the function that fills `CommonParams`: x0 is the object.
 #[skyline::hook(offset = sites_pkg2::COMMON_PARAMS_FILL_OFFSET, inline)]
 pub unsafe fn cpu_common_params_hook(ctx: &mut skyline::hooks::InlineCtx) {
     let _scope = HookScope::enter();
     let params = ctx.registers[0].x() as usize;
+    SHIELD_ORIGINAL.restore(0, || 0, |_| {});
     COMMON_PARAMS.store(params, Ordering::Release);
     cpu_event!("common_params object={params:#x}");
 }
@@ -1183,7 +1217,7 @@ unsafe fn stage_class_now() -> StageClass {
 /// Write the fixed centre into the camera manager (`manager + 0xbd0`, three floats of the game's vector).
 unsafe fn write_camera_centre(manager: usize, centre: Option<[f32; 3]>) {
     if let (Some(centre), true) = (centre, manager != 0) {
-        ((manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3]).write(centre);
+        super::btt_camera::write_centre(manager, centre);
     }
 }
 
@@ -1226,20 +1260,26 @@ pub unsafe fn cpu_camera_setup_hook(unused: usize, values: *const [f32; 3]) {
     write_camera_centre(manager, centre);
 }
 
-/// Once per frame (the player entry's frame): the shield damage multiplier, 0.0 while Training is active and
-/// the shield is Infinite, otherwise the game's own value, also outside Training (SPEC-cpu-05 section 4).
+/// Return only the value this session borrowed, while the native owner is current.
+unsafe fn release_shield_multiplier() {
+    let params = COMMON_PARAMS.load(Ordering::Acquire);
+    let field = (params + sites_pkg2::SHIELD_DAMAGE_MUL_FIELD) as *mut u32;
+    SHIELD_ORIGINAL.restore(if params == 0 { 0 } else { field as usize },
+        || field.read_volatile(), |original| field.write_volatile(original));
+}
+
 unsafe fn damage_multiplier_frame(training: bool) {
     let params = COMMON_PARAMS.load(Ordering::Acquire);
-    if params == 0 {
-        return;
-    }
+    if params == 0 { return; }
     let field = (params + sites_pkg2::SHIELD_DAMAGE_MUL_FIELD) as *mut f32;
     let current = field.read_volatile();
-    if let Some(Some(want)) = with(|cpu| cpu.damage_multiplier(training, current)) {
-        if want != current {
-            field.write_volatile(want);
-            cpu_event!("shield_damage_mul write={want:.3} was={current:.3} training={training}");
-        }
+    let infinite = with(|cpu| cpu.settings.shield_state == crate::model::cpu::settings::ShieldMode::Infinite);
+    if !training || infinite == Some(false) {
+        release_shield_multiplier();
+    } else if current != 0.0 && infinite == Some(true) {
+        SHIELD_ORIGINAL.remember(field as usize, current.to_bits(), 0);
+        field.write_volatile(0.0);
+        cpu_event!("shield_damage_mul write=0 was={current:.3} training=true");
     }
 }
 
@@ -1482,6 +1522,7 @@ pub unsafe fn cpu_command_flag_hook(accessor: usize, category: i32) -> u32 {
     if category == UNRESOLVED || category != konst(C::CatCommand2) {
         return original;
     }
+    if crate::runtime::scene::receipt().is_none() { return original; }
     let Some(key) = role_of(accessor) else { return original };
     if !with(|cpu| cpu.wants_commands(key, true)).unwrap_or(false) {
         return original;

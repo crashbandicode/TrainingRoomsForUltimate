@@ -118,13 +118,13 @@ fn switching_save_states_off_keeps_the_active_direct_buff() {
 fn disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff() {
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\nfn refuse_pending(");
     let requests = body(frame, "let (save_chord, load_chord, ticket, course_load) = if save_state_step && !costume_pending {", "} else {");
-    for admission in ["SAVE_IN_FLIGHT.store(", "LOAD_REQUEST.swap(", "apply_bound_post();", "COURSE.advance(ticket)"] {
+    for admission in ["SAVE_IN_FLIGHT.store(", "LOAD_REQUEST.take(&PRACTICE)", "apply_bound_post();", "COURSE.advance(ticket)"] {
         assert!(requests.contains(admission), "{admission} belongs to the save-state gate");
     }
     assert!(at(frame, "settings.enable &= save_state_step") < at(frame, "state.machine.frame("));
     let refusal = body(STATES, "fn refuse_pending(", "\n}\n");
-    assert!(refusal.contains("SAVE_REQUEST.swap(false"));
-    assert!(refusal.contains("LOAD_REQUEST.swap(false"));
+    assert!(refusal.contains("SAVE_REQUEST.take(&PRACTICE)"));
+    assert!(refusal.contains("LOAD_REQUEST.take(&PRACTICE)"));
 }
 
 fn a_temporary_restore_takes_over_direct_buffs_with_save_states_off() {
@@ -390,7 +390,9 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
     let owed = body(hub, "RESET_OWED.take_cause(", "\n    result");
     assert_eq!(hub.matches("request_buffs(").count(), 1);
-    assert!(owed.contains("if passed") && at(owed, "request_buffs(") < at(owed, "eggs_reset()"));
+    assert!(owed.contains("if passed") && at(owed, "request_buffs(") < at(owed, "session::reset("));
+    let dispatch = body(include_str!("../src/runtime/features/session.rs"), "pub(crate) fn reset(", "\n}");
+    assert!(dispatch.contains("hitbox::eggs_reset()"));
     assert!(owed.contains("Some(Game::Btt) if super::btt::running() && !super::btt::placing() && !super::btt::starting()"),
         "a passed native reset only buffs an already-running BTT attempt outside Placing");
     assert!(owed.contains("Some(Game::Tech) if !super::tech::placing() && !super::tech::wizard_active() && !super::tech::editor_pending()"),
@@ -409,7 +411,8 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert!(body(frame, "else if run.body != body", "let bucket")
         .contains("restart != Restart::Loaded as u8"), "a quick restore also covers a replacement at the restart");
     assert!(owed.contains("Game::GuardEdge | Game::Juggler | Game::LedgeTrap")
-        && owed.contains("Restart::Passed") && owed.contains("Restart::Destroyed"),
+        && dispatch.contains("Reset::Passed => edge_juggle::Restart::Passed")
+        && dispatch.contains("Reset::Destroyed => edge_juggle::Restart::Destroyed"),
         "a passed native reset goes through the confirmed edge binding");
     assert_eq!(frame.matches("run.buffs |= states::CPU").count(), 1);
     assert!(frame.contains("request_pair_buffs(std::mem::take(&mut run.buffs), p1, cpu)"), "sample the current confirmed pair");
@@ -449,7 +452,8 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert!(pass.contains("if on && !super::states::buff_hold()"));
     // The lobby's quick reset is a load: it asks for nothing.
     let quick = include_str!("../src/runtime/features/states/quick_reset.rs");
-    assert!(!quick.contains("request_buffs(") && quick.contains("Restart::Loaded"));
+    assert!(!quick.contains("request_buffs(") && quick.contains("session::Reset::Waiting"));
+    assert!(dispatch.contains("Reset::Waiting => edge_juggle::Restart::Loaded"));
 }
 
 fn tech_custom_surface_waits_for_a_confirmed_point() {

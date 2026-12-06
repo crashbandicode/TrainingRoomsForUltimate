@@ -61,6 +61,8 @@ pub(crate) mod input_delay {
 /// (`boot_notices::hud_ready`): posted before that clear, they would be emptied unseen.
 static SESSION_OPEN: AtomicBool = AtomicBool::new(false);
 
+pub(super) fn set_session_open(open: bool) { SESSION_OPEN.store(open, Ordering::Release); }
+
 pub(crate) fn session_open() -> bool {
     SESSION_OPEN.load(Ordering::Acquire)
 }

@@ -207,7 +207,7 @@ pub(super) fn preload_pending_reason()->Option<&'static str> {
 pub(super) unsafe fn foreground(resolve:bool)->Option<Option<crate::runtime::roster::cycle_preload::Target>> {
     use crate::runtime::roster::cycle_preload::Target as Planned;
     let request=STATE.lock().request.filter(|r|!r.refresh_partners())?;
-    if blocker(false).is_some() {return None;}
+    if blocker(false,request.owner()).is_some() {return None;}
     // `begin` serves a press only with its owner and catalog captured and the CPU not departed (`service`); otherwise
     // it waits for those, not INSTALL.
     let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={
@@ -449,6 +449,7 @@ fn request_replay_intent(selection:crate::engine::mii::replay::Selection,receipt
         }
         s.request=Request::acknowledge_replay(selection);
     } else {s.request=Request::from_replay(selection);}
+    s.request=s.request.map(|r|r.owned(Requester::RecordingSwitch));
     if s.request.is_some() {s.reload_wait=ReloadWait::NEW;s.replay_result=None;true} else {false}
 }
 fn request_current(request:Request,active:Option<Configuration>)->bool {
@@ -578,9 +579,9 @@ pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,req
 }
 
 /// What `begin` waits on, in `permitted()`'s order.
-unsafe fn begin_blocker()->Option<Blocker> {blocker(true)}
+unsafe fn begin_blocker(owner:Requester)->Option<Blocker> {blocker(true,owner)}
 /// [`begin_blocker`]; without `install`, every blocker but INSTALL (`foreground`).
-unsafe fn blocker(install:bool)->Option<Blocker> {
+unsafe fn blocker(install:bool,owner:Requester)->Option<Blocker> {
     if !mii_backend::ready() {Some(Blocker::Backend)}
     else if !crate::runtime::compat::common::is_ready_go() {Some(Blocker::ReadyGo)}
     else if menu::captures_input() {Some(Blocker::Menu)}
@@ -588,7 +589,7 @@ unsafe fn blocker(install:bool)->Option<Blocker> {
     else if button_config::has_pending_request() {Some(Blocker::Shortcut)}
     else if install && INSTALL.active() {Some(Blocker::Install)}
     else if training::save_states::is_loading() {Some(Blocker::SaveState)}
-    else if training::recording_or_playback() {Some(Blocker::Recording)}
+    else if super::recording_blocks(owner) {Some(Blocker::Recording)}
     else if !STATES.iter().all(|s| {let s=s.lock();s.active.is_none()&&s.pending.is_none()}) {Some(Blocker::Roster)}
     else if portrait_render_held() {Some(Blocker::Portrait)}
     else {None}
@@ -597,7 +598,7 @@ unsafe fn blocker(install:bool)->Option<Blocker> {
 fn portrait_render_held()->bool {
     super::mii_hud_portrait::render_holds_helper(1)
 }
-unsafe fn permitted()->bool {begin_blocker().is_none()}
+unsafe fn permitted(owner:Requester)->bool {begin_blocker(owner).is_none()}
 
 /// FAIL 2: one line when the queued request starts waiting or its blocker changes. Values only;
 /// the INSTALL holder is read after STATE is released.
@@ -883,10 +884,25 @@ unsafe fn refresh_idle_metadata(entry:*mut u8,kind:u32,expected:native::Snapshot
 /// A bank member switch `begin_prepare` admitted, submitted here once its frame is gone.
 type BankSubmit=(Option<super::body_bank::Plan>,super::native_reload_pose::ReloadPose);
 
+/// Keep the queued request and its refusal out of the large native snapshot frame.
+#[inline(never)]
+unsafe fn begin_admitted()->bool {
+    let Some(queued) = STATE.lock().request else { return false; };
+    if super::recording_blocks(queued.owner()) {
+        refuse_request(queued, super::RECORDING_BUSY);
+        notify(Role::Cpu, super::RECORDING_BUSY.into());
+        return false;
+    }
+    let blocker=begin_blocker(queued.owner());
+    note_waiting(blocker);
+    blocker.is_none()
+}
+
 /// rc.8 §7: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it
 /// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.
 #[inline(never)]
 unsafe fn begin(entry:*mut u8)->bool {
+    if !begin_admitted() {return false;}
     let mut bank:Option<BankSubmit>=None;
     let started=begin_prepare(entry,&mut bank);
     match bank {
@@ -916,9 +932,6 @@ unsafe fn snapshot_changed(entry:*mut u8,epoch:u64,kind:u32,current:&native::Sna
 
 #[inline(never)]
 unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
-    let blocker=begin_blocker();
-    note_waiting(blocker);
-    if blocker.is_some() {return false;}
     let pending={
         let s=STATE.lock();
         let admitted=cycle_admission(&s);
@@ -1233,7 +1246,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
             Err(reason)=>{refuse_request(request,reason);note(reason);return false;}
         }
     } else { None };
-    if !permitted(){return false;}
+    if !permitted(request.owner()){return false;}
     let Some(pose)=capture_reload_pose(entry,current.binding.owner) else {
         refuse_request(request,"CPU position not ready before reload");return false;
     };

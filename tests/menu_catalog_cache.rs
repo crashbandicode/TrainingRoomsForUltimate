@@ -69,9 +69,15 @@ fn recording_actions_and_writeback_require_the_current_generation() {
     assert!(take.contains("observed != Some(version)"), "check both adopted revisions before dispatch");
     let check = effect.find("take_menu_effect(").unwrap();
     assert!(check < effect.find("publish_selection_at(").unwrap(), "check before selection writeback");
-    assert!(check < effect.find("post_effect_at(").unwrap(), "check before dispatching a file effect");
+    let dispatch = effect.find("post_work_effect(origin, effect, version)").expect("queue the originating session and both revisions");
+    let validate = effect.find("version != rr_host::recording_version()").unwrap();
+    assert!(check < validate && validate < dispatch, "check before dispatching a file effect");
+    let post = item(&host, "pub fn post_work_effect(");
+    assert!(post.contains("if origin.live() { queue_effect(Some(origin), effect, Some(expected)); }"),
+        "queue the full observed revision and its owner");
+    let queue = item(&host, "fn queue_effect(");
+    assert!(queue.find("version != recording_version()").unwrap() < queue.find("lock(&MENU_EFFECT)").unwrap());
     let consume = item(&host, "fn apply_menu(");
-    assert!(effect.contains("post_effect_at(effect, Some(version))"), "queue the full observed revision");
     assert!(consume.find("recording_version()").unwrap() < consume.find("match effect").unwrap(),
         "recheck both revisions after taking a queued file action");
     let index = src("src/model/library/hot.rs");

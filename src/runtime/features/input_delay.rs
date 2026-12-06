@@ -22,6 +22,19 @@ use crate::runtime::diag_log::diagnostic;
 use crate::runtime::features::{chords, input_display, recorder};
 use crate::runtime::{published, scene, ui};
 
+static DEPARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn end_practice() {
+    DEPARTED.store(true, std::sync::atomic::Ordering::Release);
+    published::INPUT_OWNERS.store(0, std::sync::atomic::Ordering::Release);
+}
+
+fn retire_queue(adapter: &mut InputAdapter) {
+    if DEPARTED.swap(false, std::sync::atomic::Ordering::AcqRel) {
+        adapter.clear(Clear::Session);
+    }
+}
+
 static ADAPTER: Mutex<InputAdapter> = Mutex::new(InputAdapter::new());
 /// The queue length P1's last poll used, in reads (`Speed::reads`): the pause edges, sampled off the input
 /// thread, check against it.
@@ -55,6 +68,7 @@ pub fn init() -> Result<(), u32> {
 fn note(out: usize, slot: i64, state: usize) {
     // The waiting-room clock, for whichever slot this console maps, before this poll reads the scene.
     crate::runtime::lobby::update();
+    if slot == 0 { crate::runtime::ui::requests::practice::service(); }
     let Some(pending) = PENDING.get() else { return };
     pending.note(&NativeTls, out, slot, state);
     let controller = if state == 0 { 0 } else { unsafe { ((state + 0x10) as *const usize).read() } };
@@ -102,10 +116,6 @@ fn apply() {
         return;
     }
     if !input_delay::applies(slot as i32, scene::is_training()) {
-        // Package 6: the CPU-as-P1 fallback sees every poll the delay does not act on (any slot, any scene). Its online 1v1
-        // admission marks the local slot here (the FIM mask), and in an online match it writes that slot's pad here; it
-        // decides per scene and slot itself. Before, this poll returned first and the fallback never armed online.
-        unsafe { crate::runtime::p1::input(slot as i32, out as *mut MappedInputs) };
         return;
     }
     // The raw menu stage ran before the mapping call, before modal Plus
@@ -132,6 +142,7 @@ fn apply() {
     let delay = crate::runtime::features::game_speed::current().reads(published::input_delay());
     READS.store(delay, std::sync::atomic::Ordering::Relaxed);
     let mut adapter = ADAPTER.lock();
+    retire_queue(&mut adapter);
     // SAFETY: `out` is the 8-byte record the game just wrote through the call.
     let (record, sticks, check) = adapter.poll_with(&published::INPUT_OWNERS, delay,
         input_delay::with_reset_command(unsafe { *out }, commanded), sticks);
@@ -224,6 +235,7 @@ pub fn native_pause_epoch() -> u32 { ADAPTER.lock().pause_epoch() }
 
 pub fn native_pause_sample(epoch: u32, layout: usize, registration: bool, active: Option<bool>) -> bool {
     let mut adapter = ADAPTER.lock();
+    retire_queue(&mut adapter);
     let Some(edges) = adapter.native_pause_sample(&published::INPUT_OWNERS, epoch, layout, registration, active, reads()) else { return false; };
     ui::state::PAUSE_ACTIVE.store(published::input_owners().contains(Owners::VANILLA_PAUSE), std::sync::atomic::Ordering::Release);
     drop(adapter);
@@ -233,6 +245,7 @@ pub fn native_pause_sample(epoch: u32, layout: usize, registration: bool, active
 
 pub fn retire_native_pause() {
     let mut adapter = ADAPTER.lock();
+    retire_queue(&mut adapter);
     let edge = adapter.retire_native_pause(&published::INPUT_OWNERS, reads());
     ui::state::PAUSE_ACTIVE.store(false, std::sync::atomic::Ordering::Release);
     drop(adapter);
@@ -241,6 +254,7 @@ pub fn retire_native_pause() {
 
 pub fn retire_pause_layout(epoch: u32, layout: usize) {
     let mut adapter = ADAPTER.lock();
+    retire_queue(&mut adapter);
     if adapter.retire_pause_layout(&published::INPUT_OWNERS, epoch, layout, reads()) {
         ui::state::PAUSE_ACTIVE.store(false, std::sync::atomic::Ordering::Release);
     }

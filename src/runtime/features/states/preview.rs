@@ -3,10 +3,10 @@ use super::{Raw, Role, ACTIVE, CONSTS_READY, LOADING};
 use crate::engine::macro_ui::scrub_track::SLOT;
 use crate::engine::rr_host::HomeWarp;
 use crate::engine::mii::lifetime::Configuration;
-use crate::model::state::{ids::C, preview::{settle, take_home_ask, Body, Checkpoint, Error, Settle}};
+use crate::model::state::{ids::C, preview::{settle, Body, Checkpoint, Error, Settle}};
 use crate::runtime::features::recorder;
 use crate::runtime::{game::natives, lobby::training::practice};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Identity {
@@ -17,7 +17,7 @@ pub(super) struct Identity {
 }
 
 static CHECKPOINT: hos_lock::Mutex<Checkpoint<Identity>> = hos_lock::Mutex::new(Checkpoint::new());
-static ASK: AtomicU8 = AtomicU8::new(0);
+static ASK: AtomicU64 = AtomicU64::new(0);
 const NOT_READY: &str = "Wait for both fighters to finish loading before previewing";
 const CHANGED: &str = "Preview fighters changed; close the editor, let them settle and reopen";
 
@@ -26,7 +26,7 @@ pub(super) fn clear() {
     CHECKPOINT.lock().clear();
 }
 
-pub(crate) fn request_home(home: HomeWarp) {
+pub(crate) fn request_home(origin: crate::engine::rr_host::Work, home: HomeWarp) {
     let ask = match home {
         HomeWarp::Start { air: false, player: false } => 1,
         HomeWarp::Start { air: true, player: false } => 2,
@@ -34,7 +34,8 @@ pub(crate) fn request_home(home: HomeWarp) {
         HomeWarp::Start { air: true, player: true } => 5,
         HomeWarp::Return => 3,
     };
-    ASK.store(ask, Ordering::Release);
+    // Every session end also advances the recording revision, as does a reset within a session.
+    let _ = ASK.fetch_update(Ordering::AcqRel, Ordering::Acquire, |_| origin.live().then_some(origin.stamp(ask)));
 }
 
 pub(super) unsafe fn take_home() -> bool {
@@ -43,8 +44,11 @@ pub(super) unsafe fn take_home() -> bool {
     }
     // A start that follows the scrub hold's release stays asked, as it does while a load runs, until the released CPU
     // has settled or will not (tr-primary-2 2026-11-26 12:54:05Z). The wait is on the CPU's state, never on a clock.
-    let ask = take_home_ask(&ASK, |waiting| waiting != 0 && waiting != 3 && settling() == Some(Settle::Wait));
-    if ask == 0 {
+    let pending = ASK.load(Ordering::Acquire);
+    let Some(origin) = crate::engine::rr_host::Work::current() else { return false };
+    let ask = pending as u8;
+    if ask == 0 || origin.stamp(ask) != pending || (ask != 3 && settling() == Some(Settle::Wait))
+        || ASK.compare_exchange(pending, 0, Ordering::AcqRel, Ordering::Acquire).is_err() || !origin.live() {
         return false;
     }
     let result = if ask == 3 {
@@ -199,7 +203,7 @@ pub(super) unsafe fn request(start: bool, air: bool, player: bool) -> Result<(),
         }
         return Err("A save or restore is already in progress");
     }
-    recorder::on_load_request();
+    recorder::on_owned_load();
     super::hud_load(0, true);
     super::hud_load(1, true);
     Ok(())

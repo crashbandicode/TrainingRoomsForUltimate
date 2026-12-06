@@ -29,7 +29,7 @@ unsafe fn active_article(article: usize) -> Option<(u32, usize)> {
 /// # Safety
 /// Called on the game thread with a live fighter accessor.
 pub unsafe fn sample(streak: &mut Streak, owner: usize, damaging: bool, nested: bool) -> Option<(u32, usize)> {
-    if !streak.enabled() {
+    if !Streak::enabled(streak) {
         return None;
     }
     let id = (*(owner as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;

@@ -305,6 +305,10 @@ fn owed_reset_block(source: &str) -> &str {
 fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
     let block = owed_reset_block(hub);
+    assert_eq!(hub.matches("session::reset(").count(), 1);
+    assert!(block.contains("session::reset(if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed })"));
+    let dispatch = include_str!("../src/runtime/features/session.rs")
+        .split_once("pub(crate) fn reset(").unwrap().1;
     for call in [
         "btt_camera::interrupt_placement()",
         "hub::run(Clear::TrainingReset)",
@@ -316,8 +320,8 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
         "edge_juggle::restart(",
         "egg_zone::reset()",
     ] {
-        assert_eq!(hub.matches(call).count(), 1, "{call}");
-        assert!(block.contains(call), "{call} must be inside the owed-reset block");
+        assert_eq!(dispatch.matches(call).count(), 1, "{call} must run only once from the shared reset");
+        assert!(!hub.contains(call), "{call} must be reached through the owed-reset dispatch");
     }
     let reset = include_str!("../src/runtime/features/lra_reset.rs");
     assert_eq!(reset.matches("RESET_OWED.owe()").count(), 1);
@@ -325,7 +329,7 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
     assert!(guarded.split_once('}').unwrap().0.contains("RESET_OWED.owe()"));
     let roster = include_str!("../src/runtime/roster/character_roster.rs");
     let destroy = roster.split_once("pub unsafe fn on_destroy(").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(destroy.contains("let owner = read::<u32>(entry, 0xe0);\n    crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);"));
+    assert!(destroy.contains("let owner = read::<u32>(entry, 0xe0);\n    if crate::runtime::scene::receipt().is_some() {\n        crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);\n    }"));
     assert!(destroy.find("RESET_OWED.entry_destroyed(").unwrap() < destroy.find(".lock()").unwrap());
 
     fn check_setters(path: &std::path::Path, pattern: &str, setters: &mut Vec<std::path::PathBuf>) {
@@ -356,7 +360,9 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
 #[test]
 fn mashout_attempt_survives_a_cpu_transform_init() {
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
-    assert!(owed_reset_block(hub).contains("mashout::reset(passed)"));
+    assert!(owed_reset_block(hub).contains("session::reset("));
+    let dispatch = include_str!("../src/runtime/features/session.rs").split_once("pub(crate) fn reset(").unwrap().1;
+    assert!(dispatch.contains("mashout::reset(passed)"));
     let mashout = include_str!("../src/runtime/features/mashout.rs");
     let reset = mashout.split_once("pub fn reset(").unwrap().1.split_once("\n}").unwrap().0;
     assert!(reset.contains("clatter_set::release()") && reset.contains("START.fetch_max("));
@@ -513,8 +519,9 @@ fn gte_restart_request_follows_the_owed_reset() {
     assert!(owed.take(true, true, false, 1));
     assert!(!owed.take(true, true, false, 1));
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
-    assert_eq!(hub.matches("edge_juggle::restart(").count(), 1);
-    assert!(owed_reset_block(hub).contains("edge_juggle::restart("));
+    assert!(owed_reset_block(hub).contains("session::reset("));
+    let dispatch = include_str!("../src/runtime/features/session.rs").split_once("pub(crate) fn reset(").unwrap().1;
+    assert_eq!(dispatch.matches("edge_juggle::restart(").count(), 1);
 }
 
 #[test]

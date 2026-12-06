@@ -110,17 +110,15 @@ pub(super) unsafe fn service(load: Load, eligible: bool) -> Progress {
 fn advance(mut pending: Pending, live: [Fighter; 2]) -> Progress {
     match pending.restore.step(live) {
         Step::Reload { role, kind, costume } => {
-            // A normal save load stops the recorder. Exact restores must do so
-            // before the roster admission check, which refuses during playback.
-            if super::recorder::recording_or_playback() {
-                super::recorder::on_load_request();
-            }
             {
                 let mut current = PENDING.lock();
                 *current = Some(pending);
                 IN_PROGRESS.store(true, Ordering::Release);
             }
-            if roster::request_saved_costume(role == Role::Player.index(), kind, costume) {
+            if crate::model::state::costume_restore::admit_load_swap(
+                || roster::request_saved_costume(role == Role::Player.index(), kind, costume),
+                super::recorder::on_load_request,
+            ) {
                 Progress::Waiting
             } else {
                 cancel(pending.load);

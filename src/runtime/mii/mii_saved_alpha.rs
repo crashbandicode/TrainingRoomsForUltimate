@@ -158,6 +158,10 @@ pub(crate) fn menu_close(pending: Option<PendingSelection>) {
     if let Some(pending) = pending.filter(|p| p.context.epoch == menu_epoch()) {
         for action in pending.actions {
             let i = usize::from(matches!(action, Action::ReloadCpu(_)));
+            if super::recording_blocks(Requester::User) {
+                notify(if i == 0 { Role::Player } else { Role::Cpu }, super::RECORDING_BUSY.into());
+                continue;
+            }
             if i == 0 && super::mii_ordinary_player::menu_close(pending.context, action) {
                 continue;
             }
@@ -279,7 +283,7 @@ unsafe fn permitted(i:usize) -> bool {
         && !button_config::has_pending_request()
         && !INSTALL.active()
         && !training::save_states::is_loading()
-        && !training::recording_or_playback()
+        && !super::recording_blocks(Requester::User)
 }
 
 pub(super) unsafe fn service(entry: *mut u8, owner: u32) -> bool {
@@ -347,6 +351,14 @@ unsafe fn continue_saved_service(entry: *mut u8, owner: u32, i: usize) -> bool {
         if let Some(stop) = finish_saved_capture(entry, owner, i, epoch, capture_menu_epoch, catalog, expected) {
             return stop;
         }
+    }
+    if super::recording_blocks(Requester::User) {
+        let mut state = ALPHA.lock();
+        let refused = state.intent[i].take().is_some();
+        refresh_work(&state);
+        drop(state);
+        if refused { notify(if i == 0 { Role::Player } else { Role::Cpu }, super::RECORDING_BUSY.into()); }
+        return false;
     }
     if unified(i) || !permitted(i)
         || !crate::model::parked_entries::training_quantity_open(native_source::training_cpu_quantity())

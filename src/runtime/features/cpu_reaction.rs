@@ -4,22 +4,21 @@ use std::sync::atomic::Ordering;
 
 use crate::model::cpu::command::CmdFacts;
 use crate::model::cpu::ids::{C, UNRESOLVED};
-use crate::model::cpu::role::{FighterKey, FrameReceipt, Scene};
+use crate::model::cpu::role::{FighterKey, FrameReceipt};
 use crate::model::cpu::state::Cpu;
 use crate::model::cpu::status::Situation;
 use crate::model::recording::Inject;
 use crate::runtime::game::natives;
-use crate::runtime::scene::{self, Session};
+use crate::runtime::scene::Session;
 
 use super::{MASH_ON, PARRY_MOTION, konst, player_pos, recorder, term_on, try_with};
 
-fn receipt(key: FighterKey, accessor: usize, wants: impl FnOnce(&Cpu) -> bool) -> Option<(Scene, FrameReceipt)> {
-    let scene = super::try_role_scene().ok().flatten()?;
+fn receipt(session: Session, key: FighterKey, accessor: usize, wants: impl FnOnce(&Cpu) -> bool) -> Option<FrameReceipt> {
     try_with(|cpu| {
-        if cpu.roles.accessor_of(Some(scene), key) != Some(accessor) || !wants(cpu) {
+        if cpu.roles.accessor_of(Some(session.scene()), key) != Some(accessor) || !wants(cpu) {
             return None;
         }
-        Some((scene, cpu.roles.receipt(i32::from(key.entry))?))
+        cpu.roles.receipt(i32::from(key.entry))
     }).flatten()
 }
 
@@ -58,10 +57,7 @@ pub(crate) unsafe fn contribution(
     if !MASH_ON.load(Ordering::Acquire) {
         return None;
     }
-    if scene::receipt() != Some(session) {
-        return None;
-    }
-    let (role_scene, receipt) = receipt(key, accessor, |cpu| cpu.wants_reaction(key))?;
+    let receipt = receipt(session, key, accessor, |cpu| cpu.wants_reaction(key))?;
     let (mut facts, situation) = trigger_facts(accessor);
     let invalid = konst(C::WorkIntInvalidCatchFrame);
     let gravity = konst(C::KineticGravity);
@@ -72,15 +68,15 @@ pub(crate) unsafe fn contribution(
     facts.falling = gravity != UNRESOLVED && natives::sum_speed_y(accessor, gravity) < 0.0;
     facts.actionable = super::actionable(accessor);
     let facing = recorder::facing_of(natives::lr(accessor));
-    if scene::receipt() != Some(session) {
-        return None;
-    }
     try_with(|cpu| {
-        if !cpu.roles.current(receipt) || cpu.roles.accessor_of(Some(role_scene), key) != Some(accessor) {
+        if !cpu.roles.current(receipt) || cpu.roles.accessor_of(Some(session.scene()), key) != Some(accessor) {
             return None;
         }
         facts.situation = Situation::of(&cpu.ids, situation);
-        cpu.reaction_frame(key, &facts, facing, stock).0
+        cpu.reaction_frame(key, &facts, facing, stock).0.or_else(|| {
+            let x = cpu.aerial_drift(key, facts.relative_x, f32::from(facing))??;
+            Some(Inject { stick_x: x, clamped_x: x, ..stock })
+        })
     }).flatten()
 }
 
@@ -93,16 +89,10 @@ pub(crate) unsafe fn interrupt(session: Session, key: FighterKey, accessor: usiz
     if !MASH_ON.load(Ordering::Acquire) {
         return false;
     }
-    if scene::receipt() != Some(session) {
-        return false;
-    }
-    let Some((role_scene, receipt)) = receipt(key, accessor, |cpu| cpu.wants_playback_interrupt(key)) else { return false };
+    let Some(receipt) = receipt(session, key, accessor, |cpu| cpu.wants_playback_interrupt(key)) else { return false };
     let (mut facts, situation) = trigger_facts(accessor);
-    if scene::receipt() != Some(session) {
-        return false;
-    }
     try_with(|cpu| {
-        if !cpu.roles.current(receipt) || cpu.roles.accessor_of(Some(role_scene), key) != Some(accessor) {
+        if !cpu.roles.current(receipt) || cpu.roles.accessor_of(Some(session.scene()), key) != Some(accessor) {
             return false;
         }
         facts.situation = Situation::of(&cpu.ids, situation);

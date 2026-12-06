@@ -230,7 +230,7 @@ pub(super) fn facing_of(lr: f32) -> i8 {
 /// # Safety
 /// `out` is the record the game just mapped.
 pub unsafe fn on_p1_poll(out: *mut MappedInputs) {
-    if !ENABLED.load(Ordering::Acquire) {
+    if !ENABLED.load(Ordering::Acquire) || scene::current().is_none() {
         return;
     }
     // Nested in the input hook that calls it, so an allocation of the poll stage is charged here (R5 attribution).
@@ -264,10 +264,8 @@ unsafe fn on_ai_frame(ai: usize) {
     if ai == 0 {
         return;
     }
-    let native_training = scene::is_native_training();
-    if !(native_training || scene::lobby_term()) {
-        return;
-    }
+    let Some(session) = scene::receipt() else { return };
+    let native_training = session.scene() == crate::model::scene::Scene::Training;
     let controller = ((ai + AI_CONTROLLER_FIELD) as *const usize).read();
     if controller == 0 {
         return;
@@ -287,20 +285,27 @@ unsafe fn on_ai_frame(ai: usize) {
         native_training && owns_controller(natives::fighter_entry(entry))
     });
     let Some(body) = matched else {
+        if native_training {
+            for entry in 1..8 {
+                if !owns_controller(natives::fighter_entry(entry)) { continue; }
+                if let Some(body) = body_of(entry) { reaction_pad(session, body, controller); }
+                break;
+            }
+        }
         return;
     };
     let buttons = ((controller + CTRL_BUTTONS) as *const u32).read();
     let reach = super::edge_juggle::controls_cpu(body.accessor)
         .then(|| super::edge_juggle::reach_pad(buttons)).flatten();
     if let Some((reach, [x, y])) = reach.and_then(|reach| reach.stick.map(|stick| (reach, stick))) {
-        write_controller(controller, Inject {
+        write_controller(session, controller, Inject {
             buttons: (buttons & !reach.release) | reach.press,
             stick_x: x, stick_y: y, clamped_x: x, clamped_y: y,
         });
         return;
     }
     if let Some(hold) = super::btt_camera::placement_pad(buttons) {
-        write_controller(controller, Inject { buttons: (buttons & !hold.release) | hold.press, ..Inject::NEUTRAL });
+        write_controller(session, controller, Inject { buttons: (buttons & !hold.release) | hold.press, ..Inject::NEUTRAL });
         return;
     }
     if crate::model::edge_juggle::drill_owns_pad(
@@ -318,6 +323,7 @@ unsafe fn on_ai_frame(ai: usize) {
             clamped_x: ((controller + CTRL_CLAMPED_X) as *const f32).read(),
         };
         let correction = super::edge_juggle::ai_correction(ai, body.accessor, stock);
+        if scene::receipt() != Some(session) { return; }
         if let Some([next_x, next_y]) = correction.stick {
             x_field.write(next_x);
             ((controller + CTRL_CLAMPED_X) as *mut f32).write(next_x);
@@ -335,7 +341,7 @@ unsafe fn on_ai_frame(ai: usize) {
         return;
     }
     if super::mashout::owns_cpu(body.accessor) {
-        write_controller(controller, super::mashout::control());
+        write_controller(session, controller, super::mashout::control());
         return;
     }
     bump(COUNT_AI_FRAME);
@@ -351,32 +357,27 @@ unsafe fn on_ai_frame(ai: usize) {
         mash_start(&settings, key, body, facing);
     }
 
+    let cpu_playing = rr_host::playback_roles()[1];
+    if cpu_playing && settings.mash_interrupt && !published::input_owners().any()
+        && !states::is_loading() && !rr_host::taking() && !rr_host::previewing() && !super::parry::on()
+        && key.is_some_and(|key| cpu::reaction::interrupt(session, key, body.accessor))
+        && scene::receipt() == Some(session) {
+        interrupt_playback();
+    }
     let control = rr_host::slot_control(shulk);
     if let Some(refusal) = rr_host::take_slot_refusal() {
         notices::refuse(refusal.text());
     }
     if let Some(write) = control {
         bump(COUNT_INJECT);
-        write_controller(controller, write);
+        write_controller(session, controller, write);
     }
     let role = recording_host::cpu_role_control();
     if let Some(write) = role.write {
         bump(COUNT_INJECT);
-        write_controller(controller, write);
+        write_controller(session, controller, write);
     }
-    // Aerial Drift: on the mashed aerial's airborne frames the rolled drift holds the stick x the AI just wrote.
-    if let (None, None, Some(key)) = (control, role.write, key) {
-        let cpu_x = game::natives::pos_x(body.accessor);
-        if let Some(drift) = cpu::aerial_drift(key, cpu_x, f32::from(facing)) {
-            let stick = drift.unwrap_or(0.0) as i64;
-            event("aerial_drift", "x", cpu_x as i64, "stick", stick);
-            if let Some(x) = drift {
-                ((controller + CTRL_STICK_X) as *mut u32).write(x.to_bits());
-                ((controller + CTRL_CLAMPED_X) as *mut u32).write(x.to_bits());
-            }
-        }
-    }
-    if role.hold_cliff_timer {
+    if role.hold_cliff_timer && scene::receipt() == Some(session) {
         maintain_cliff_rest(body.accessor);
     }
 
@@ -389,7 +390,7 @@ unsafe fn on_ai_frame(ai: usize) {
             }
         }
     }
-    chord_step(body);
+    chord_step(session, body);
 
     // The phase: tint every frame it lasts, the notice once per change.
     let (phase, length) = if let Some(phase) = recording_host::cpu_role_phase() {
@@ -397,7 +398,7 @@ unsafe fn on_ai_frame(ai: usize) {
     } else {
         rr_host::slot_phase()
     };
-    if let Some(rgb) = phase.tint() {
+    if let Some(rgb) = phase.tint().filter(|_| scene::receipt() == Some(session)) {
         tint(body.accessor, rgb);
     }
     if LAST_PHASE.swap(phase as u8, Ordering::AcqRel) != phase as u8 {
@@ -406,7 +407,10 @@ unsafe fn on_ai_frame(ai: usize) {
     let state = recording_host::cpu_playback(queue_head.is_some());
     cpu::set_playback(state);
     bump(COUNT_NOTICE);
-    host_cpu(controller);
+    let library_wrote = host_cpu(session, controller);
+    if control.is_none() && role.write.is_none() && !library_wrote {
+        reaction_pad(session, body, controller);
+    }
     report_counts();
 }
 
@@ -441,7 +445,8 @@ pub(crate) unsafe fn tint_player(accessor: usize) {
     }
 }
 
-unsafe fn write_controller(controller: usize, write: Inject) {
+unsafe fn write_controller(session: scene::Session, controller: usize, write: Inject) {
+    if scene::receipt() != Some(session) { return; }
     let at = |offset: usize| (controller + offset) as *mut u32;
     at(CTRL_BUTTONS).write(write.buttons);
     at(CTRL_STICK_X).write(write.stick_x.to_bits());
@@ -450,11 +455,31 @@ unsafe fn write_controller(controller: usize, write: Inject) {
     at(CTRL_CLAMPED_Y).write(write.clamped_y.to_bits());
 }
 
-unsafe fn host_cpu(controller: usize) {
+unsafe fn host_cpu(session: scene::Session, controller: usize) -> bool {
     // CPU-role recording captures the player poll; this controller receives CPU playback.
     // The macro owns the pad through the start restore, including before its first queued frame.
     if let Some(write) = crate::engine::rr_host::cpu_controller(recording_host::take_cpu_frame) {
-        write_controller(controller, write);
+        write_controller(session, controller, write);
+        true
+    } else { false }
+}
+
+/// All exclusive owners of this CPU pad have declined. This is the sole call-in
+/// for reaction input, including Training's other live CPU roles.
+unsafe fn reaction_pad(session: scene::Session, body: Body, controller: usize) {
+    if published::input_owners().any() || states::is_loading() || rr_host::roster_occupied()
+        || scene::receipt() != Some(session) { return; }
+    let Some(key) = cpu::role_of(body.accessor) else { return };
+    let stock = Inject {
+        buttons: ((controller + CTRL_BUTTONS) as *const u32).read(),
+        stick_x: ((controller + CTRL_STICK_X) as *const f32).read(),
+        stick_y: ((controller + CTRL_STICK_Y) as *const f32).read(),
+        clamped_x: ((controller + CTRL_CLAMPED_X) as *const f32).read(),
+        clamped_y: ((controller + CTRL_CLAMPED_Y) as *const f32).read(),
+    };
+    let contribution = cpu::reaction::contribution(session, key, body.accessor, stock);
+    if let Some(pad) = contribution.filter(|_| scene::receipt() == Some(session)) {
+        write_controller(session, controller, pad);
     }
 }
 
@@ -499,7 +524,7 @@ unsafe fn mash_start(settings: &RecorderSettings, key: FighterKey, body: Body, f
 }
 
 /// Record, Play on Player 1, and Play on CPU. The hook only posts the flags.
-unsafe fn chord_step(body: Body) {
+unsafe fn chord_step(session: scene::Session, body: Body) {
     let play_player = chords::consume(Request::PlayPlayer);
     let playback = chords::consume(Request::InputPlayback);
     let record = !super::target_trace::record_chord_owned() && chords::consume(Request::InputRecord);
@@ -545,7 +570,7 @@ unsafe fn chord_step(body: Body) {
             false
         }
     };
-    recording_host::on_chords(body, record, play_player, playback);
+    recording_host::on_chords(session, body, record, play_player, playback);
     recording_host::cpu_role_after_chord();
 }
 
@@ -656,14 +681,38 @@ pub fn on_load_request() {
     recording_host::note_load();
 }
 
+/// A restore initiated by recording, placement or preview.
+pub fn on_owned_load() {
+    super::target_trace::record_cancel();
+    stop();
+    rr_host::note_owned_load();
+}
+
+/// The diagnostic names the interrupted role while its capture is still observable.
+pub(super) fn clear_playback(cause: crate::model::input_delay::Clear) {
+    #[cfg(feature = "diag")]
+    let role = rr_host::capture_role();
+    rr_host::clear_playback(cause);
+    #[cfg(feature = "diag")]
+    if role != 0 && matches!(cause, crate::model::input_delay::Clear::TrainingReset | crate::model::input_delay::Clear::Session) {
+        crate::runtime::diag_log::diagnostic(format_args!("[SessionGate] take_discard cause={cause:?} role={role} recording={}", rr_host::capture_role()));
+    }
+}
+
 /// The Training reset hub's step: the L+R+A reset stops the recorder (decision B8).
 pub fn on_reset(cause: crate::model::input_delay::Clear) {
     super::target_trace::record_cancel();
-    crate::engine::rr_host::clear_playback(cause);
+    clear_playback(cause);
     stop();
 }
 
-/// Session clear: leaving Training, a hot swap, a lobby change.
+pub(super) fn end_practice() {
+    clear_playback(crate::model::input_delay::Clear::Session);
+    SWALLOW.store(0, Ordering::Release);
+    LAST_PHASE.store(Phase::Idle as u8, Ordering::Release);
+}
+
+/// Body lease reset during a same-session roster change.
 pub fn session_clear(keep_clip: bool) {
     super::target_trace::session_clear();
     super::record_place::session_clear();

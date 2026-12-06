@@ -29,7 +29,9 @@ fn role_fighter(role: Role) -> Option<crate::model::move_names::FighterId> {
     }
 }
 
-pub fn on_chords(cpu: super::recorder::Body, record: bool, play_player: bool, play_cpu: bool) {
+pub fn on_chords(session: crate::runtime::scene::Session, cpu: super::recorder::Body, record: bool, play_player: bool, play_cpu: bool) {
+    if !(record || play_player || play_cpu) { return; }
+    let Some(origin) = rr_host::Work::current().filter(|work| work.session == session) else { return };
     rr_host::set_fighter_reader(role_fighter);
     // A Record that starts keeps both fighters as they are now: the start save is where the macro starts
     // (RECORDING-REDESIGN, "Start save"), and the macro keeps the recorded role's speed (PLAY-MOMENTUM).
@@ -40,7 +42,9 @@ pub fn on_chords(cpu: super::recorder::Body, record: bool, play_player: bool, pl
         unsafe { seed_take_track(Some(cpu)); }
         rr_host::post_record_start(start, fighter);
     }
-    rr_host::on_chords(record, play_player, play_cpu);
+    if origin.live() && crate::runtime::scene::receipt() == Some(session) {
+        rr_host::on_chords(record, play_player, play_cpu);
+    }
 }
 
 /// A take starts: both fighters' state now, read with the capture's sampler, so the take's first frame has it.
@@ -266,6 +270,8 @@ pub fn service() {
     }) {
         return;
     }
+    rr_host::reap_interrupted();
+    let Some(origin) = rr_host::Work::current() else { return };
     take_mismatch_answer();
     let player = rr_host::live_pose(0).saved();
     let cpu = rr_host::live_pose(1).saved();
@@ -286,7 +292,7 @@ pub fn service() {
     // Migration first. Nothing records into the old numbered slots any more (rc.12 TR2), so it finds them empty.
     if !rr_host::migrated() {
         let tick = rr_host::service_at(root, &Default::default(), &rr_host::today(), player, cpu);
-        apply(&tick);
+        if origin.live() { apply(&tick, origin); }
         sync_bound(root);
         return;
     }
@@ -295,7 +301,7 @@ pub fn service() {
     place_commit(root);
     // The model decides what this pass does: a take's positions, then whatever waits.
     if let Some(tick) = rr_host::worker_tick(root, player, cpu) {
-        apply(&tick);
+        if origin.live() { apply(&tick, origin); }
     }
 }
 
@@ -409,7 +415,7 @@ fn take_mismatch_answer() {
     rr_host::answer_mismatch(answer);
 }
 
-fn apply(tick: &Tick) {
+fn apply(tick: &Tick, origin: rr_host::Work) {
     if let Some(ask) = &tick.mismatch {
         let recorded = if ask.recorded_kind >= 0 {
             fighter_label(ask.recorded_kind)
@@ -429,31 +435,31 @@ fn apply(tick: &Tick) {
         );
     }
     if let Some(target) = tick.switch_mii {
-        if !SWITCH_MII.post(target) {
+        if !SWITCH_MII.post((origin, target)) {
             emit(&["screen=mismatch switch_mii=dropped".to_string()]);
         }
         crate::runtime::ui::worker::wake();
     } else if let Some(kind) = tick.switch_kind {
         // The roster admits it on the next game frame (`roster_requests`: the lock-free runtime); the answer was never used here.
         if tick.switch_player {
-            crate::runtime::roster::roster_requests::request_player_kind(kind as u32);
+            crate::runtime::roster::roster_requests::request_player_kind(origin.session, kind as u32);
         } else {
-            crate::runtime::roster::roster_requests::request_cpu_kind(kind as u32);
+            crate::runtime::roster::roster_requests::request_cpu_kind(origin.session, kind as u32);
         }
     }
     if let Some(name) = &tick.switch_name {
         if let Some(kind) = (0..128u32).find(|kind| {
             fighter_label(*kind as i32) == name.as_str()
         }) {
-            crate::runtime::roster::roster_requests::request_player_kind(kind);
+            crate::runtime::roster::roster_requests::request_player_kind(origin.session, kind);
         }
     }
     if let Some(home) = tick.home {
-        super::states::request_preview_home(home);
+        super::states::request_preview_home(origin, home);
     }
     if let Some(id) = &tick.warp {
         if let Some(pair) = tick.warp_pair.clone() {
-            super::states::request_named_load(*pair);
+            super::states::request_named_load(origin, *pair);
         } else {
             let root = std::path::Path::new(crate::model::storage::ROOT);
             let saves = crate::model::store::Store::<crate::engine::library::NamedSave>::new(
@@ -461,7 +467,7 @@ fn apply(tick: &Tick) {
             );
             if let Ok(save) = saves.load(id) {
                 // Edit placement's offset for the playing role (primary 2026-11-08 #70 (a)).
-                super::states::request_named_load(rr_host::warp_pair(save, tick.warp_place));
+                super::states::request_named_load(origin, rr_host::warp_pair(save, tick.warp_place));
             } else {
                 // No restore was asked for, so none will land.
                 rr_host::warp_landed();
@@ -487,7 +493,7 @@ fn apply(tick: &Tick) {
 }
 
 /// A recording Switch for a CPU macro recorded on an exact Mii, waiting for the game callback.
-static SWITCH_MII: hos_lock::Mailbox<crate::engine::mii::replay::Target, 2> = hos_lock::Mailbox::new();
+static SWITCH_MII: hos_lock::Mailbox<(rr_host::Work, crate::engine::mii::replay::Target), 2> = hos_lock::Mailbox::new();
 
 /// Game callback only, beside `named_macros::service_character_request`: the Switch goes to the existing replay-catalog
 /// request with the macro's `playback_target()` (primary 2026-11-08 #54 (a)). The Mii machinery is used through its API
@@ -498,7 +504,7 @@ pub fn service_switch_request() {
         return;
     }
     let mut newest = None;
-    SWITCH_MII.drain(|target| newest = Some(target));
+    SWITCH_MII.drain(|(origin, target)| { if origin.live() { newest = Some(target); } });
     let Some(target) = newest else { return };
     let accepted = crate::runtime::roster::character_roster::mii_replay::request_named_in(&context, target);
     #[cfg(feature = "diag")]

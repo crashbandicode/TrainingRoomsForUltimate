@@ -8,6 +8,55 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::model::scene::{self, Facts, Scene};
 use crate::runtime::{game, published};
+use scene::session::{self, Departure};
+pub(crate) use scene::session::{Request, Session, PRACTICE};
+
+fn eligible_with(waiting: impl FnOnce() -> bool) -> Option<Scene> {
+    let words = crate::runtime::lobby::game_mode::current().map(|m| crate::model::lobby_flag::Scene {
+        initialized: m.initialized, mode: m.mode, melee: m.melee,
+    });
+    let in_room = words.is_some_and(crate::model::lobby_flag::is_waiting_room);
+    session::eligible(game::is_training_mode(), words, in_room && waiting())
+}
+
+fn eligible() -> Option<Scene> { eligible_with(lobby_active) }
+
+/// The stage loader can precede both the waiting HUD and fighter initialization.
+pub(super) fn stage_eligible() -> Option<Scene> {
+    eligible_with(|| lobby_active() || published::live().is_some_and(|live|
+        live.menu.lobby_practice == crate::engine::compat::menu::OnOff::ON))
+}
+
+/// The game callback takes its observation before reading the native entry. Destruction
+/// invalidates an interrupted observation even if the allocator reuses the address.
+pub(crate) fn poll(initialized_player: bool) {
+    let before = PRACTICE.observe();
+    let scene = eligible();
+    crate::runtime::features::stage_hazards::poll(scene);
+    let same_swap = before.session().is_some_and(|s| Some(s.scene()) == scene)
+        && published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire);
+    let present = scene.is_some() && (same_swap || unsafe { game::natives::fighter_entry(0) != 0 });
+    if let Some(end) = PRACTICE.sample(before, scene, present, initialized_player) {
+        depart(end);
+    }
+}
+
+pub(crate) fn player_destroyed() {
+    if let Some(end) = PRACTICE.player_destroyed() {
+        depart(end);
+    }
+}
+
+fn depart(end: Departure) {
+    crate::runtime::features::session::end(end.owner);
+    PRACTICE.finish(end);
+}
+
+/// The receipt and a fresh mode check are both needed at native consumers. A suspended
+/// in-place swap still belongs to its original session.
+pub(crate) fn receipt() -> Option<Session> {
+    PRACTICE.current().filter(|s| eligible() == Some(s.scene()) && PRACTICE.owns(*s))
+}
 
 static LOBBY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -15,6 +64,7 @@ static LOBBY_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// through `cpu::set_lobby`, which the lobby engine also calls.
 pub fn set_lobby_active(on: bool) {
     LOBBY_ACTIVE.store(on, Ordering::Release);
+    if !on && PRACTICE.current().is_some_and(|s| s.scene() == Scene::Lobby) { poll(false); }
 }
 
 pub fn lobby_active() -> bool {
@@ -34,15 +84,16 @@ pub fn waiting_room_now() -> bool {
 
 /// The lobby term of the widened predicate: the cached flag and the live waiting room, both.
 pub fn lobby_term() -> bool {
-    lobby_active() && waiting_room_now()
+    receipt().is_some_and(|s| s.scene() == Scene::Lobby)
 }
 
 /// What the runtime knows now (the game's native predicate is read through its guarded Called site).
 pub fn facts() -> Facts {
+    let scene = receipt().map(Session::scene);
     Facts {
-        native_training: game::is_training_mode(),
-        lobby_active: lobby_active(),
-        waiting_room: waiting_room_now(),
+        native_training: scene == Some(Scene::Training),
+        lobby_active: scene == Some(Scene::Lobby),
+        waiting_room: scene == Some(Scene::Lobby),
         busy: published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire),
     }
 }

@@ -42,7 +42,9 @@ fn service_retries_explicit_loads_and_not_waiting_restores() {
     let cpu = between(ROSTER, "fn request_cpu_kind_with(", "pub fn request_practice_cpu(");
     let player = between(ROSTER, "pub fn request_player_kind(", "pub(crate) fn withdraw_direct(");
     assert!(cpu.contains("state_for(Role::Cpu).lock().pending.is_some()"));
-    assert!(player.contains("state_for(Role::Player).lock().pending.is_some()"));
+    assert!(player.contains("request_owned_kind(Role::Player, kind, Requester::User)"));
+    let owned = between(ROSTER, "fn request_owned_kind(", "pub(crate) fn withdraw_direct(");
+    assert!(owned.find("state_for(role).lock().pending.is_some()").unwrap() < owned.find("queue_owned(role").unwrap());
     let scene = between(ROSTER, "pub fn scene_changed(", "\n#[inline]");
     assert!(scene.contains("EDITOR_RETURN.lock().scene_changed()"));
     assert!(service.contains("WAITING_MEMORY.lock().restore_target(role as usize)\n            .filter(|value| !value.owned && value.fighter == target) else { return; }"));

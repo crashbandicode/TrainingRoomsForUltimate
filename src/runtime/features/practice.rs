@@ -32,9 +32,9 @@ fn next_activation(word: u64, game: Game) -> u64 {
 
 /// The native mode tuple changed. BTT's course and Start belong to the old scene,
 /// even when neither of its fighters receives another frame there.
-pub(crate) fn retire_btt_scene() {
+pub(super) fn end_practice() {
     let _ = ACTIVE.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
-        let retired = if word as u8 == Game::Btt.code() { word & !(GAME_MASK | STARTING) } else { word };
+        let retired = word & !(GAME_MASK | STARTING);
         Some(retired.wrapping_add(SCENE_STEP))
     });
     super::btt::retire_scene();
@@ -43,8 +43,7 @@ pub(crate) fn retire_btt_scene() {
 pub fn activation() -> (u64, Option<Game>) {
     let word = ACTIVE.load(Ordering::Acquire);
     let game = Game::from_code(word as u8);
-    let activation = if game == Some(Game::Btt) { word } else { word & !SCENE_MASK };
-    (activation, game)
+    (word, game.filter(|_| crate::runtime::scene::PRACTICE.current().is_some()))
 }
 
 /// Place is carried in the request's low flags. The rest must identify the
@@ -78,13 +77,14 @@ pub struct How {
 
 /// Start `game` (the menu worker, at the close): it becomes the running game before its start trigger, so the game thread
 /// that takes the trigger reads it on. Any other game stops on its next frame.
-pub fn start(game: Game, how: How) {
+pub fn start(game: Game, how: How, origin: crate::model::scene::session::Session) {
+    if !crate::runtime::scene::PRACTICE.owns(origin) { return; }
     if crate::model::edge_juggle::Drill::from_game(game).is_some_and(|drill| !super::edge_juggle::allowed(drill)) {
         return;
     }
     let scene = btt_scene_generation();
     let start_scene = how.btt_menu_scene.unwrap_or(scene);
-    if game == Game::Btt && scene != start_scene {
+    if scene != start_scene {
         return;
     }
     if game == Game::Btt && how.btt_path_entry.is_some_and(|entry| super::btt::open_placing_entry(start_scene, entry)) {
@@ -106,7 +106,7 @@ pub fn start(game: Game, how: How) {
     };
     super::states::request_buffs(roles);
     let Ok(before) = ACTIVE.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
-        (game != Game::Btt || btt_scene_of(word) == start_scene).then(|| next_activation(word, game))
+        (crate::runtime::scene::PRACTICE.owns(origin) && btt_scene_of(word) == start_scene).then(|| next_activation(word, game))
     }) else { return; };
     let next = next_activation(before, game);
     match game {
@@ -117,12 +117,8 @@ pub fn start(game: Game, how: How) {
         Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(how.edge_juggle_setup),
         Game::Tech => super::tech::start(how.tech_point, how.tech_wizard, !direct_tech),
     }
-    if game == Game::Btt {
-        if ACTIVE.compare_exchange(next, next & !STARTING, Ordering::AcqRel, Ordering::Acquire).is_err() {
-            return;
-        }
-    } else {
-        ACTIVE.fetch_and(!STARTING, Ordering::Release);
+    if ACTIVE.compare_exchange(next, next & !STARTING, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        return;
     }
     diagnostic(format_args!("[Practice] start game={game:?} how={how:?}"));
 }

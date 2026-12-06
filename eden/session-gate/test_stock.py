@@ -1,0 +1,264 @@
+"""Offline tests of the stock pad route and raw diagnostic classification."""
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import json
+import sys
+import unittest
+from unittest.mock import Mock, patch
+
+playbook = Path(sys.argv.pop(1))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(playbook / "tools/eden-runner")]
+import attend
+import steps
+
+
+def fixture():
+    native = {"input.owner": "native", "dialog": "none", "focus.source": "native"}
+    smash = {**native, "screen.context": "smash"}
+    tile = {**smash, "focus.source": "tile.cursor"}
+    return {
+        "schema": 1, "calibration": "synthetic fixture for route unit tests only", "synthetic": True,
+        "guard": "zr", "walk": 1,
+        "plugins": {"libssbu_hw_bridge.nro": "a" * 64, "libssbu_tile_cursor.nro": "b" * 64},
+        "steps": [
+            {"ui": steps.routes._main_tab("smash"), "press": "a"},
+            {"ui": {**native, "screen": "main_menu", "screen.layer": "submenu", "screen.tab": "smash",
+                    "focus.id": "test-smash"}, "press": "a"},
+            {"ui": {**smash, "screen": "rules", "focus.id": "test-two-stock"}, "press": "a",
+             "capture": "stock-rules-hazards-on"},
+            {"ui": {**tile, "screen": "stage_select"}, "press": "a", "capture": "stock-smashville",
+             "tile": {"screen": "sss", "layout": "test-stage-layout", "settled": "1", "name": "Smashville"}},
+            {"ui": {**tile, "screen": "css.smash"}, "press": "plus", "capture": "stock-cpu-ready",
+             "tile": {"screen": "css", "layout": "test-css-layout", "settled": "1", "local.token": "placed"}},
+        ],
+    }
+
+
+def sample(values):
+    return SimpleNamespace(values=values, clock=("test-boot", 1, 1))
+
+
+def diagnostic(mode="0x00000123", rate="Some(0)"):
+    return (
+        f"111 #1 [SessionGate] first_fighter mode={mode} melee=0x20 shield_bits=Some(1067000000) "
+        f"rate_code={rate} update_rate=Some(60) step_bits=Some(0) hazard=Some(1)"
+    )
+
+
+class StockTests(unittest.TestCase):
+    def run_route(self, plan, samples, context):
+        io = Mock()
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(steps.routes, "BridgePickerIO", return_value=io))
+            stack.enter_context(patch.object(steps.routes, "_armed_native_sample", side_effect=samples))
+            stack.enter_context(patch.object(steps.native_picker, "wait_scene_transition", return_value=samples[0]))
+            stack.enter_context(patch.object(steps, "stock_tile", side_effect=lambda _io, step, *_: sample(step["tile"])
+                                            if "tile" in step else None))
+            stack.enter_context(patch.object(steps, "save"))
+            steps.stock_navigation(context, plan, samples[0], Mock())
+        io.cursor.close.assert_called_once()
+
+    def test_verified_gates_send_one_real_press_each(self):
+        plan = fixture()
+        context = Mock()
+        self.run_route(plan, [sample(action["ui"]) for action in plan["steps"]], context)
+        self.assertEqual([call.args for call in context.press.call_args_list],
+                         [(button, 105) for button in ("a", "a", "a", "a", "plus")])
+
+    def test_unknown_or_wireless_gate_does_not_send_pad(self):
+        plan = fixture()
+        context = Mock()
+        samples = [sample({**plan["steps"][0]["ui"], "input.owner": "unknown"})]
+        with self.assertRaisesRegex(RuntimeError, "stock Smash"):
+            self.run_route(plan, samples, context)
+        context.press.assert_not_called()
+        plan["steps"][-1]["ui"]["screen.context"] = "local_wireless"
+        with self.assertRaisesRegex(RuntimeError, "stock offline Smash"):
+            steps.validate_stock_route(plan)
+
+    def test_wrong_rule_mode_or_unqualified_cpu_gate_is_rejected(self):
+        plan = fixture()
+        plan["steps"][2]["ui"].pop("focus.id")
+        with self.assertRaisesRegex(RuntimeError, "ruleset focus"):
+            steps.validate_stock_route(plan)
+        plan = fixture()
+        plan["steps"][-1]["tile"]["local.token"] = "held"
+        with self.assertRaisesRegex(RuntimeError, "P1 placed"):
+            steps.validate_stock_route(plan)
+
+    def test_attended_stills_are_bound_to_the_observed_screen_and_single_pad_input(self):
+        source = fixture()
+        for drift in (False, True):
+            with self.subTest(drift=drift), TemporaryDirectory() as out:
+                folder = Path(out)
+                ctx = Mock()
+                ctx.row_dir = folder
+                ctx.runner.still_records = {}
+                actions = source["steps"]
+                gates = [dict(action["ui"]) for action in actions]
+                records = [sample(gate) for gate in gates]
+
+                def capture(name):
+                    nonlocal stamp
+                    stamp = folder / f"{name}.png"
+                    stamp.write_bytes(name.encode("utf-8"))
+                    ctx.runner.still_records[str(stamp)] = {"status": "fresh"}
+                    return stamp
+
+                def save(_ctx, name, fields):
+                    if name.startswith("stock-observation-"):
+                        index = fields["index"] - 1
+                        action = actions[index]
+                        reply = folder / f"stock-response-{index + 1:02d}.json"
+                        attend.send(fields, reply, fields["id"], action["press"], "visible offline menu",
+                                    action.get("capture"))
+
+                stamp = None
+                ctx.shot.side_effect = capture
+                rechecks = [(record, gate) for record, gate in zip(records, gates) for _ in range(2)]
+                if drift:
+                    rechecks[1] = (records[1], gates[1])
+                with ExitStack() as stack:
+                    stack.enter_context(patch.object(steps, "attended_observe", side_effect=rechecks))
+                    stack.enter_context(patch.object(steps, "attended_tile", return_value=None))
+                    stack.enter_context(patch.object(steps, "save", side_effect=save))
+                    stack.enter_context(patch.object(steps.routes, "BridgePickerIO", return_value=Mock()))
+                    if drift:
+                        with self.assertRaisesRegex(RuntimeError, "changed after"):
+                            steps.attended_stock(ctx, records[0], Mock())
+                        ctx.press.assert_not_called()
+                    else:
+                        steps.attended_stock(ctx, records[0], Mock())
+                        self.assertEqual([call.args for call in ctx.press.call_args_list],
+                                         [(action["press"], 105) for action in actions])
+
+    def test_attended_fallback_rejects_online_rules_and_contradictory_native_tiles(self):
+        foreign = {**fixture()["steps"][2]["ui"], "screen.context": "local_wireless", "observation.active": "yes"}
+        state = SimpleNamespace(values=foreign, clock=("0x0000000000000001", 1, 1),
+                                block={"name": "ssbu.ui", "schema": "ssbu.ui/1", "filtered": False})
+        self.assertIsNone(steps.offline_gate(state))
+        state.values["screen.context"] = "unknown"
+        self.assertEqual(steps.offline_gate(state)["screen"], "rules")
+        with self.assertRaisesRegex(RuntimeError, "disagrees"):
+            steps.attended_input({"screen": "stage_select"}, {"press": "a", "witness": "stock-smashville"},
+                                 {"stock-rules-hazards-on"}, sample({"name": "Battlefield"}))
+        with self.assertRaisesRegex(RuntimeError, "matching witnesses"):
+            steps.attended_input({"screen": "css.smash"}, {"press": "plus", "witness": "stock-cpu-ready"}, set())
+
+    def test_attended_rules_editor_requires_witnesses_and_css_stick_is_local_only(self):
+        rules = {"screen": "rules"}
+        entered = {"press": "x"}
+        self.assertEqual(steps.attended_input(rules, entered, set()), ("x", None))
+        with self.assertRaisesRegex(RuntimeError, "outside"):
+            steps.attended_input({"screen": "stage_select"}, entered, set())
+        submit = {"press": "plus", "witness": "stock-hazards-on"}
+        with self.assertRaisesRegex(RuntimeError, "matching witnesses"):
+            steps.attended_input(rules, submit, set())
+        verified = {"stock-two-stock", "stock-hazards-on"}
+        self.assertEqual(steps.attended_input(rules, submit, {"stock-two-stock"}), ("plus", "stock-hazards-on"))
+        commit_stage = {"press": "a", "witness": "stock-smashville"}
+        with self.assertRaisesRegex(RuntimeError, "disagrees"):
+            steps.attended_input({"screen": "stage_select"}, commit_stage, verified,
+                                 sample({"name": "Smashville", "form": "battlefield"}))
+        css = {"screen": "css.smash"}
+        analog = {"press": "css-down-left"}
+        self.assertEqual(steps.attended_input(css, analog, verified), ("css-down-left", None))
+        with self.assertRaisesRegex(RuntimeError, "outside"):
+            steps.attended_input(rules, analog, verified)
+
+    def test_attended_native_rules_confirmation_requires_stable_prefilled_applet(self):
+        identity = {"name": "1v1 1", "window": "rules-keyboard"}
+        ctx = Mock()
+        with patch.object(steps, "rules_keyboard", side_effect=[identity, {**identity, "name": "changed"}]):
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                steps.confirm_rules_name(ctx)
+        ctx.press.assert_not_called()
+        with patch.object(steps, "rules_keyboard", side_effect=[identity, identity, None]), patch.object(steps, "save") as record:
+            steps.confirm_rules_name(ctx)
+        ctx.press.assert_called_once_with("plus", 105)
+        self.assertEqual(record.call_args.args[2]["closed"], True)
+
+    def test_native_rules_applet_checks_active_owned_prefilled_editor(self):
+        online = "unowned"
+        window = {"class": "QtSoftwareKeyboardDialog", "visible": True, "enabled": True, "modality": True,
+                  "window": "test", "id": "test", "properties": {"isActiveWindow": {"value": True}}}
+        editor = {"class": "QTextEdit", "visible": True, "window": online, "name": "text_edit_osk",
+                  "properties": {"plainText": {"value": "1v1 1"}}}
+        ctx = Mock()
+        ctx.call.return_value = [window, editor]
+        with self.assertRaisesRegex(RuntimeError, "no unique prefilled"):
+            steps.rules_keyboard(ctx)
+        editor["window"] = "test"
+        self.assertEqual(steps.rules_keyboard(ctx), {"name": "1v1 1", "window": "test"})
+        window["properties"]["isActiveWindow"]["value"] = False
+        with self.assertRaisesRegex(RuntimeError, "qualified active"):
+            steps.rules_keyboard(ctx)
+
+    def test_attendee_cannot_approve_changed_or_reused_stills(self):
+        from hashlib import sha256
+        with TemporaryDirectory() as out:
+            still = Path(out) / "still.png"
+            still.write_bytes(b"current")
+            reply = Path(out) / "reply.json"
+            request = {"id": "abc", "still": still.name, "sha256": sha256(b"current").hexdigest()}
+            with self.assertRaisesRegex(RuntimeError, "exact observation ID"):
+                attend.send(request, reply, "old", "a", "description", None)
+            attend.send(request, reply, "abc", "a", "description", None)
+            with self.assertRaises(FileExistsError):
+                attend.send(request, reply, "abc", "b", "description", None)
+            still.write_bytes(b"changed")
+            with self.assertRaisesRegex(RuntimeError, "still changed"):
+                attend.send(request, reply, "abc", "a", "description", None)
+
+    def test_first_marker_has_exact_tuple_and_preserves_none(self):
+        scene = {"mode": 0x123, "melee": 0x20}
+        actual = steps.first_values([diagnostic("0x00121212"), diagnostic(rate="None")], scene)
+        self.assertEqual(actual["values"]["shield_bits"], 1067000000)
+        self.assertIsNone(actual["values"]["rate_code"])
+        with self.assertRaisesRegex(RuntimeError, "Expected one"):
+            steps.first_values([diagnostic(), diagnostic()], scene)
+
+    def test_same_practice_hazards_loan_needs_pre_stock_release(self):
+        borrow = "[SessionGate] stage_hazards event=borrow original=1 applied=0"
+        release = "[SessionGate] stage_hazards event=release original=1 applied=0 current=0"
+        self.assertEqual(steps.hazard_loan([borrow, borrow, release]), [borrow, borrow, release])
+        with self.assertRaisesRegex(RuntimeError, "followed by release"):
+            steps.hazard_loan([borrow, release, borrow, release])
+        with self.assertRaisesRegex(RuntimeError, "followed by release"):
+            steps.hazard_loan([borrow])
+
+    def test_slow_slot_requires_native_held_and_original_words(self):
+        good = "[SessionGate] slow_slot event=release table=0x80000400 slot=1 held=258 original=0"
+        self.assertEqual(steps.slow_slot_release([good])[0]["original"], 0)
+        with self.assertRaisesRegex(RuntimeError, "No distinct"):
+            steps.slow_slot_release([good.replace("held=258", "held=0")])
+
+    def test_last_bounded_walk_pulse_can_return_a_stock_loss(self):
+        def state(frame, stock, dead):
+            scene = {"mode": 0x123, "melee": 0x10, "class": "local_vs", "battle": True,
+                     "netplay": False, "frame": frame}
+            return {"scene": scene, "fighters": {0: {"dead": dead, "stock": stock}}}
+
+        context = Mock()
+        death = state(11, 1, 1)
+        spawn = state(12, 1, 0)
+        frames = [state(n, 2, 0) for n in range(2, 11)] + [death, spawn]
+        with patch.object(steps, "vs_frame", side_effect=frames):
+            self.assertEqual(steps.stock_ko(context, state(1, 2, 0), 1, Mock()), (death, spawn))
+        self.assertEqual(context.stick.call_count, 10)
+
+    def test_local_vs_requires_native_battle_offline_initialized(self):
+        scene = {"class": "local_vs", "netplay": False, "battle": True, "init": True, "ldn": "none", "frame": 1}
+        self.assertTrue(steps.live_vs({"scene": scene}))
+        self.assertFalse(steps.live_vs({"scene": {**scene, "netplay": True}}))
+        self.assertFalse(steps.live_vs({"scene": {**scene, "init": False}}))
+        self.assertFalse(steps.live_vs({"scene": {**scene, "ldn": "waiting"}}))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--write-fixture":
+        Path(sys.argv[2]).write_text(json.dumps(fixture(), indent=2) + "\n", encoding="utf-8")
+    else:
+        unittest.main()

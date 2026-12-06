@@ -32,8 +32,6 @@ use std::sync::Mutex;
 static NOTICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role { Player, Cpu }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Requester { User, Practice }
 #[derive(Clone, Copy)]
 struct Request { direct: Option<u32>, owner: Requester }
 impl Request {
@@ -69,11 +67,11 @@ fn the_users_own_expired_pick_still_draws_its_notice() {
 #[test]
 fn actual_cpu_expiry_notice_follows_the_request_owner() {
     let expiry = block(CPU, "if !request_current(request,active) {");
-    let model = if PLAYER_MODEL.contains("pub fn expiry_notice(") {
-        block(PLAYER_MODEL, "pub fn expiry_notice(").to_string()
-    } else {
-        String::new()
-    };
+    let model = [
+        block(PLAYER_MODEL, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum Requester"),
+        block(PLAYER_MODEL, "impl Requester"),
+        block(PLAYER_MODEL, "pub fn expiry_notice("),
+    ].join("\n");
     let fixture = FIXTURE.replace("// EXPIRY", expiry).replace("// MODEL_FNS", &model);
     let dir = crate::test_scratch::Scratch::new("cpu-expiry-owner");
     let input = dir.join("actual.rs");

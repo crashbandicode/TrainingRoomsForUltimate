@@ -17,6 +17,42 @@ use crate::runtime::{published, scene};
 static USABLE: AtomicBool = AtomicBool::new(false);
 /// This mode holds the Fixed camera: the Hide Tech camera hooks put the game's own centre in, not Hide Tech's (`holding`).
 static HOLD: AtomicBool = AtomicBool::new(false);
+static RETIRED: AtomicBool = AtomicBool::new(false);
+static MODE_LOAN: super::native_loan::Word = super::native_loan::Word::new();
+static CENTRE_LOANS: [super::native_loan::Word; 3] = [const { super::native_loan::Word::new() }; 3];
+
+pub(super) unsafe fn write_centre(manager: usize, value: [f32; 3]) {
+    let field = (manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3];
+    let previous = field.read_volatile();
+    for (i, loan) in CENTRE_LOANS.iter().enumerate() {
+        loan.remember(field as usize + 4 * i, previous[i].to_bits(), value[i].to_bits());
+    }
+    field.write_volatile(value);
+}
+
+/// The native reader is resolved again. A replaced camera receives no write.
+pub(super) fn end_practice(owner_valid: bool) {
+    RETIRED.store(true, Ordering::Release);
+    HOLD.store(false, Ordering::Release);
+    OWNERS.clear();
+    restore_native(owner_valid);
+}
+
+fn restore_native(owner_valid: bool) {
+    if !USABLE.load(Ordering::Acquire) { return; }
+    if !MODE_LOAN.held() && !CENTRE_LOANS.iter().any(super::native_loan::Word::held) { return; }
+    unsafe {
+        let camera = if owner_valid { manager() } else { 0 };
+        let at = if camera == 0 { 0 } else { camera + sites_pkg2::CAMERA_MODE_FIELD };
+        MODE_LOAN.restore(at, || (at as *const u32).read_volatile(), |original| {
+            natives::change_active_camera(camera, original as i32);
+        });
+        for (i, loan) in CENTRE_LOANS.iter().enumerate() {
+            let at = if camera == 0 { 0 } else { camera + sites_pkg2::CAMERA_CENTRE_FIELD + 4 * i };
+            loan.restore(at, || (at as *const u32).read_volatile(), |original| (at as *mut u32).write_volatile(original));
+        }
+    }
+}
 /// Owners publish atomically; only the game thread holds save/restore state.
 static OWNERS: CameraRequests = CameraRequests::idle();
 struct GameCamera(Cell<Camera>);
@@ -50,7 +86,7 @@ unsafe fn review_camera(
     let next = match (want, previous) {
         (false, previous) => {
             if let Some(p) = previous {
-                ((manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3]).write_volatile(p.saved);
+                write_centre(manager, p.saved);
             }
             None
         }
@@ -102,7 +138,7 @@ unsafe fn frame_review(mut review: ReviewCamera) {
         *value = value.clamp(base - MAX_CAMERA_SHIFT, base + MAX_CAMERA_SHIFT);
     }
     if next.iter().all(|v| v.is_finite()) && next.iter().zip(centre).any(|(a, b)| (a - b).abs() >= 0.25) {
-        field.write_volatile(next);
+        write_centre(review.manager, next);
     } else {
         review.adjustments = 2;
     }
@@ -175,6 +211,7 @@ pub(super) fn update_placement() -> bool {
 /// Player 1's non-Nana game-thread callback; no plugin lock is held.
 pub unsafe fn frame(want: bool) {
     if !USABLE.load(Ordering::Acquire) { return; }
+    if RETIRED.swap(false, Ordering::AcqRel) { CAMERA.0.set(Camera::IDLE); REVIEW.0.set(None); }
     let manager = manager();
     let scene = scene::current();
     let previous = REVIEW.0.get();
@@ -206,11 +243,15 @@ pub unsafe fn frame(want: bool) {
         return;
     };
     let changed = natives::change_active_camera(manager, to);
+    if let Some(before) = mode {
+        let at = manager + sites_pkg2::CAMERA_MODE_FIELD;
+        MODE_LOAN.remember(at, before as u32, (at as *const u32).read_volatile());
+    }
     // Returning to a user's original Fixed mode runs its native setup hook.
     // Reapply the saved centre only after that hook has returned.
     if to == model::FIXED && review.is_none() {
         if let Some(p) = same_camera {
-            ((manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3]).write_volatile(p.saved);
+            write_centre(manager, p.saved);
         }
     }
     #[cfg(feature = "diag")]

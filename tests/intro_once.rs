@@ -33,27 +33,39 @@ fn the_waiting_rooms_hud_feeds_the_first_install_notices() {
     assert!(!hud.contains("hud_tick(!waiting"), "waiting-room HUD is not excluded");
 
     let training = src("src/runtime/lobby/training/mod.rs");
-    let clear = item(&training, "pub(crate) fn clear_session_state(keep_clip:");
+    let clear = item(&training, "pub(crate) fn clear_session_state_for(");
     let recorder = clear.find("recorder::session_clear(keep_clip);").expect("recorder clears the notices");
     let store = clear.find("SESSION_OPEN.store(crate::runtime::scene::lobby_active(),").expect("session follows lobby flag");
     assert!(recorder < store, "the session flag is published after the recorder clears");
     let end_store = store + clear[store..].find(';').expect("end of session store") + 1;
     assert_eq!(clear[end_store..].trim(), "}", "the session store is the clear's last statement");
     assert!(item(&training, "pub(crate) fn session_open()").contains("SESSION_OPEN.load"));
-    assert_eq!(training.matches("SESSION_OPEN.store").count(), 1);
+    assert!(item(&training, "pub(super) fn set_session_open(").contains("SESSION_OPEN.store(open, Ordering::Release)"));
+    assert_eq!(training.matches("SESSION_OPEN.store").count(), 2);
 
     let lobby = src("src/runtime/lobby/training/lobby.rs");
     let update = item(&lobby, "pub fn update()");
     let edge = &update[update.find("if now != previous {").expect("activation edge")..];
     let edge = &edge[..edge.find("\n    }\n").expect("end of activation edge")];
     let set_lobby = edge.find("set_lobby(now)").expect("activation updates CPU scene");
-    let clear = edge.find("super::clear_session_state(false);").expect("activation clears the session");
-    assert!(set_lobby < clear, "set_lobby precedes the session clear");
+    let opened = edge.find("super::set_session_open(now);").expect("activation publishes the room's HUD gate");
+    assert!(set_lobby < opened, "the practice scene precedes the HUD gate");
     assert!(!lobby.contains("SESSION_OPEN"), "the carried file does not own the session flag");
 
     let notices = src("src/runtime/features/notices.rs");
     assert!(notices.contains("pub fn hud_tick(hud_ready: bool)"));
     assert!(!notices.contains("native_hud_ready"));
+    let hud_tick = item(&notices, "pub fn hud_tick(");
+    assert!(hud_tick.contains("let origin = scene::PRACTICE.current()"));
+    assert!(hud_tick.contains("needs_startup && origin.is_some_and(|owner| scene::PRACTICE.owns(owner))"));
+    let acquire = hud_tick.find("let mut queue = queue();").unwrap();
+    let post = hud_tick.find("BOOT_NOTICES.lock().post_once(").unwrap();
+    assert!(acquire < post, "the new session adopts its cleared queue before posting the intro");
+    let queue = item(&notices, "fn queue()");
+    let lock = queue.find("QUEUE.lock()").unwrap();
+    let owner = queue.find("scene::PRACTICE.current().map_or(0, scene::Session::serial)").unwrap();
+    let clear = queue.find("if QUEUE_OWNER.swap(owner, Ordering::AcqRel) != owner {\n        queue.clear();").unwrap();
+    assert!(lock < owner && owner < clear);
 }
 
 fn the_first_install_notices_wait_for_the_rooms_session() {

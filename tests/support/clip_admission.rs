@@ -1,7 +1,18 @@
 //! Production worker service and both queue endpoints; the roster is an admission oracle, not a loader here.
 use std::sync::{Mutex, atomic::Ordering};
-pub mod model { #[path = "PROJECT_ROOT/src/model/drop_ring.rs"] pub mod drop_ring; }
+pub mod model {
+    #[path = "PROJECT_ROOT/src/model/drop_ring.rs"] pub mod drop_ring;
+    #[path = "PROJECT_ROOT/src/model/lobby_flag.rs"] pub mod lobby_flag;
+}
+mod practice {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Scene { Training, Lobby }
+    #[path = "PROJECT_ROOT/src/model/practice_session.rs"] pub mod session;
+}
 pub mod engine {
+    pub mod mii { pub mod ordinary_player {
+        // REQUESTER_MODEL
+    } }
     pub mod compat { pub mod logging { pub fn diagnostic(_: std::fmt::Arguments) {} } }
     pub mod swap { pub mod cycle_members {
         pub const FIGHTER_STILL_LOADING: &str = "Fighter still loading - pick it again when it is ready";
@@ -13,6 +24,10 @@ pub mod engine {
     } }
 }
 pub mod runtime {
+    pub mod scene {
+        pub use crate::practice::session::{Session, PRACTICE};
+        pub fn receipt() -> Option<Session> { PRACTICE.current() }
+    }
     pub mod macros { pub mod port { pub mod sync {
         pub fn assign(flag: &std::sync::atomic::AtomicBool, value: bool) { flag.store(value, std::sync::atomic::Ordering::Release); }
     } } }
@@ -20,7 +35,10 @@ pub mod runtime {
         pub static MENU_RECEIVED_INPUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     } } }
     pub mod features { pub mod edge_juggle { pub mod practice_cpu { pub fn service_practice_cpu_selection() {} } } }
-    pub mod ui { pub mod worker { pub fn wake() {} } }
+    pub mod ui { pub mod worker {
+        pub fn wake() {}
+        pub fn menu_session() -> Option<crate::runtime::scene::Session> { crate::runtime::scene::receipt() }
+    } }
     pub mod diag_log { pub fn diagnostic(_: std::fmt::Arguments) {} }
 }
 #[path = "PROJECT_ROOT/src/runtime/roster/roster_requests.rs"] mod roster_requests;
@@ -31,6 +49,7 @@ mod copy_packages {
 }
 /// The roster as the ticket sees it: a role takes its own fighter (6 for Player 1, 7 for the CPU) while nothing waits.
 mod character_roster {
+    use crate::engine::mii::ordinary_player::Requester;
     use std::sync::Mutex;
     pub mod mii_saved_alpha {
         use std::sync::atomic::{AtomicU64,Ordering};
@@ -47,8 +66,11 @@ mod character_roster {
         pending[role] = Some(kind);
         true
     }
-    pub fn request_player_kind(kind: u32) -> bool { ask(0, kind, 6) }
-    pub fn request_cpu_kind(kind: u32) -> bool { ask(1, kind, 7) }
+    pub fn request_recording_kind(player: bool, kind: u32, owner: Requester) -> bool {
+        assert!(matches!(owner, Requester::RecordingSwitch | Requester::Clip));
+        let role = usize::from(!player);
+        ask(role, kind, [6, 7][role])
+    }
     /// A waiting direct request for `kind` with no load begun is removed.
     pub fn withdraw_direct(player: bool, kind: u32) -> bool {
         let role = usize::from(!player);
@@ -123,12 +145,12 @@ fn toggle_cases(role: usize, kind: i32, failed: &mut Vec<String>) {
     // A full production mailbox discards its oldest request, not necessarily a legacy request.
     character_roster::reset();
     ask(role, kind);
-    for _ in 0..8 { roster_requests::request_player_kind(99); }
+    for _ in 0..8 { roster_requests::request_player_kind(runtime::scene::receipt().unwrap(), 99); }
     roster_requests::service();
     service_wanted_fighter();
     check("evicted clip request ends with the loading notice", loading().is_none() && notice() == FIGHTER_STILL_LOADING);
     character_roster::reset();
-    for _ in 0..8 { roster_requests::request_player_kind(99); }
+    for _ in 0..8 { roster_requests::request_player_kind(runtime::scene::receipt().unwrap(), 99); }
     ask(role, kind);
     roster_requests::service();
     service_wanted_fighter();
@@ -221,6 +243,8 @@ fn toggle_cases(role: usize, kind: i32, failed: &mut Vec<String>) {
     character_roster::reset();
 }
 fn main() {
+    let clock = &runtime::scene::PRACTICE;
+    assert!(clock.sample(clock.observe(), Some(practice::Scene::Training), true, false).is_none());
     for (role, refused, accepted) in [(0, 7, 6), (1, 6, 7)] {
         character_roster::reset();
         ask(role, refused);

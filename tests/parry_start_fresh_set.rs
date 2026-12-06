@@ -16,6 +16,12 @@ mod parry;
 #[allow(dead_code)]
 mod practice;
 
+fn start(game: model::practice_games::Game, how: practice::How) {
+    if let Some(owner) = model::scene::session::PRACTICE.current() {
+        practice::start(game, how, owner);
+    }
+}
+
 mod engine {
     pub mod rr_host {
         pub fn set_parry(_on: bool) {}
@@ -25,6 +31,7 @@ mod engine {
 }
 
 mod runtime {
+    pub mod scene { pub use crate::model::scene::session::PRACTICE; }
     pub mod bridge_state {
         pub struct PracticeCapture;
         impl PracticeCapture {
@@ -81,7 +88,7 @@ mod btt {
     pub fn retire_scene() {}
     pub fn open_placing_entry(_scene: u32, _entry: crate::model::btt::PathEntry) -> bool { false }
     pub fn start(_place: bool, activation: u64, _entry: Option<crate::model::btt::PathEntry>) {
-        if INTERRUPT.swap(false, Ordering::AcqRel) { crate::practice::retire_btt_scene(); }
+        if INTERRUPT.swap(false, Ordering::AcqRel) { crate::practice::end_practice(); }
         REQUEST.store(activation, Ordering::Release);
     }
     pub fn running() -> bool { false }
@@ -122,7 +129,7 @@ mod tech {
 
 mod edge_juggle {
     pub fn wizard_active() -> bool { false }
-    pub fn allowed(_: crate::model::edge_juggle::Drill) -> bool { false }
+    pub fn allowed(_: crate::model::edge_juggle::Drill) -> bool { true }
     pub fn start(_: bool) {}
     pub fn stopped() {}
 }
@@ -147,31 +154,31 @@ use model::{parry::Frame, practice_games::Game};
 fn departed_btt_menu_actions_cannot_start_in_the_next_scene() {
     practice::stop();
     let old_room = btt::menu_start();
-    practice::start(Game::Btt, old_room);
+    start(Game::Btt, old_room);
     assert_eq!(practice::running(), Some(Game::Btt));
 
-    practice::retire_btt_scene();
+    practice::end_practice();
     assert_eq!(practice::active(), None);
     assert_eq!(practice::running(), None);
-    practice::start(Game::Btt, old_room);
+    start(Game::Btt, old_room);
     assert_eq!(practice::active(), None, "an old menu close cannot restart BTT");
 
     let next_room = btt::menu_start();
-    practice::start(Game::Eggs, practice::How::default());
+    start(Game::Eggs, practice::How::default());
     btt::depart_during_start();
-    practice::start(Game::Btt, practice::How { place_targets: true, ..next_room });
+    start(Game::Btt, practice::How { place_targets: true, ..next_room });
     assert_eq!(practice::running(), None, "a request published after departure is stale");
 
     let current_menu = btt::menu_start();
-    practice::start(Game::Tech, practice::How::default());
-    practice::start(Game::Btt, current_menu);
+    start(Game::Tech, practice::How::default());
+    start(Game::Btt, current_menu);
     assert_eq!(practice::running(), Some(Game::Btt), "a different game starting does not change the scene");
 
-    practice::start(Game::Tech, practice::How::default());
-    let tech = practice::activation();
-    practice::retire_btt_scene();
-    assert_eq!(practice::activation(), tech, "retiring BTT preserves a non-BTT activation");
-    practice::start(Game::Btt, practice::How::default());
+    start(Game::Tech, practice::How::default());
+    assert_eq!(practice::active(), Some(Game::Tech));
+    practice::end_practice();
+    assert_eq!(practice::active(), None, "session exit also retires Tech");
+    start(Game::Btt, practice::How::default());
     assert_eq!(practice::running(), Some(Game::Btt), "an immediate Start belongs to the current scene");
     practice::stop();
 }
@@ -202,7 +209,30 @@ fn assert_readout(set: &str, summary: &str) {
 
 #[test]
 fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
-    departed_btt_menu_actions_cannot_start_in_the_next_scene();
+    use model::scene::{session::PRACTICE, Scene};
+    for scene in [Scene::Training, Scene::Lobby] {
+        PRACTICE.sample(PRACTICE.observe(), Some(scene), true, true);
+        departed_btt_menu_actions_cannot_start_in_the_next_scene();
+        for game in [Game::Eggs, Game::Btt, Game::Tech, Game::Mashout, Game::Parry,
+            Game::GuardEdge, Game::Juggler, Game::LedgeTrap] {
+            let old = btt::menu_start();
+            start(game, old);
+            assert_eq!(practice::active(), Some(game));
+            let end = PRACTICE.sample(PRACTICE.observe(), None, false, false).unwrap();
+            practice::end_practice();
+            PRACTICE.finish(end);
+            assert_eq!(practice::active(), None);
+            start(game, old);
+            assert_eq!(practice::active(), None);
+            PRACTICE.sample(PRACTICE.observe(), Some(scene), true, true);
+            start(game, old);
+            assert_eq!(practice::active(), None);
+        }
+        let end = PRACTICE.sample(PRACTICE.observe(), None, false, false).unwrap();
+        practice::end_practice();
+        PRACTICE.finish(end);
+    }
+    PRACTICE.sample(PRACTICE.observe(), Some(Scene::Training), true, true);
     let starts = [
         (Game::Tech, practice::How::default()),
         (Game::Tech, practice::How { tech_point: true, ..Default::default() }),
@@ -212,10 +242,10 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     ];
     let asks = [false, true].map(|replace| starts.map(|(game, how)| {
         if replace {
-            practice::start(Game::Eggs, practice::How::default());
+            start(Game::Eggs, practice::How::default());
             states::request_buffs(2);
         }
-        practice::start(game, how);
+        start(game, how);
         let roles = states::take_buffs();
         practice::stop();
         roles
@@ -223,7 +253,7 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     let egg_asks = [false, true].map(|global_hide| {
         [(true, false), (true, true), (false, false), (false, true)].map(|(hide, cpu_target)| {
             hitbox::set_visibility(hide, cpu_target, global_hide);
-            practice::start(Game::Eggs, practice::How::default());
+            start(Game::Eggs, practice::How::default());
             let roles = states::take_buffs();
             practice::stop();
             roles
@@ -231,7 +261,7 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     });
     hitbox::set_visibility(true, false, false);
     tech::set_custom_surface(true);
-    practice::start(Game::Tech, practice::How::default());
+    start(Game::Tech, practice::How::default());
     let custom_ask = states::take_buffs();
     practice::stop();
     tech::set_custom_surface(false);
@@ -246,7 +276,7 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     );
 
     let mut clock = 0;
-    practice::start(Game::Parry, practice::How::default());
+    start(Game::Parry, practice::How::default());
     step(Frame::default(), &mut clock);
     assert_readout("0/10", "streak 0, perfect 0/0");
 
@@ -268,14 +298,14 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     assert_readout("3/10", "streak 3, perfect 3/3");
 
     assert_eq!(parry::view().unwrap().last, earlier_grades);
-    practice::start(Game::Parry, practice::How { resume_parry: true, ..Default::default() });
+    start(Game::Parry, practice::How { resume_parry: true, ..Default::default() });
     step(Frame::default(), &mut clock);
     assert_readout("3/10", "streak 3, perfect 3/3");
     assert_eq!(parry::view().unwrap().last, earlier_grades);
 
     practice::stop();
     assert!(parry::view().is_none());
-    practice::start(Game::Parry, practice::How::default());
+    start(Game::Parry, practice::How::default());
     let before_first_sample = parry::view().map(|view| String::from_utf16_lossy(view.set.units()));
     // The first resumed frame can still show the previous run's guard hitstop.
     step(Frame {
@@ -298,7 +328,7 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     assert!(done.ends_with("total 13 · fighter best 3"), "{done}");
 
     practice::stop();
-    practice::start(Game::Parry, practice::How::default());
+    start(Game::Parry, practice::How::default());
     step(Frame::default(), &mut clock);
     assert_readout("0/10", "streak 0, perfect 3/13");
     assert!(notices::DONE.lock().unwrap().is_none());
