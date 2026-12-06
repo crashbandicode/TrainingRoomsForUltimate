@@ -113,11 +113,21 @@ unsafe fn change_sleep(owned: Owned, asleep: bool, body: impl Fn() -> Result<usi
     let object = natives::battle_object_id(p1);
     if body()? != p1 || scene::receipt() != Some(owned.session) { return Err(Error::NoPlayer); }
     let Some(mut slot) = SLEEP.try_lock() else { return Err(Error::Busy) };
-    if asleep {
-        *slot = Some(SleepLoan { session: owned.session, attempt: owned.attempt.id, accessor: p1, object });
-    } else if !slot.as_ref().is_some_and(|loan| loan.session == owned.session && loan.attempt == owned.attempt.id
-        && loan.accessor == p1 && loan.object == object) { return Ok(()); }
+    let previous = if asleep {
+        slot.replace(SleepLoan { session: owned.session, attempt: owned.attempt.id, accessor: p1, object })
+    } else {
+        if !slot.as_ref().is_some_and(|loan| loan.session == owned.session && loan.attempt == owned.attempt.id
+            && loan.accessor == p1 && loan.object == object) { return Ok(()); }
+        None
+    };
     drop(slot);
+    if body().ok() != Some(p1) || scene::receipt() != Some(owned.session) {
+        // BorrowAccess still owns the loan and defers a reentrant end until this function returns.
+        if asleep {
+            if let Some(mut slot) = SLEEP.try_lock() { *slot = previous; }
+        }
+        return Err(Error::NoPlayer);
+    }
     state_natives::set_sleep(p1, asleep);
     if !asleep {
         if let Some(mut slot) = SLEEP.try_lock() { *slot = None; }
