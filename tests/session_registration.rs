@@ -262,6 +262,18 @@ fn interrupted_numbered_save_preserves_the_previous_pair_for_the_writer() {
 }
 
 #[test]
+fn eggs_and_targets_keep_the_callback_origin_through_native_effects() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "cpu::on_frame"), &["let origin =", "original(a0", "btt::frame(a0, origin)", "hitbox::frame(a0, origin)"]);
+    ordered(fun(&graph, "hitbox::eggs_cpu"), &["scene::receipt() != Some(origin)", "keep_cursor", "state_natives::set_pos",
+        "scene::receipt() != Some(origin)", "clear_speed_all", "scene::receipt() != Some(origin)", "state_natives::heal",
+        "scene::receipt() != Some(origin)", "state_natives::status_request"]);
+    for name in ["hitbox::eggs_pass", "btt::frame"] {
+        ordered(fun(&graph, name), &["then(scene::facts)", "scene::receipt() != Some(origin)", "set_hit_stop_frame"]);
+    }
+}
+
+#[test]
 fn native_word_restores_the_original_after_a_series_of_changes_and_can_reborrow() {
     let loan = Word::new();
     let native = Cell::new(7);

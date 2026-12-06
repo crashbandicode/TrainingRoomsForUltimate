@@ -1837,8 +1837,9 @@ pub fn set_usable(on: bool) { USABLE.store(on, Ordering::Release); }
 /// Called on the game thread with a live fighter or null.
 /// Break the Targets' pass (`runtime::features::btt`): Player 1's entry-0 fighters read the same pills Eggs-ercise does, while the mode
 /// needs them. Idle (the mode Off, no menu open) it does nothing; with a menu open and the row Off it only keeps the stage's layouts current.
-pub unsafe fn frame(fighter: usize) -> Option<()> {
+pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()> {
     if !USABLE.load(Ordering::Acquire) || idle() || fighter == 0 { return None; }
+    let origin = origin.filter(|s| scene::receipt() == Some(*s))?;
     let facts = scene::facts();
     if crate::model::scene::scene(facts).is_none() {
         btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
@@ -1909,6 +1910,7 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
     });
     // V2.1: the fighter whose attack broke a target freezes, as on a hit.
     let frames = (broke > 0 && melee).then(scene::facts).and_then(eggs::hitlag)?;
+    if scene::receipt() != Some(origin) { return None; }
     let _ = natives::set_hit_stop_frame(at, frames, false);
     Some(())
 }
