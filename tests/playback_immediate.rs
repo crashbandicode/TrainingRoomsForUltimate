@@ -1069,6 +1069,40 @@ fn a_takes_own_start_warp_does_not_discard_it() {
 }
 
 #[test]
+fn a_plays_start_warp_discards_a_different_open_take() {
+    let _guard = HostGuard::new();
+    let f = small(true);
+    tick(&f.root);
+    host::set_record_role(Role::Player);
+    host::on_chords(true, false, false);
+    let side = host::capture_role();
+    host::push_capture(side, InputFrame { buttons: 4, ..InputFrame::default() });
+    chord(Role::Cpu);
+    let warp = tick(&f.root);
+    assert_eq!(warp.warp.as_deref(), Some(f.save.as_str()));
+    host::note_owned_load();
+    assert!(!host::taking(), "the CPU playback does not own the Player take");
+    assert_eq!(host::captured_frames(), 0);
+    host::warp_landed();
+    assert!(poll(Role::Cpu).is_some(), "the playback that requested the save resumes");
+}
+
+#[test]
+fn an_accepted_external_load_discards_an_unfinished_conversion() {
+    let _guard = HostGuard::new();
+    let f = small(false);
+    tick(&f.root);
+    host::request_make(host::MakeAsk { source: f.active.clone(), role: Role::Player, drill: Some("Drill".into()) });
+    tick(&f.root);
+    assert!(host::input_observation_wanted());
+    host::note_load();
+    tick(&f.root);
+    assert!(Library::new(f.root.join(MACROS_DIR)).load(&f.active).is_ok(),
+        "an interrupted observation pass must not run its empty-drill finalizer");
+    assert!(!host::input_observation_wanted());
+}
+
+#[test]
 fn reset_discards_an_open_take() {
     discarded_take(crate::model::input_delay::Clear::TrainingReset);
 }
