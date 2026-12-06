@@ -7259,6 +7259,55 @@ mod tests {
         assert!(switched.switch_player);
     }
 
+    fn switch_after_combo_drill_change(change: &str) -> Option<String> {
+        let _hold = hold();
+        reset_host();
+        let root = scratch(change);
+        let library = ComboLibrary::new(root.join("combos"));
+        let ryu = library.save_new(&ComboRecord::new("Ryu drill".into(), sample_combo(), Some("Ryu".into()))).unwrap();
+        let ken = library.save_new(&ComboRecord::new("Ken drill".into(), sample_combo(), Some("Ken".into()))).unwrap();
+        let select = |id: &str| {
+            RecordingIndex::update(&root, |index| {
+                index.set_drill(Some(Drill { kind: DrillKind::Combo, id: id.into() }), unix_now())?;
+                Ok(true)
+            }).unwrap();
+            note_drill(Some(id.into()));
+        };
+        select(&ken);
+        select(&ryu);
+        set_fighter_label("Mario");
+        let ask = service_at(&root, &none(), "2026-12-06", state(8), state(7)).mismatch.unwrap();
+        assert_eq!(ask.recorded_label, "Ryu");
+        match change {
+            "same-selection" => {},
+            "replaced-selection" => select(&ken),
+            "deleted-selection" => {
+                // A catalog check after Open also intentionally observes external deletes.
+                library.delete(&ryu).unwrap();
+            }
+            _ => unreachable!(),
+        }
+        answer_mismatch(MismatchChoice::Switch);
+        let switched = service_at(&root, &none(), "2026-12-06", state(8), state(7)).switch_name;
+        reset_host();
+        switched
+    }
+
+    #[test]
+    fn a_still_selected_combo_drill_can_switch() {
+        assert_eq!(switch_after_combo_drill_change("same-selection").as_deref(), Some("Ryu"));
+    }
+
+    #[test]
+    fn a_replaced_combo_drill_cannot_switch_from_the_old_question() {
+        assert_eq!(switch_after_combo_drill_change("replaced-selection"), None);
+    }
+
+    #[test]
+    fn a_deleted_combo_drill_cannot_switch_from_the_old_question() {
+        assert_eq!(switch_after_combo_drill_change("deleted-selection"), None);
+    }
+
     fn rc5wire_publish_selection_writes_the_loop() {
         let _hold = hold();
         reset_host();

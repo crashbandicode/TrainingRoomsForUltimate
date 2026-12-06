@@ -44,6 +44,10 @@ static INPUT: Ring<8> = Ring::new();
 static OPEN: AtomicBool = AtomicBool::new(true);
 static POPUP: AtomicBool = AtomicBool::new(false);
 static QUESTION: AtomicBool = AtomicBool::new(true);
+static LAYOUT_READY: AtomicBool = AtomicBool::new(true);
+static PROMPT: AtomicBool = AtomicBool::new(false);
+static FRAMES: std::sync::Mutex<Vec<Phase>> = std::sync::Mutex::new(Vec::new());
+
 struct Session {
     menu: Option<Menu>,
     phase: Phase,
@@ -55,7 +59,8 @@ mod named_macros {
 
 fn save_roles(_: &Menu) {}
 fn publish_popup(_: bool) {}
-fn publish_frame(_: &Session) {}
+fn publish_frame(s: &Session) { FRAMES.lock().unwrap().push(s.phase); }
+fn hide_prompt() { PROMPT.store(false, Ordering::Release); }
 fn publish_jumps(_: &Session) {}
 
 fn sync_panels(s: &mut Session) {
@@ -82,10 +87,13 @@ fn press(button: Button, s: &mut Session) {
     sync_panels(s);
 }
 
-// HANDLE_POLL
+// OPEN_FRAME
+
+// HANDLE_EVENTS
 
 #[test]
 fn question_to_file_handoff_respects_the_physical_poll_boundary() {
+    QUESTION.store(true, Ordering::Release);
     let mut s = Session { menu: Some(Menu { file_open: true }), phase: Phase::Menu, input_generation: INPUT.generation() };
     sync_panels(&mut s);
     assert_eq!(s.phase, Phase::Panel);
@@ -110,4 +118,42 @@ fn question_to_file_handoff_respects_the_physical_poll_boundary() {
     poll(0, &mut s);
     poll(b, &mut s);
     assert!(!s.menu.as_ref().unwrap().file_open, "a fresh B goes back from the file");
+}
+
+#[test]
+fn explicit_reopen_draws_for_the_same_owner_as_its_first_physical_poll() {
+    // Reopen can race the worker's closed-menu sync: the surviving question
+    // can still be in the reset Menu phase or already visible as a Prompt.
+    for (pending, standalone) in [(true, false), (true, true), (false, false)] {
+        QUESTION.store(pending, Ordering::Release);
+        PROMPT.store(standalone, Ordering::Release);
+        FRAMES.lock().unwrap().clear();
+        let reset = flow::after_session_reset(Phase::Panel);
+        let phase = if standalone {
+            flow::next(reset, Seen { prompt_visible: true, ..Seen::default() }).0
+        } else { reset };
+        let generation = INPUT.generation();
+        let mut s = Session { menu: Some(Menu { file_open: true }), phase, input_generation: generation };
+        let mut pad = Adapter::new();
+        let key = if pending { adapter::bit::A } else { adapter::bit::B };
+        let first = pad.poll(1 << key, Style::Pro, true, true, [Chord(0); 2]);
+        assert!(INPUT.push(generation, Event::Open));
+        assert!(INPUT.push(generation, Event::Poll(Packet::from_step(&first))));
+
+        let (_, opened) = INPUT.pop().unwrap();
+        // Dequeue both before assertions so a deliberate red leaves no packet in the next test.
+        let (_, first_poll) = INPUT.pop().unwrap();
+        handle(opened, &mut s);
+        let owner = if pending { Phase::Panel } else { Phase::Menu };
+        let drawn = FRAMES.lock().unwrap().clone();
+        assert_eq!(drawn, [owner], "very first publication on Open");
+        assert_eq!(s.phase, owner, "owner before the next packet is drained");
+        assert_eq!(named_macros::fighter_prompt_up(), pending, "opening consumed the pending answer");
+        assert!(!PROMPT.load(Ordering::Acquire), "standalone prompt still owns the reopened menu");
+
+        handle(first_poll, &mut s);
+        assert!(!named_macros::fighter_prompt_up(), "first A did not answer the survivor");
+        assert_eq!(s.menu.as_ref().unwrap().file_open, pending,
+                   "question gets A; ordinary file gets its first B");
+    }
 }
