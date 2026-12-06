@@ -12525,7 +12525,7 @@
    "dest": "src/runtime/p1/cpu_pilot.rs",
    "crate": "root",
    "src_sha256": "0bfe37e127df332d23e818bf2705fdf577fafbfbd5fd965a5b421d44ec35d9ed",
-   "dest_sha256": "175e8968e3a85b0ad5b27a3d81c41ae6941aa4229c45d5364f2c744a4f408c3b",
+   "dest_sha256": "663615f053bade747ae292952176c8a81b552c7b33f69f332c6986f4847093ef",
    "edits": [
     {
      "old": "pub(crate) fn thinking() -> bool {\n    THINKING.load(Ordering::Acquire)\n}\n",
@@ -13016,6 +13016,11 @@
      "old": "    }\n}\n\n/// Seam-table rows (`native_seams::rows_a1`, group `cpu_pilot`): the one hook this module installs and\n/// the three game functions ssbu-cpu-pilot-core's `native` calls (think, set_rank, AI reset). The core\n/// library leaves the version and 64-byte guards to its host (`core/src/native.rs`); the version guard\n/// runs in `main` before `init` (WP-B). Shadow until the group is flipped: the body checks in `init`\n/// still decide.\nconst SEAMS: &[&str] = &[\n    \"cpu_pilot.ai_think\",\n    \"cpu_pilot.ai_set_rank\",\n",
      "new": "    }\n}\n\n/// Native functions used by the practice adapter.\nconst SEAMS: &[&str] = &[\n    \"cpu_pilot.ai_think\",\n    \"cpu_pilot.ai_set_rank\",\n",
      "reason": "Remove obsolete online-hook descriptions and clear the pilot read request at retirement."
+    },
+    {
+     "reason": "Recheck practice ownership after the heartbeat reads the pilot request and before it consumes the run ID.",
+     "old": "    let Some(run) = RunId::of(&request.run) else { return };\n    {\n        let mut seen = SEEN.lock();\n        if *seen == Some(run) {\n            return;\n        }\n        *seen = Some(run);\n",
+     "new": "    let Some(run) = RunId::of(&request.run) else { return };\n    {\n        let mut seen = SEEN.lock();\n        // A previous session's read can finish after a new request file appears.\n        // Do not consume its run ID unless this heartbeat still owns the read.\n        if !PRACTICE.owns(origin) || *seen == Some(run) {\n            return;\n        }\n        *seen = Some(run);\n"
     }
    ]
   },

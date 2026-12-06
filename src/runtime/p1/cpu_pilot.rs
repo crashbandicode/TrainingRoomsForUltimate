@@ -941,7 +941,9 @@ fn read_request(origin: Session) {
     let Some(run) = RunId::of(&request.run) else { return };
     {
         let mut seen = SEEN.lock();
-        if *seen == Some(run) {
+        // A previous session's read can finish after a new request file appears.
+        // Do not consume its run ID unless this heartbeat still owns the read.
+        if !PRACTICE.owns(origin) || *seen == Some(run) {
             return;
         }
         *seen = Some(run);

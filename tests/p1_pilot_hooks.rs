@@ -263,3 +263,15 @@ fn the_file_work_runs_on_the_heartbeat() {
     let diag_log = include_str!("../src/runtime/diag_log.rs");
     assert!(diag_log.contains("for tick in TICKS.iter().filter_map(|slot| slot.get()) {\n                tick();"));
 }
+
+#[test]
+fn an_interrupted_heartbeat_cannot_consume_the_new_sessions_pilot_request() {
+    let read = body(PILOT, "fn read_request(origin: Session)");
+    let file = read.find("request()").expect("heartbeat file read");
+    let owned = read.find("!PRACTICE.owns(origin)").expect("resample the original receipt after the file read");
+    let seen = read.find("*seen = Some(run)").expect("global deduplication");
+    let publish = read.find("POSTED.lock().replace").expect("publish the plan");
+    assert!(file < owned && owned < seen && seen < publish,
+        "a read from a retired practice session must leave the new run ID available");
+    assert!(read.contains("if !PRACTICE.owns(origin) || *seen == Some(run) {\n            return;"));
+}
