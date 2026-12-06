@@ -203,7 +203,7 @@ fn native_state_writes_are_reachable_only_after_the_state_frame_practice_guard()
     let restore = occurrence(state, "LOAD_REQUEST.take(&PRACTICE)");
     let named = occurrence(state, "take_named_load()");
     let machine = occurrence(state, "state.machine.frame");
-    let apply = occurrence(state, "apply(&raw, nana, out)");
+    let apply = occurrence(state, "apply(&raw, nana, out, session)");
     assert!(facts < guard && guard < named && guard < capture && guard < restore);
     assert!(capture < machine && restore < machine && named < machine && machine < apply);
     assert!(

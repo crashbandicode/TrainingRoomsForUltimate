@@ -117,8 +117,9 @@ const EDGE_JUGGLE_DIGEST: &str = "e2f841548afadaa39460582c2df3cc5ec6d78090b78c38
 // The shared overlay sampler adds the guarded stock process_end entry.
 // Buffs lane f1 adds six Called StateBuff rows to `sites_pkg3` (the Limit clear, Wario's gas reset, Kazuya's set_rage,
 // Min Min's dragon-arm off, revenge_off, set_sp). One stock dragon-arm activation replaces five former calls: 288 rows.
-const SITE_ROWS: usize = 298;
-const SITE_DIGEST: &str = "2cde04d72e2f1b312fdd977fcfc643df9e13a0f95a945ebd49efa5825863ad5d";
+// Fixed Damage load adds the Called absolute damage initializer to sites_pkg3.
+const SITE_ROWS: usize = 299;
+const SITE_DIGEST: &str = "7b8b58ce2364b2338e958add4f586a0b291f97ad55079abf1c59ca375bd2e6ba";
 const UI_ROWS: usize = 6;
 const UI_DIGEST: &str = "35ddb9f164a3ac26ba2e5c45c35066ee738e796589d58e2c697c82e486567b15";
 const COMMON_ROWS: usize = 4;

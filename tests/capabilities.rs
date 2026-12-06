@@ -18,11 +18,11 @@ use callgraph::{Func, Graph, Tok};
 use model::capabilities::{self, Granted};
 use model::sites::Feature;
 
-/// How a boundary is guarded in the code: a runtime readiness flag that the owning unit's install sets, read by
-/// the boundary's first condition (`every_boundary_checks_its_gate_first`).
+/// The source condition that prevents a boundary from reaching an ungranted native.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Gate {
     Flag(&'static str),
+    StateNative(&'static str),
 }
 
 /// A function the call graph stops at. `owner`: the unit whose closure contains what the boundary reaches
@@ -82,6 +82,8 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "cpu_level::poll_drill", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("DRILL_BEHAVIOR") },
     // The save-state step of the per-fighter frame wrapper: a no-op until boot activates package 3.
     Boundary { function: "states::frame", owner: Some(Feature::StateCore), gate: Gate::Flag("ACTIVE") },
+    // Absolute restoration uses the same verified resolver as the other state natives.
+    Boundary { function: "state_natives::init_damage", owner: None, gate: Gate::StateNative("STATE_INIT_DAMAGE_OFFSET") },
     // The frame wrapper's per-feature facts and appliers: each checks its feature's install flag first.
     Boundary { function: "cpu::frame_advantage", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
     Boundary { function: "cpu::mash_facts", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
@@ -678,6 +680,16 @@ fn every_boundary_checks_its_gate_first() {
                 let flag_at = f.body.iter().position(|t| matches!(t, Tok::Ident(s) if s == token)).unwrap_or_else(|| panic!("{} never reads {token}", b.function));
                 assert!(first_if < flag_at && flag_at < first_call, "{}: {token} must be read by the first condition, before any call", b.function);
             }
+            Gate::StateNative(offset) => {
+                assert_eq!(f.body, callgraph::lex(&format!(
+                    "let Some(write) = at::<extern \"C\" fn(usize, f32)>(s::{offset}) else {{ return false }}; write(accessor, target); true"
+                )));
+                let resolve = &a.graph.funcs[a.graph.find("state_natives::at")[0]];
+                let reject = callgraph::lex("if !granted(offset) { return None; }");
+                let resolve_at = resolve.body.windows(reject.len()).position(|tokens| tokens == reject).expect("resolver must reject an ungranted address");
+                let pointer = resolve.body.iter().position(|tok| matches!(tok, Tok::Ident(name) if name == "transmute_copy")).expect("resolver returns a callable pointer");
+                assert!(resolve_at < pointer, "grant tested before conversion to a callable pointer");
+            }
         }
     }
 }
@@ -730,7 +742,7 @@ fn trap_review_capture_needs_the_parent_read_not_heros_commands() {
     let a = Analysis::new();
     let boundary = BOUNDARIES.iter().find(|b| b.function.ends_with("::held_by")).unwrap();
     let module = boundary.function.split_once("::").unwrap().0;
-    let Gate::Flag(name) = boundary.gate;
+    let Gate::Flag(name) = boundary.gate else { panic!("expected a flag boundary") };
     let guard_key = format!("{module}::{name}");
     let guard = &a.graph.funcs[a.graph.find(&guard_key)[0]];
     let parent = capabilities::find("state_link_parent_object_id").unwrap();
@@ -800,7 +812,7 @@ fn a_missing_motion_frame_read_declines_startup_forecast_and_preserves_both_dril
     let boundary = BOUNDARIES.iter().find(|b| b.function == forecast)
         .expect("the startup forecast must check its own native grants");
     assert_eq!(boundary.owner, None, "startup-only reads must stay optional for both drills");
-    let Gate::Flag(name) = boundary.gate;
+    let Gate::Flag(name) = boundary.gate else { panic!("expected a flag boundary") };
     let key = format!("startup_dodge::{name}");
     let guard = &a.graph.funcs[a.graph.find(&key)[0]];
     assert!(a.own_offsets(guard).contains(&row.offset));
@@ -844,7 +856,7 @@ fn a_refused_animation_read_stores_no_pose_and_keeps_its_units_installed() {
     let reached = a.reach(start).0;
     let boundary = BOUNDARIES.iter().find(|b| b.function == sample).unwrap();
     assert_eq!(boundary.owner, None);
-    let Gate::Flag(name) = boundary.gate;
+    let Gate::Flag(name) = boundary.gate else { panic!("expected a flag boundary") };
     let guard = &a.graph.funcs[a.graph.find(&format!("replay_capture::{name}"))[0]];
     for (name, offset) in [("motion_kind", "MOTION_KIND_OFFSET"), ("motion_frame", "MOTION_FRAME_OFFSET")] {
         let row = capabilities::find(name).unwrap();
