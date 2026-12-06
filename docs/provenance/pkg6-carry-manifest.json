@@ -34362,7 +34362,7 @@
    "dest": "src/runtime/lobby/practice_stage_request.rs",
    "crate": "root",
    "src_sha256": "a8da0a25cd70d8782d76e6eb8c21a1a5e80a052314bb20dc57d3de0bd5d8d211",
-   "dest_sha256": "509e9002f0767823c9f817bdddf1fec52641aa9d48b60510aabf62a9fdcc6cff",
+   "dest_sha256": "69dacafad226cd58a760c5582494825750393d261310936a6452e8d958063b06",
    "edits": [
     {
      "old": "notification(\"Practice Stage\".into(), message, 180);",
@@ -34573,6 +34573,11 @@
      "reason": "Preserve the native RuleSlot owner through stage setup and vector returns",
      "old": "    seen: Option<MenuContext>,\n    queued: Option<Ticket>,\n    live: Option<Commit>,\n    settled: Option<Commit>,\n    status: Option<Status>,\n    last_activation: Option<ActivationRead>,\n}\nimpl State {\n    const fn new() -> Self {\n        Self { next: 0, seen: None, queued: None, live: None, settled: None, status: None, last_activation: None }\n    }\n    fn phase(&mut self, phase: Phase) {\n        if let Some(mut status) = self.status {\n",
      "new": "    seen: Option<MenuContext>,\n    queued: Option<Ticket>,\n    live: Option<Commit>,\n    custom_rule: Option<super::custom_stages::RuleReceipt>,\n    settled: Option<Commit>,\n    status: Option<Status>,\n    last_activation: Option<ActivationRead>,\n}\nimpl State {\n    const fn new() -> Self {\n        Self { next: 0, seen: None, queued: None, live: None, custom_rule: None, settled: None, status: None, last_activation: None }\n    }\n    fn phase(&mut self, phase: Phase) {\n        if let Some(mut status) = self.status {\n"
+    },
+    {
+     "reason": "Return the pre-entry custom rule when its selected practice ends",
+     "old": "    crate::runtime::lobby::custom_stages::service(origin, core,\n        mode == crate::engine::stages::training_stage_rotation_policy::TRAINING_MODE, &manager_live);\n    if !manager_live() { return; }\n    let Some(mut state)=STATE.try_lock() else { return };\n    if state.seen.is_some_and(|old|old.scene!=scene || old.origin!=origin) { state.retire(); }\n    state.seen=Some(MenuContext { scene, original: active_object, origin });\n",
+     "new": "    crate::runtime::lobby::custom_stages::service(origin, core,\n        mode == crate::engine::stages::training_stage_rotation_policy::TRAINING_MODE, &manager_live);\n    if !manager_live() { return; }\n    super::custom_stages::observe_active(origin, active_object, &|| manager_live() && {\n        let slot = rd::<u32>(core + 0x17c);\n        slot < 3 && rd::<usize>(core + 0x110 + slot as usize * 8) == active_object\n    });\n    let Some(mut state)=STATE.try_lock() else { return };\n    if state.seen.is_some_and(|old|old.scene!=scene || old.origin!=origin) { state.retire(); }\n    state.seen=Some(MenuContext { scene, original: active_object, origin });\n"
     }
    ]
   },
@@ -36183,7 +36188,7 @@
    "dest": "src/runtime/lobby/lobby_stage.rs",
    "crate": "root",
    "src_sha256": "0b660f82e43258aaee60241bc531c29d8a35e17078a038f35b79ecd03f11dd37",
-   "dest_sha256": "d1d9204089a599ba4adfa609083cc5b580bea02c3c2dd7dce592a9396f7f95c7",
+   "dest_sha256": "22b8cbdf5698c06c2bb2dc6f46140efc2629c6aa900939c6f085075f05cd34df",
    "edits": [
     {
      "line_patch": [
@@ -36261,6 +36266,11 @@
      "reason": "Preserve the native RuleSlot owner through stage setup and vector returns",
      "old": "    lobby_stage_cycle::waiting(mode, melee) && cycle_index(mode).is_some()\n}\n\nfn prepare_entry(index: usize) -> Option<(Selection, u32)> {\n    let menu = read(&MENU);\n    let prefs = crate::runtime::compat::common::menu::stage_preferences();\n    let mut cycles = CYCLES.lock().unwrap();\n    // rc.14: the lists carry the save's custom stages (`custom_stages::lists`).\n    match cycles[index].prepare_lists(menu.lobby_practice == OnOff::ON,\n        || crate::runtime::lobby::custom_stages::lists(menu.lobby_stages, &prefs), true)\n",
      "new": "    lobby_stage_cycle::waiting(mode, melee) && cycle_index(mode).is_some()\n}\n\nfn prepare_entry(index: usize, live: &dyn Fn() -> bool) -> Option<(Selection, u32)> {\n    let menu = read(&MENU);\n    let prefs = crate::runtime::compat::common::menu::stage_preferences();\n    let mut cycles = CYCLES.try_lock().ok()?;\n    // rc.14: the lists carry the save's custom stages (`custom_stages::lists`).\n    match cycles[index].prepare_lists(menu.lobby_practice == OnOff::ON,\n        || crate::runtime::lobby::custom_stages::lists(menu.lobby_stages, &prefs), true)\n"
+    },
+    {
+     "reason": "Return the pre-entry custom rule when its selected practice ends",
+     "old": "        selection\n    };\n    if !mode_live() { return; }\n    ctx.registers[1].set_w(stage);\n    crate::engine::compat::logging::diagnostic(format_args!(\n        \"[LobbyStageProbe] entry previous={} selection={:?} native={} mode={:?}\",\n",
+     "new": "        selection\n    };\n    if !mode_live() { return; }\n    crate::runtime::lobby::custom_stages::waiting_setter(crate::engine::stages::custom_stages::decode(selection.stage), &mode_live);\n    if !mode_live() { return; }\n    ctx.registers[1].set_w(stage);\n    crate::engine::compat::logging::diagnostic(format_args!(\n        \"[LobbyStageProbe] entry previous={} selection={:?} native={} mode={:?}\",\n"
     }
    ]
   },

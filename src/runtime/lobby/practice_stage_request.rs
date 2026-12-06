@@ -322,6 +322,10 @@ pub(crate) unsafe fn update(wrapper:usize,core:usize,mode:u32,melee:u8,active_ob
     crate::runtime::lobby::custom_stages::service(origin, core,
         mode == crate::engine::stages::training_stage_rotation_policy::TRAINING_MODE, &manager_live);
     if !manager_live() { return; }
+    super::custom_stages::observe_active(origin, active_object, &|| manager_live() && {
+        let slot = rd::<u32>(core + 0x17c);
+        slot < 3 && rd::<usize>(core + 0x110 + slot as usize * 8) == active_object
+    });
     let Some(mut state)=STATE.try_lock() else { return };
     if state.seen.is_some_and(|old|old.scene!=scene || old.origin!=origin) { state.retire(); }
     state.seen=Some(MenuContext { scene, original: active_object, origin });

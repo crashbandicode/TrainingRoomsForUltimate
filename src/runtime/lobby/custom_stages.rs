@@ -78,9 +78,62 @@ static READ: Mutex<(Option<(crate::runtime::scene::Session, usize, usize)>, Read
 static PREPARED: Mutex<Option<RuleSlot>> = Mutex::new(None);
 /// The game mode word the rule load was made in: the departure restores only once the scene has changed.
 static LOADED_MODE: AtomicU32 = AtomicU32::new(0);
+// A stock waiting preload can precede melee 0x0d. Once its setter consumes it,
+// exact native practice words and then the new practice receipt own the rule.
+static PRELOAD: AtomicU32 = AtomicU32::new(0);
+static PRIOR_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static RULE_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static RULE_ACCESS: crate::runtime::features::native_loan::BorrowAccess =
     crate::runtime::features::native_loan::BorrowAccess::new();
+
+fn mark_rule(mode: super::game_mode::Mode, origin: Option<crate::runtime::scene::Session>) {
+    use crate::engine::stages::training_stage_rotation_policy::TRAINING_MODE;
+    LOADED_MODE.store(mode.mode, Ordering::Release);
+    let serial = origin.map_or(0, |s| s.serial());
+    PRIOR_SESSION.store(crate::runtime::scene::PRACTICE.current().map_or(0, |s| s.serial()), Ordering::Release);
+    PRELOAD.store(if serial == 0 { model::preload_words(mode.initialized, mode.melee, mode.mode == TRAINING_MODE) } else { 0 }, Ordering::Release);
+    RULE_SESSION.store(serial, Ordering::Release);
+}
+
+fn preload_live(mode: super::game_mode::Mode, words: u32) -> bool {
+    use crate::engine::stages::training_stage_rotation_policy::{TRAINING_MODE, TRAINING_MELEE};
+    let practice = mode.initialized && (mode.mode == TRAINING_MODE && mode.melee == TRAINING_MELEE
+        || super::lobby_stage::qualified_waiting(mode.mode, mode.melee));
+    mode.mode == LOADED_MODE.load(Ordering::Acquire) && model::preload_live(words, mode.initialized, mode.melee, practice)
+}
+
+pub(super) fn waiting_setter(id: Option<u32>, live: &dyn Fn() -> bool) {
+    let Some(_access) = RULE_ACCESS.enter(restore_if_departed) else { return };
+    let words = PRELOAD.load(Ordering::Acquire);
+    if words == 0 || !live() { return; }
+    let base = base();
+    unsafe {
+        let index = crate::engine::seams::native_fields::read_unchecked::<u32>(base + RULE_INDEX, 0);
+        if !live() { return; }
+        if id.is_none() {
+            // This qualified setter consumed an ordinary stage instead of the pending preload.
+            PRELOAD.store(0, Ordering::Release);
+            RULE_ACCESS.return_loan(restore_if_departed);
+        } else if index < 3 && OWNER.try_lock().is_some_and(|owner| id.is_some_and(|custom|
+            owner.holds(index, read_slot(base, index), custom))) && live() {
+            PRELOAD.store(words | model::PRELOAD_CONSUMED, Ordering::Release);
+        }
+    }
+}
+
+/// StageManager has resolved the active native stage object and revalidated its own
+/// wrapper/core. An old practice still on screen at preload cannot adopt the new rule.
+pub(super) unsafe fn observe_active(origin: crate::runtime::scene::Session, object: usize, live: &dyn Fn() -> bool) {
+    if PRELOAD.load(Ordering::Acquire) & model::PRELOAD_CONSUMED == 0 || !live() { return; }
+    let Some(_access) = RULE_ACCESS.enter(restore_if_departed) else { return };
+    if RULE_SESSION.load(Ordering::Acquire) != 0 || PRIOR_SESSION.load(Ordering::Acquire) == origin.serial()
+        || PRELOAD.load(Ordering::Acquire) & model::PRELOAD_CONSUMED == 0 || object == 0 || !readable(object, 24) { return; }
+    use crate::engine::seams::native_fields::read_unchecked as rd;
+    if rd::<u32>(object, 8) == model::CUSTOM_STAGE_KIND && rd::<u64>(object, 16) == SP_EDIT_HASH && live() {
+        RULE_SESSION.store(origin.serial(), Ordering::Release);
+        PRELOAD.store(0, Ordering::Release);
+    }
+}
 
 /// Captured by a fingerprinted stock stage constructor, which can run before P1 exists.
 pub(super) fn entry_owner(mode: super::game_mode::Mode) -> impl Fn() -> bool {
@@ -279,6 +332,8 @@ pub(crate) fn refresh_wanted() -> bool {
 /// Once per game frame (`lobby::update`, inside the input hooks: atomics only): a new scene asks for a new snapshot.
 pub(crate) fn frame() {
     let Some(mode) = crate::runtime::lobby::game_mode::current() else { return };
+    let words = PRELOAD.load(Ordering::Acquire);
+    if words != 0 && !preload_live(mode, words) { depart(); }
     if LAST_MODE.swap(mode.mode, Ordering::AcqRel) != mode.mode {
         SNAP_WANTED.store(true, Ordering::Release);
     }
@@ -586,8 +641,7 @@ pub(super) unsafe fn load(id: u32, origin: Option<crate::runtime::scene::Session
     if !live() { return Err("stage owner changed"); }
     let current = read_slot(base, index);
     if owner.holds(index, current, id) {
-        LOADED_MODE.store(mode.mode, Ordering::Release);
-        RULE_SESSION.store(origin.map_or(0, |s| s.serial()), Ordering::Release);
+        mark_rule(mode, origin);
         return Ok(RuleReceipt { index, id, byte: (current.head >> 8) as u8 });
     }
     let mut prepared = PREPARED.try_lock().ok_or("custom stage data busy")?;
@@ -606,8 +660,7 @@ pub(super) unsafe fn load(id: u32, origin: Option<crate::runtime::scene::Session
     }
     let plan = owner.load(index, current, loaded);
     let freed = plan.freed().count();
-    LOADED_MODE.store(mode.mode, Ordering::Release);
-    RULE_SESSION.store(origin.map_or(0, |s| s.serial()), Ordering::Release);
+    mark_rule(mode, origin);
     apply_plan(base, plan);
     // Only the inactive allocations in the plan were freed. A destructor may
     // have reentered the game; restore only the complete slot our loan installed.
@@ -636,12 +689,18 @@ pub(crate) fn end_practice(owner: crate::runtime::scene::Session) {
 
 fn restore_if_departed() {
     let Some(mut owner) = OWNER.try_lock() else { return };
-    let Some(index) = owner.index() else { return };
+    let Some(index) = owner.index() else {
+        PRELOAD.store(0, Ordering::Release);
+        RULE_SESSION.store(0, Ordering::Release);
+        return;
+    };
     let serial = RULE_SESSION.load(Ordering::Acquire);
     if serial == 0 {
         // Stock entry may precede P1; its same-mode entry notification preserves the preload.
-        if super::game_mode::current().is_some_and(|m| m.mode == LOADED_MODE.load(Ordering::Acquire)) { return; }
+        if super::game_mode::current().is_some_and(|m| preload_live(m, PRELOAD.load(Ordering::Acquire))) { return; }
     } else if crate::runtime::scene::receipt().is_some_and(|s| s.serial() == serial) { return; }
+    PRELOAD.store(0, Ordering::Release);
+    RULE_SESSION.store(0, Ordering::Release);
     let base = base();
     // SAFETY: the rule is a static of the main image; MainThread is the game's only writer of it in these scenes.
     unsafe {

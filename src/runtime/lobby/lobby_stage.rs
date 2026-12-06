@@ -187,6 +187,8 @@ unsafe fn stage_entry(ctx: &mut InlineCtx) {
         selection
     };
     if !mode_live() { return; }
+    crate::runtime::lobby::custom_stages::waiting_setter(crate::engine::stages::custom_stages::decode(selection.stage), &mode_live);
+    if !mode_live() { return; }
     ctx.registers[1].set_w(stage);
     crate::engine::compat::logging::diagnostic(format_args!(
         "[LobbyStageProbe] entry previous={} selection={:?} native={} mode={:?}",
