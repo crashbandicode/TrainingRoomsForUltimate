@@ -139,10 +139,6 @@ fn calls(body: &[Tok]) -> Vec<Call> {
         if let Tok::Ident(first) = &body[i] {
             let mut method = i > 0 && punct(body.get(i - 1), '.');
             let mut segments = vec![first.clone()];
-            if method && i > 1 && ident(body.get(i - 2)) == Some("self") {
-                segments.insert(0, "Self".to_owned());
-                method = false;
-            }
             let mut k = i + 1;
             while k + 1 < body.len() && body[k] == Tok::PathSep {
                 match &body[k + 1] {
@@ -170,6 +166,10 @@ fn calls(body: &[Tok]) -> Vec<Call> {
                 }
             }
             let called = punct(body.get(k), '(');
+            if called && method && i > 1 && ident(body.get(i - 2)) == Some("self") {
+                segments.insert(0, "Self".to_owned());
+                method = false;
+            }
             if (segments.len() == 1 && called) || segments.len() >= 2 || (method && called) {
                 let receiver = if method && i > 1 { ident(body.get(i - 2)).map(str::to_owned) } else { None };
                 out.push(Call { at: i, segments, method, receiver });
@@ -917,6 +917,25 @@ const WINDOW: &[&str] =
     &["worker::begin_close", "worker::retry_close", "worker::close", "published::publish", "menu::apply_kept", "writer::run"];
 
 #[test]
+fn pilot_frame_receipt_is_data_and_a_self_method_or_callback_remains_an_edge() {
+    let graph = runtime_graph();
+    let [from] = graph.find("p1::pilot_accessor")[..] else { panic!("pilot accessor"); };
+    let [frame] = graph.find("p1::frame")[..] else { panic!("pilot frame"); };
+    let ctx = Ctx::new(&graph, vec![]);
+    assert!(!graph.callees(from).contains(&frame));
+    assert!(calls(&graph.funcs[from].body).iter().all(|c| !ctx.resolve(from, c).contains(&frame)));
+    // Both scanners must still follow a call on self, a turbofish call, and an explicit handed-out method.
+    for (expression, expected) in [("consume(self.frame)", false), ("self.frame()", true),
+        ("self.frame::<u32>()", true), ("consume(Self::frame)", true)] {
+        let mut f = graph.funcs[from].clone();
+        f.body = callgraph::lex(expression);
+        let is_frame = |path: &[String], method: bool| !method && path.iter().map(String::as_str).eq(["Self", "frame"]);
+        assert_eq!(Graph::references(&f).iter().any(|(path, method)| is_frame(path, *method)), expected, "{expression}");
+        assert_eq!(calls(&f.body).iter().any(|c| is_frame(&c.segments, c.method)), expected, "{expression}");
+    }
+}
+
+#[test]
 fn no_two_locks_are_taken_in_both_orders_and_no_lock_is_retaken_while_held() {
     let graph = runtime_graph();
     let (ctx, s) = scan(&graph);
@@ -1079,11 +1098,15 @@ const MODEL_CALLBACKS: &[(&str, &str)] = &[
     ("hitbox::frame", "hitbox::read_u64"),
     ("hitbox::frame", "hitbox::read_f32"),
     ("hitbox::frame", "hitbox::motion"),
-    // BTT and Eggs-ercise share the model planner through object_hits' AttackReader.
-    ("hitbox::object_hits", "hitbox::active"),
-    ("hitbox::object_hits", "hitbox::data"),
-    ("hitbox::object_hits", "hitbox::read_u64"),
-    ("hitbox::object_hits", "hitbox::read_f32"),
+    // The collision planner uses its checked reader, which dispatches to GameAttacks.
+    ("hitbox::object_hits_for", "collision_attacks::active"),
+    ("collision_attacks::active", "hitbox::active"),
+    ("hitbox::object_hits_for", "collision_attacks::data"),
+    ("collision_attacks::data", "hitbox::data"),
+    ("hitbox::object_hits_for", "collision_attacks::read_u64"),
+    ("collision_attacks::read_u64", "hitbox::read_u64"),
+    ("hitbox::object_hits_for", "collision_attacks::read_f32"),
+    ("collision_attacks::read_f32", "hitbox::read_f32"),
     // rc.14 spots: the frame strip reads both fighters' attack slots through the same reader (hitbox::powers).
     ("input_display::sample", "hitbox::active"),
     ("input_display::sample", "hitbox::data"),
@@ -2278,7 +2301,7 @@ fn frame_fact_publication_defers_busy_before_any_mutation() {
         let tokens = callgraph::lex(snapshot);
         assert!(frame.windows(tokens.len()).any(|window| window == tokens), "{snapshot}");
     }
-    assert!(one("named_macros::hold_panel_fighter").starts_with(&callgraph::lex("let Ok(context) = practice::try_context() else { return; };")),
+    assert!(one("named_macros::hold_panel_fighter").starts_with(&callgraph::lex("if !super::ready() { return; } let Ok(context) = practice::try_context() else { return; };")),
         "panel contention must defer before stop-owner changes");
     for key in ["named_macros::service_character_request", "replay_capture::service_reload_request", "recording_host::service_switch_request"] {
         assert!(one(key).starts_with(&callgraph::lex("let Ok(context) = crate::runtime::roster::character_roster::try_cpu_request_context() else { return; };")),
@@ -2296,7 +2319,7 @@ fn panel_hold_uses_the_explicit_context_entry() {
     let found = graph.find("named_macros::hold_panel_fighter");
     assert_eq!(found.len(), 1);
     let body = &graph.funcs[found[0]].body;
-    let expected = callgraph::lex("practice::panel_entry_in(context, module_accessor)");
+    let expected = callgraph::lex("practice::panel_entry_in(context, module_accessor, &live)");
     assert!(body.windows(expected.len()).any(|window| window == expected));
     assert!(!calls(body).iter().any(|call| call.segments.last().is_some_and(|name| name == "panel_entry")));
 }
@@ -2378,7 +2401,7 @@ fn the_scan_sees_an_inversion_a_relock_and_a_dropped_guard() {
 
 
 #[test]
-fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
+fn combo_hud_releases_the_read_view_before_native_apply_and_try_order_seeds_are_detected() {
     let mut graph = runtime_graph();
     let hud = graph.find("combo::hud_tick")[0];
     let seed = graph.find("combo::on_layout_registered")[0];
@@ -2390,9 +2413,9 @@ fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
                 .position(|(file, n)| file == "features/combo.rs" && n == name)
                 .unwrap()
         };
-        let helper = s.takes[hud]
+        let renderer = s.takes[hud]
             .iter()
-            .find(|t| t.lock == lock("HELPER"))
+            .find(|t| t.lock == lock("RENDERER"))
             .unwrap();
         let body_calls = calls(&graph.funcs[hud].body);
         let draw = body_calls
@@ -2403,22 +2426,21 @@ fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
             .unwrap();
         let apply = body_calls.iter().find(|c| c.segments == ["apply"]).unwrap();
         assert!(
-            helper.at < draw.at && draw.at < helper.end && helper.end < apply.at,
-            "borrow must span model draw, end before native apply"
+            renderer.at < draw.at && draw.at < apply.at && apply.at < renderer.end,
+            "one renderer must own the snapshot reader, its changes and their native paint"
         );
         let (all, _) = edges(&ctx, &s);
         assert!(all.iter().any(|e| e.func == "combo::hud_tick"
-            && e.held == lock("HELPER")
-            && e.taken == lock("PLAN")));
-        assert!(all.iter().any(|e| e.func == "combo::seq_view"
-            && e.held == lock("PLAN")
-            && e.taken == lock("RUN")));
+            && e.held == lock("RENDERER")
+            && e.taken == lock("BAR_PLAN")));
+        assert!(!all.iter().any(|e| e.func == "combo::seq_view"
+            && ["RUN", "PLAN", "HELPER"].iter().any(|name| e.taken == lock(name))));
         assert!(!all.iter().any(|e| e.func == "combo::hud_tick"
-            && e.held == lock("HELPER")
-            && e.taken == lock("HELPER")));
+            && e.held == lock("RENDERER")
+            && e.taken == lock("RENDERER")));
     }
     // The same successful-try parser must see a reverse order and reentry, while respecting explicit drop.
-    graph.funcs[seed].body = callgraph::lex("let Some(run) = RUN.try_lock() else { return }; let Some(helper) = HELPER.try_lock() else { return }; drop(helper); let Some(again) = RUN.try_lock() else { return }; drop(again); drop(run); NAME.try_lock();");
+    graph.funcs[seed].body = callgraph::lex("let Some(run) = BAR_PLAN.try_lock() else { return }; let Some(helper) = RENDERER.try_lock() else { return }; drop(helper); let Some(again) = BAR_PLAN.try_lock() else { return }; drop(again); drop(run); NAME.try_lock();");
     let (ctx, s) = scan_mode(&graph, true);
     let (all, _) = edges(&ctx, &s);
     let relevant: BTreeSet<_> = all
@@ -2439,22 +2461,22 @@ fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
     assert!(
         cycles(&relevant, ctx.locks.len())
             .iter()
-            .any(|c| c.contains(&lock("HELPER")) && c.contains(&lock("RUN"))),
-        "seeded RUN -> HELPER was missed: {relevant:?}"
+            .any(|c| c.contains(&lock("RENDERER")) && c.contains(&lock("BAR_PLAN"))),
+        "seeded BAR_PLAN -> RENDERER was missed: {relevant:?}"
     );
     assert!(
         relevant
             .iter()
             .any(|e| e.func == "combo::on_layout_registered"
-                && e.held == lock("RUN")
-                && e.taken == lock("RUN")),
+                && e.held == lock("BAR_PLAN")
+                && e.taken == lock("BAR_PLAN")),
         "seeded reentry missed"
     );
     assert!(
         !relevant
             .iter()
             .any(|e| e.func == "combo::on_layout_registered"
-                && (e.held == lock("HELPER") && e.taken == lock("RUN") || e.taken == lock("NAME"))),
+                && (e.held == lock("RENDERER") && e.taken == lock("BAR_PLAN") || e.taken == lock("NAME"))),
         "explicitly dropped guards were extended"
     );
 }
@@ -2566,6 +2588,14 @@ fn strip_frame_step_never_blocks() {
     assert!(!frame.contains("TRACKER.lock()"), "the frame step must not block");
     assert!(frame.contains("BACK.try_lock()"), "the history record must use try_lock");
     assert!(!frame.contains("BACK.lock()"), "the history record must not block");
+    let hud = block_after(source, "pub fn hud_tick(");
+    assert!(!hud.contains("TRACKER."), "the task worker must never borrow P1's tracker");
+    assert!(hud.contains("STRIP_VIEW.with_latest") && hud.contains("RENDERER.try_lock()?"));
+    assert!(hud.contains("BACK.try_lock()?") && !hud.contains(".lock()"));
+    for entry in ["pub fn session_clear()", "pub fn fighter_initialised()", "pub fn on_layout_registered()"] {
+        assert!(!block_after(source, entry).contains(".lock()"), "{entry} must never wait on the renderer or P1");
+    }
+    assert!(frame.contains("STRIP_VIEW.write(Some((revision, *tracker)))"));
     let gated = block_after(frame, "\n    if shown || input_drill {");
     assert!(gated.contains("rr_host::observe_input"));
     assert!(gated.contains("combo::after_strip"));

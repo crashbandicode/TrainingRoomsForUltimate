@@ -46,18 +46,22 @@ use crate::runtime::diag_log::diagnostic;
 use crate::runtime::features::{chords, recorder, reset_hub, state_effects, state_restore};
 use crate::runtime::game::{self, natives};
 use crate::runtime::{state_natives as n, hub, scene};
+use crate::engine::rr_host::BoundTarget;
 
 mod costume_restore;
+mod wing;
 mod quick_reset;
 mod preview;
 pub(crate) mod setups;
 pub(crate) use quick_reset::on_input as on_quick_reset_input;
-pub(crate) use quick_reset::request as request_quick_reset;
 pub(crate) use preview::request_home as request_preview_home;
 
 /// Everything the per-frame step owns, behind one lock.
 struct State {
     machine: Machine,
+    captures: [crate::model::state::machine::PairCapture<(SavedState, Option<Configuration>)>; SLOTS],
+    capture_targets: [BoundTarget; SLOTS],
+    bound_target: BoundTarget,
     saved_miis: [[Option<crate::engine::mii::lifetime::Configuration>; 5]; 2],
     settings: StateSettings,
     rng: Rng,
@@ -75,9 +79,9 @@ struct State {
 
 static DEPARTED: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn end_practice() {
+pub(super) fn end_practice(owner: scene::Session) {
+    wing::end(owner);
     DEPARTED.store(true, Ordering::Release);
-    SESSION_ACTIVE.store(false, Ordering::Release);
     SAVE_REQUEST.clear();
     LOAD_REQUEST.clear();
     quick_reset::clear();
@@ -85,7 +89,7 @@ pub(super) fn end_practice() {
     costume_restore::on_clear(None);
     setups::retire_session();
     for flag in [&SAVE_IN_FLIGHT, &LOADING, &KILLING, &TEMPORARY] { flag.store(false, Ordering::Release); }
-    BUFF_REQUEST.store(0, Ordering::Release);
+    BUFF_REQUEST.clear();
     for cell in &BUFF_ACC { cell.store(0, Ordering::Release); }
     for cell in &FIGHTER_ACC { cell.store(0, Ordering::Release); }
     for cell in &UNWIND { cell.store(0, Ordering::Release); }
@@ -98,7 +102,6 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 static LOADING: AtomicBool = AtomicBool::new(false);
 static KILLING: AtomicBool = AtomicBool::new(false);
 static TEMPORARY: AtomicBool = AtomicBool::new(false);
-static SESSION_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// The settings bits the hooks need (`StateSettings::enable`, `autoload`, `respawn_invincibility`).
 static ENABLE: AtomicBool = AtomicBool::new(true);
 static AUTOLOAD: AtomicBool = AtomicBool::new(false);
@@ -110,7 +113,7 @@ static LOAD_REQUEST: SessionRequest = SessionRequest::new();
 /// A recording's start save, applied as a temporary pair so a numbered slot is left alone. The recording worker posts it (it
 /// allocates and drops the box); game threads take it (`NAMED_TAKE`) and move the pair out, never freeing (the lock-free runtime:
 /// a plugin thread never takes a lock the fighter frame waits on).
-static NAMED_LOAD: crate::model::box_handoff::BoxHandoff<(crate::engine::rr_host::Work, [SavedState; 2])> = crate::model::box_handoff::BoxHandoff::new();
+static NAMED_LOAD: crate::model::box_handoff::BoxHandoff<(crate::engine::rr_host::Work, Option<u32>, [SavedState; 2])> = crate::model::box_handoff::BoxHandoff::new();
 /// Game threads take or discard the posted `NAMED_LOAD` one at a time (the fighter frame, the session clear): the hand-off's
 /// consumer contract. No plugin thread takes it.
 static NAMED_TAKE: Mutex<()> = Mutex::new(());
@@ -134,7 +137,7 @@ static BUFF_WIIFIT: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
 /// Each role's Little Mac KO meter cell (`0` Natural or another fighter, else the percent + 1): what the meter hook shows.
 static MAC_KO: [AtomicU8; 2] = [const { AtomicU8::new(0) }; 2];
 /// The drill request, Stop and the game-owned hold in one atomic publication.
-static BUFF_REQUEST: AtomicU8 = AtomicU8::new(0);
+static BUFF_REQUEST: SessionRequest = SessionRequest::new();
 const CANCEL_BUFFS: u8 = 4;
 const BUFF_HELD: u8 = 8;
 pub const PLAYER: u8 = 1;
@@ -264,16 +267,32 @@ static ADOPTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new
 /// Run `f` on the state; a newly published value (`published::Live`) is adopted first (stream/sync: the menu worker publishes
 /// through `published`, never through this lock).
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
+    with_owner(None, f)
+}
+
+fn with_origin<R>(origin: scene::Session, f: impl FnOnce(&mut State) -> R) -> Option<R> {
+    if !origin_live(origin) { return None; }
+    with_owner(Some(origin), f)
+}
+
+#[inline(never)]
+pub(super) fn origin_live(origin: scene::Session) -> bool {
+    scene::receipt() == Some(origin) && !crate::runtime::published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire)
+}
+
+fn with_owner<R>(origin: Option<scene::Session>, f: impl FnOnce(&mut State) -> R) -> Option<R> {
     let mut guard = STATE.lock();
+    if origin.is_some_and(|owner| !PRACTICE.owns(owner)) { return None; }
     let state = guard.as_mut()?;
     if DEPARTED.swap(false, Ordering::AcqRel) {
+        for capture in &mut state.captures { capture.begin(); }
         state.machine.cancel_all();
         drop_buffs(state);
         state.pt_wait.iter_mut().for_each(PtWait::clear);
         state.last_kinds = [-1; 2];
     }
     if let Some(live) = crate::runtime::published::live_if_newer(&ADOPTED) {
-        adopt(state, live.states);
+        adopt(state, live.states, origin.or_else(|| PRACTICE.current()));
     }
     Some(f(state))
 }
@@ -292,13 +311,16 @@ pub(super) fn set_start_states(on: bool) {
 
 /// Create the state at boot (before any hook is installed): the slot table, the settings and the
 /// generator seed.
-pub fn init(settings: StateSettings, file: SaveFile, seed: u64) {
+pub fn init(settings: StateSettings, file: SaveFile, bound_target: BoundTarget, seed: u64) {
     // The writer thread keeps its own copy (boot, before any hook): Saves reach it through `hand_to_writer`.
     *WRITER_FILE.lock() = Some(file.clone());
     let saved_miis = setups::saved_identities(&file);
     let file = file.into_game_records();
     *STATE.lock() = Some(State {
         machine: Machine::new(file),
+        captures: [const { crate::model::state::machine::PairCapture::new() }; SLOTS],
+        capture_targets: [BoundTarget::UNBOUND; SLOTS],
+        bound_target,
         saved_miis,
         settings,
         rng: Rng::new(seed),
@@ -357,13 +379,14 @@ fn fighter_buffing(accessor: usize) -> bool {
 /// (SPEC-state-01 §5.6).
 /// A published value reaches the state machine (at the next hook, under `STATE`): turning the feature off cancels what runs. The
 /// flags were set by the publishing thread (`set_flags`).
-fn adopt(state: &mut State, settings: StateSettings) {
+fn adopt(state: &mut State, settings: StateSettings, origin: Option<scene::Session>) {
     if CANCEL.swap(false, Ordering::AcqRel) || (state.settings.enable && !settings.enable) {
         if state.machine.is_loading() {
             drop_buffs(state);
         }
         state.machine.cancel_save_states();
-        publish_buff_hold(state.machine.buff_hold());
+        for capture in &mut state.captures { capture.begin(); }
+        if let Some(origin) = origin { publish_buff_hold(origin, state.machine.buff_hold()); }
     }
     state.settings = settings;
 }
@@ -386,40 +409,53 @@ fn drop_buffs(state: &mut State) {
 /// A drill start asks for its roles' buffs (any thread, lock-free). Only roles whose live fighter has a non-Natural selection
 /// count, and none while the step cannot run, so nothing holds for them.
 pub fn request_buffs(roles: u8) {
-    request_roles(roles, |role| crate::engine::rr_host::live_pose(role).fighter_kind);
+    if let Some(origin) = PRACTICE.current() { request_buffs_for(origin, roles); }
+}
+
+pub(super) fn request_buffs_for(origin: scene::Session, roles: u8) {
+    request_roles(origin, roles, |role| crate::engine::rr_host::live_pose(role).fighter_kind);
 }
 
 /// Request buffs for a newly confirmed pair before the recorder samples the new bodies.
 ///
 /// # Safety
 /// Each requested role must have a live fighter module accessor on this game frame.
-pub unsafe fn request_pair_buffs(roles: u8, p1: usize, cpu: usize) {
-    request_roles(roles, |role| natives::fighter_kind([p1, cpu][role]).unwrap_or(UNRESOLVED));
+pub(super) unsafe fn request_pair_buffs_for(origin: scene::Session, roles: u8, p1: usize, cpu: usize) {
+    if !origin_live(origin) { return; }
+    request_roles(origin, roles, |role| {
+        if !origin_live(origin) { return UNRESOLVED; }
+        natives::fighter_kind([p1, cpu][role]).unwrap_or(UNRESOLVED)
+    });
 }
 
-fn request_roles(roles: u8, kind: impl Fn(usize) -> i32) {
-    if roles == 0 || !ACTIVE.load(Ordering::Acquire) || !CONSTS_READY.load(Ordering::Acquire) {
+fn request_roles(origin: scene::Session, roles: u8, kind: impl Fn(usize) -> i32) {
+    if roles == 0 || !PRACTICE.owns(origin) || !ACTIVE.load(Ordering::Acquire) || !CONSTS_READY.load(Ordering::Acquire) {
         return;
     }
     let Some(live) = crate::runtime::published::live() else { return };
     let asked = |role: usize| roles & 1 << role != 0 && live.states.buffs.selected(role, kind(role));
     let selected = (0..2).filter(|role| asked(*role)).fold(0u8, |bits, role| bits | 1 << role);
     // A newly confirmed Natural fighter replaces the outgoing role's pending request.
-    let _ = BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| Some((word & !roles) | selected));
+    update_buff_request(origin, |word| (word & !roles) | selected);
 }
 
 /// Stop clears earlier requests and asks the fighter frame to retire the running actors.
-pub fn cancel_buffs() {
-    let _ = BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| Some((word & BUFF_HELD) | CANCEL_BUFFS));
+pub(super) fn cancel_buffs(origin: scene::Session) {
+    update_buff_request(origin, |word| (word & BUFF_HELD) | CANCEL_BUFFS);
+}
+
+fn update_buff_request(origin: scene::Session, edit: impl Fn(u8) -> u8) {
+    BUFF_REQUEST.post_if_empty(&PRACTICE, origin, 0);
+    BUFF_REQUEST.update(&PRACTICE, origin, edit);
 }
 
 /// Claim `roles` and a Stop in one atomic update that moves claimed roles into the held bit: a later same-role Start
 /// survives it, and no reader sees neither.
-fn admit_buff_requests(state: &mut State, roles: u8) {
+fn admit_buff_requests(origin: scene::Session, state: &mut State, roles: u8) {
     let mask = CANCEL_BUFFS | roles;
     let held = |taken: u8| if taken & BOTH != 0 { BUFF_HELD } else { 0 };
     let asked = BUFF_REQUEST
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| (word & mask != 0).then_some((word & !mask) | held(word & mask)))
+        .update(&PRACTICE, origin, |word| (word & !mask) | held(word & mask))
         .map_or(0, |word| word & mask);
     if asked & CANCEL_BUFFS != 0 && state.machine.cancel_buffs() {
         drop_buffs(state);
@@ -428,40 +464,37 @@ fn admit_buff_requests(state: &mut State, roles: u8) {
 }
 
 /// A newly accepted restore covers all pending drill roles and retires the outgoing casts.
-fn cover_buff_requests(state: &mut State) {
+fn cover_buff_requests(origin: scene::Session, state: &mut State) {
     drop_buffs(state);
-    admit_buff_requests(state, BOTH);
-    publish_buff_hold(state.machine.buff_hold());
+    admit_buff_requests(origin, state, BOTH);
+    publish_buff_hold(origin, state.machine.buff_hold());
 }
 
-fn publish_buff_hold(held: bool) {
-    if held {
-        BUFF_REQUEST.fetch_or(BUFF_HELD, Ordering::Release);
-    } else {
-        BUFF_REQUEST.fetch_and(!BUFF_HELD, Ordering::Release);
-    }
+fn publish_buff_hold(origin: scene::Session, held: bool) {
+    let flag = if held { BUFF_HELD } else { 0 };
+    update_buff_request(origin, |word| (word & !BUFF_HELD) | flag);
 }
 
 /// The drills' hold, from a request until the last selected role's buffs applied (or the real load that took them over landed).
 pub fn buff_hold() -> bool {
-    BUFF_REQUEST.load(Ordering::Acquire) & (BOTH | BUFF_HELD) != 0
+    BUFF_REQUEST.peek(&PRACTICE).unwrap_or(0) & (BOTH | BUFF_HELD) != 0
 }
 
 /// A publish turned the feature off: the running save or load is cancelled at the next `with`.
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
 /// The chord engine's calls (package 4): the Save and Load chords passed.
-pub fn request_save() {
-    if let Some(origin) = scene::receipt() { SAVE_REQUEST.post(&PRACTICE, origin, 1); }
+pub fn request_save(origin: scene::Session) {
+    SAVE_REQUEST.post(&PRACTICE, origin, 1);
 }
 
-pub fn request_load() {
-    if let Some(origin) = scene::receipt() { LOAD_REQUEST.post(&PRACTICE, origin, 1); }
+pub fn request_load(origin: scene::Session) {
+    LOAD_REQUEST.post(&PRACTICE, origin, 1);
 }
 
 /// Warp to a named save's pair. The next player frame starts it as a temporary load (a newer request replaces one not taken yet).
-pub fn request_named_load(origin: crate::engine::rr_host::Work, pair: [SavedState; 2]) {
-    if origin.live() { NAMED_LOAD.post(Some(Box::new((origin, pair)))); }
+pub fn request_named_load(origin: crate::engine::rr_host::Work, make_pass: Option<u32>, pair: [SavedState; 2]) {
+    if origin.live() { NAMED_LOAD.post(Some(Box::new((origin, make_pass, pair)))); }
 }
 
 /// The recording worker, each pass: drop the boxes the game emptied (`NAMED_LOAD`, `BOUND_POST`; a post does it too).
@@ -483,58 +516,85 @@ fn take_pair(pair: &mut [SavedState; 2]) -> [SavedState; 2] {
 /// may allocate and free; the frame step only moves them). A plugin thread never takes `STATE` (tests/hook_locks.rs),
 /// so the player's frame step applies the post under it, which also makes it the hand-off's one consumer at a time.
 struct BoundPost {
+    origin: crate::engine::rr_host::Work,
+    target: BoundTarget,
     pair: [SavedState; 2],
     miis: [Option<crate::engine::mii::lifetime::Configuration>; 2],
 }
 
+static BOUND_RETRY: AtomicBool = AtomicBool::new(false);
 static BOUND_POST: crate::model::box_handoff::BoxHandoff<BoundPost> = crate::model::box_handoff::BoxHandoff::new();
 
 impl BoundPost {
     /// What a taken post leaves in its box: never-saved records, no Mii (no heap).
-    fn emptied() -> Self {
-        BoundPost { pair: [SavedState::never_saved(), SavedState::never_saved()], miis: [None, None] }
+    fn emptied(origin: crate::engine::rr_host::Work) -> Self {
+        BoundPost { origin, target: BoundTarget::UNBOUND, pair: [SavedState::never_saved(), SavedState::never_saved()], miis: [None, None] }
     }
 }
 
 /// The bound save becomes the active slot (`rr_host::bound_sync`, on the recording worker): Load, Auto-load on death
 /// and their mirroring, damage and buffs act on that slot, so they act on the bound save. `None` (nothing bound)
 /// empties the slot, and an empty slot loads nothing (`Machine::begin_load`). A newer post replaces one not yet applied.
-pub fn post_bound(pair: Option<[SavedState; 2]>) {
+pub fn post_bound(origin: crate::engine::rr_host::Work, target: BoundTarget, pair: Option<[SavedState; 2]>) {
+    if !origin.live() {
+        crate::engine::rr_host::request_bound_copy();
+        return;
+    }
     let mut pair = pair.unwrap_or_else(|| [SavedState::never_saved(), SavedState::never_saved()]);
     let miis = [setups::saved_identity(&pair[0]), setups::saved_identity(&pair[1])];
     for record in &mut pair {
         record.mii = None;
     }
-    BOUND_POST.post(Some(Box::new(BoundPost { pair, miis })));
+    if origin.live() {
+        BOUND_POST.post(Some(Box::new(BoundPost { origin, target, pair, miis })));
+    } else {
+        crate::engine::rr_host::request_bound_copy();
+    }
 }
 
 /// The player's frame step: the posted bound save goes into the active slot, unless a save or a load holds the slot
 /// now (then it waits for a later frame).
-fn apply_bound_post() {
+fn apply_bound_post(origin: scene::Session) -> bool {
     if !BOUND_POST.pending() || costume_restore::pending() {
-        return;
+        return !BOUND_RETRY.load(Ordering::Acquire);
     }
-    with(|state| {
+    with_origin(origin, |state| {
         if state.machine.setup_busy() {
-            return;
+            return !BOUND_RETRY.load(Ordering::Acquire);
         }
-        let Some(post) = BOUND_POST.take(|post| core::mem::replace(post, BoundPost::emptied())) else { return };
+        let Some(post) = BOUND_POST.take(|post| {
+            (post.origin.session == origin && post.origin.live())
+                .then(|| {
+                    let source = post.origin;
+                    core::mem::replace(post, BoundPost::emptied(source))
+                })
+        }) else { return !BOUND_RETRY.load(Ordering::Acquire); };
+        let Some(post) = post else {
+            BOUND_RETRY.store(true, Ordering::Release);
+            crate::engine::rr_host::request_bound_copy();
+            return false;
+        };
         let slot = usize::from(state.settings.slot).min(SLOTS - 1);
         let settings = state.settings;
         if !state.machine.bind_setup(slot, post.pair, false, &settings, &mut state.rng) {
-            return;
+            return !BOUND_RETRY.load(Ordering::Acquire);
         }
+        state.bound_target = post.target;
         state.saved_miis[0][slot] = post.miis[0];
         state.saved_miis[1][slot] = post.miis[1];
         state_diag!("[TrainingRooms] state bound_slot slot={} player_x={} cpu_x={}", slot + 1,
             state.machine.record(Role::Player, slot).x, state.machine.record(Role::Cpu, slot).x);
-    });
+        BOUND_RETRY.store(false, Ordering::Release);
+        true
+    }).unwrap_or(false)
 }
 
 /// Cancel every pending load (scene departure, hot swap: SPEC-state-01 §6.11).
 pub fn cancel_pending() {
-    with(|state| {
-        BUFF_REQUEST.store(0, Ordering::Release);
+    let origin = PRACTICE.current();
+    with_owner(origin, |state| {
+        if let Some(origin) = origin { BUFF_REQUEST.clear_for(origin); }
+        for capture in &mut state.captures { capture.begin(); }
         state.machine.cancel_all();
         drop_buffs(state);
         state.pt_wait.iter_mut().for_each(PtWait::clear);
@@ -575,6 +635,8 @@ pub(crate) fn clear_session(saved: Option<(usize, u32, u8)>) {
 }
 
 /// Native roster callback, after it releases its role lock.
+#[cold]
+#[inline(never)]
 pub(crate) fn refuse_setup_costume_reload(role: usize, entry: usize, kind: u32, costume: u8) {
     if let Some(ticket) = costume_restore::refuse_setup_reload(role, entry, kind, costume) {
         setups::answer_failed_costume_reload(ticket);
@@ -618,12 +680,12 @@ fn hook_settings() -> StateSettings {
 
 /// A temporary restore of `pair` (a named save, the quick reset, the preview checkpoint): when the machine takes it, the
 /// load, kill and temporary flags go up. Whether it was taken.
-fn begin_temporary(pair: [SavedState; 2]) -> bool {
+fn begin_temporary(origin: scene::Session, pair: [SavedState; 2]) -> bool {
     if costume_restore::pending() { return false; }
-    with(|state| {
+    with_origin(origin, |state| {
         let accepted = state.machine.begin_temporary(pair);
         if accepted {
-            cover_buff_requests(state);
+            cover_buff_requests(origin, state);
             LOADING.store(true, Ordering::Release);
             KILLING.store(true, Ordering::Release);
             TEMPORARY.store(true, Ordering::Release);
@@ -635,13 +697,16 @@ fn begin_temporary(pair: [SavedState; 2]) -> bool {
 
 /// # Safety
 /// A fighter's frame on the game thread, as `on_fighter_frame`.
-unsafe fn take_named_load() -> bool {
+unsafe fn take_named_load(frame_origin: scene::Session) -> bool {
     let named = {
         let _take = NAMED_TAKE.lock();
-        NAMED_LOAD.take(|(origin, pair)| origin.live().then(|| take_pair(pair))).flatten()
+        if !PRACTICE.owns(frame_origin) { return false; }
+        NAMED_LOAD.take(|(origin, make_pass, pair)| {
+            (origin.session == frame_origin && origin.live()).then(|| (*origin, *make_pass, take_pair(pair)))
+        }).flatten()
     };
-    let Some(pair) = named else { return false };
-    announce_load(begin_temporary(pair), recorder::on_owned_load)
+    let Some((origin, make_pass, pair)) = named.filter(|(origin, _, _)| origin.live()) else { return false };
+    announce_load(frame_origin, begin_temporary(origin.session, pair), || recorder::on_owned_load(frame_origin, make_pass))
 }
 
 /// The placement picker's pair, started as a named save's is. The picker took it from its own hand-off on Player 1's
@@ -650,12 +715,12 @@ unsafe fn take_named_load() -> bool {
 ///
 /// # Safety
 /// Player 1's frame on the game thread, as `take_named_load`.
-pub(super) unsafe fn begin_placed(pair: [SavedState; 2]) -> bool {
-    announce_load(begin_temporary(pair), recorder::on_owned_load)
+pub(super) unsafe fn begin_placed(origin: scene::Session, pair: [SavedState; 2]) -> bool {
+    announce_load(origin, begin_temporary(origin, pair), || recorder::on_owned_load(origin, None))
 }
 
-unsafe fn begin_numbered_costume_load(slot: usize, course: u32) {
-    let Some((saved, mirroring)) = with(|state| {
+unsafe fn begin_numbered_costume_load(origin: scene::Session, slot: usize, course: u32) {
+    let Some((saved, mirroring)) = with_origin(origin, |state| {
         let saved = [Role::Player, Role::Cpu].map(|role| {
             let record = state.machine.record(role, slot);
             (record.fighter_kind, record.costume)
@@ -663,24 +728,24 @@ unsafe fn begin_numbered_costume_load(slot: usize, course: u32) {
         (saved, state.settings.mirroring)
     }) else { return; };
     let load = costume_restore::Load::Numbered { slot, mirroring, course };
-    let progress = costume_restore::begin(load, saved);
-    finish_numbered_costume_load(load, progress);
+    let progress = costume_restore::begin(origin, load, saved);
+    finish_numbered_costume_load(origin, load, progress);
 }
 
-unsafe fn finish_numbered_costume_load(load: costume_restore::Load, progress: costume_restore::Progress) -> bool {
+unsafe fn finish_numbered_costume_load(origin: scene::Session, load: costume_restore::Load, progress: costume_restore::Progress) -> bool {
     use costume_restore::{Load, Progress};
     let Load::Numbered { slot, mirroring, course } = load else { return false; };
-    if progress == Progress::Waiting { return false; }
-    let accepted = progress == Progress::Ready && with(|state| {
+    if !origin_live(origin) || progress == Progress::Waiting { return false; }
+    let accepted = progress == Progress::Ready && with_origin(origin, |state| {
         let settings = StateSettings { mirroring, ..state.settings };
         if !settings.enable || !state.machine.start_checked_load(slot, &settings, &mut state.rng) { return false; }
-        cover_buff_requests(state);
+        cover_buff_requests(origin, state);
         LOADING.store(true, Ordering::Release);
         KILLING.store(true, Ordering::Release);
         true
     }).unwrap_or(false);
-    costume_restore::cancel(load);
-    if !announce_load(accepted, recorder::on_load_request) {
+    costume_restore::cancel(Some(origin), load);
+    if origin_live(origin) && !announce_load(origin, accepted, || recorder::on_load_request(origin)) {
         if course & CourseStart::MASK == CourseStart::RESTORING { super::btt::COURSE.finish(course); }
         crate::runtime::features::notices::refuse(crate::model::state::setup_transaction::Refusal::Ownership.message());
     }
@@ -688,13 +753,15 @@ unsafe fn finish_numbered_costume_load(load: costume_restore::Load, progress: co
 }
 
 /// A temporary load that was taken is told to the recorder and the HUD.
-unsafe fn announce_load(accepted: bool, notify: fn()) -> bool {
-    if accepted {
+unsafe fn announce_load(origin: scene::Session, accepted: bool, notify: impl FnOnce()) -> bool {
+    if accepted && origin_live(origin) {
         notify();
-        hud_load(Role::Player.index(), true);
-        hud_load(Role::Cpu.index(), true);
+        if origin_live(origin) { hud_load(Role::Player.index(), true); }
+        if origin_live(origin) { hud_load(Role::Cpu.index(), true); }
+        true
+    } else {
+        false
     }
-    accepted
 }
 
 /// Ask the game's table for every constant, once. Called from the frame step outside its `HookScope`.
@@ -750,17 +817,26 @@ fn retire_replaced_buff_actor(state: &mut State, raw: &Raw) {
     }
 }
 
-unsafe fn unwind_buff_actor(raw: &Raw) {
+unsafe fn unwind_buff_actor(origin: scene::Session, raw: &Raw) {
     let pending = &UNWIND[raw.role.index()];
-    if pending.load(Ordering::Acquire) == 0
-        || pending.swap(0, Ordering::AcqRel) != u64::from(raw.object_id) + 1
-        || raw.kind != BuffKind::Sephiroth as i32
-    {
-        return;
+    let marker = pending.swap(0, Ordering::AcqRel);
+    if marker != 0 { wing::unwind(origin, raw.role.index(), (marker - 1) as u32); }
+}
+
+impl Raw {
+    fn actor(&self, origin: scene::Session) -> super::placement::Actor {
+        super::placement::Actor { origin, object: self.object_id, accessor: self.accessor }
     }
-    for flag in [C::SephirothRuleHp, C::SephirothSuddenDeath].map(konst).into_iter().filter(|f| *f != UNRESOLVED) {
-        natives::set_flag(raw.accessor, false, flag);
-    }
+}
+
+unsafe fn pose_fields(accessor: usize, live: &dyn Fn() -> bool) -> Option<[f32; 4]> {
+    use crate::model::state::read_while_current;
+    Some([
+        read_while_current(live, || natives::pos_x(accessor))?,
+        read_while_current(live, || natives::pos_y(accessor))?,
+        read_while_current(live, || natives::damage(accessor, 0))?,
+        read_while_current(live, || natives::lr(accessor))?,
+    ])
 }
 
 /// Run the save-state step for one fighter (the object the game just ran a frame of). Called by the
@@ -768,13 +844,13 @@ unsafe fn unwind_buff_actor(raw: &Raw) {
 ///
 /// # Safety
 /// `fighter` is the fighter object pointer the game passed to its on-frame function.
-pub unsafe fn on_fighter_frame(fighter: usize) {
-    if fighter == 0 {
+pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
+    if fighter == 0 || !origin_live(origin) {
         return;
     }
     if !CONSTS_READY.load(Ordering::Acquire) {
         // rc.12: a Save or Load pressed before the step can run is answered now (requests arise only in Training).
-        refuse_pending(true, Refused::NotReady);
+        refuse_pending(origin, true, Refused::NotReady);
         return;
     }
     let entry = ((fighter + FIGHTER_ENTRY_FIELD) as *const i32).read();
@@ -784,53 +860,55 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
     }
     let scene_facts = scene::facts();
     if !crate::model::scene::is_training(scene_facts) {
-        // The shared predicate is also false during a hot swap. A suspended
-        // callback is not an entry-lifetime boundary: practice retirement owns
-        // that boundary, and only actual scene departure clears the cache here.
-        if entry == 0 && !scene_facts.native_training && !scene_facts.lobby_active
-            && SESSION_ACTIVE.swap(false, Ordering::AcqRel) {
-            clear_session(None);
-        }
         return;
     }
     let Some(role) = role_of_entry(entry) else { return };
-    SESSION_ACTIVE.store(true, Ordering::Release);
+    if !origin_live(origin) { return; }
     #[cfg(feature = "diag")]
     if entry == 0 && ((fighter + FIGHTER_KIND_FIELD) as *const i32).read() != konst(C::KindNana) {
         counts::bump(counts::FRAME);
     }
     let kind = ((fighter + FIGHTER_KIND_FIELD) as *const i32).read();
     let nana = kind == konst(C::KindNana);
+    let Some(actor) = super::placement::Actor::from_live_accessor(origin, accessor) else { return; };
+    let current = || actor.live();
+    use crate::model::state::read_while_current;
+    let Some(status) = read_while_current(&current, || natives::status_kind(accessor)) else { return; };
+    let Some(prev_status) = read_while_current(&current, || natives::prev_status_kind(accessor, 0)) else { return; };
+    let Some(situation) = read_while_current(&current, || natives::situation_kind(accessor)) else { return; };
     let raw = Raw {
         entry,
         role,
         kind,
         accessor,
-        object_id: natives::battle_object_id(accessor),
-        status: natives::status_kind(accessor),
-        prev_status: natives::prev_status_kind(accessor, 0),
-        situation: natives::situation_kind(accessor),
+        object_id: actor.object,
+        status,
+        prev_status,
+        situation,
         fighter,
     };
+    if !origin_live(origin) { return; }
     use crate::model::state_export::{FRAME_NANA, FRAME_PLAYER};
     let flags = if nana { FRAME_NANA } else { 0 } | if role == Role::Player { FRAME_PLAYER } else { 0 };
-    crate::runtime::export::fighter_frame(entry, kind, raw.status, raw.situation, flags, accessor, fighter);
+    crate::runtime::export::fighter_frame(origin, || crate::model::state_export::FighterFrame {
+        entry, kind, status: raw.status, situation: raw.situation, flags, reserved: 0, accessor, fighter,
+    });
     // An interrupted Sephiroth step lowers the wing rule it raised, on the same body only.
     if !nana {
-        unwind_buff_actor(&raw);
+        unwind_buff_actor(origin, &raw);
     }
-    quick_reset::observe(&raw, nana);
+    quick_reset::observe(origin, &raw, nana);
     if role == Role::Player && !nana {
-        setups::service();
-        if let Some(load @ costume_restore::Load::Numbered { course, .. }) = costume_restore::numbered() {
+        setups::service(origin);
+        if let Some(load @ costume_restore::Load::Numbered { course, .. }) = costume_restore::numbered(origin) {
             let current_course = course == 0 || super::btt::COURSE.state() == course;
             let result = if ENABLE.load(Ordering::Acquire) && current_course {
-                costume_restore::service(load, true)
+                costume_restore::service(origin, load, true)
             } else {
-                costume_restore::cancel(load);
+                costume_restore::cancel(Some(origin), load);
                 costume_restore::Progress::Refused
             };
-            if finish_numbered_costume_load(load, result) { return; }
+            if finish_numbered_costume_load(origin, load, result) { return; }
         }
     }
     // The role's live pose is published before the Save States gate: the recording worker reads it whatever Save
@@ -838,13 +916,11 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
     let live = if nana {
         None
     } else {
+        let Some([x, y, percent, lr]) = pose_fields(accessor, &current) else { return; };
         Some((role.index(), crate::engine::rr_host::StartPose {
             fighter_kind: raw.kind,
             situation_kind: raw.situation,
-            x: natives::pos_x(accessor),
-            y: natives::pos_y(accessor),
-            percent: natives::damage(accessor, 0),
-            lr: natives::lr(accessor),
+            x, y, percent, lr,
             start_state: crate::model::state::record::StartState::Standard,
         }))
     };
@@ -852,18 +928,20 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         let capture = crate::engine::rr_host::capture_role() != 0;
         let play = crate::engine::rr_host::play_sampling();
         if capture || play {
-            let frame = crate::runtime::macros::replay_capture::state(&mut *(accessor as *mut smash::app::BattleObjectModuleAccessor));
+            let Some(frame) = crate::runtime::macros::replay_capture::state_if_current(&mut *(accessor as *mut smash::app::BattleObjectModuleAccessor), &current) else { return; };
             if capture { crate::engine::macro_ui::scrub_track::TAKE.live(role.index(), &frame); }
             if play { crate::engine::rr_host::play_live(role.index(), &frame); }
         }
     }
+    if !origin_live(origin) { return; }
     let save_state_step = crate::engine::rr_host::fighter_frame(live, crate::engine::rr_host::save_state_step(
         ENABLE.load(Ordering::Acquire), TEMPORARY.load(Ordering::Acquire),
-        || !costume_pending() && !nana && !reset_hub::cpu_operated(fighter) && (take_named_load() || preview::take_home()),
+        || !costume_pending() && !nana && !reset_hub::cpu_operated(fighter) && (take_named_load(origin) || preview::take_home(origin)),
     ));
+    if !origin_live(origin) { return; }
     if !save_state_step {
         // rc.12: with Save States Off a Save or Load press is refused once, not kept for when it goes On.
-        refuse_pending(!nana && !reset_hub::cpu_operated(fighter), Refused::Off);
+        refuse_pending(origin, !nana && !reset_hub::cpu_operated(fighter), Refused::Off);
         // A drill start's direct buffs apply whatever Save States says (the machine then services nothing else).
         if !buff_hold() {
             return;
@@ -871,128 +949,136 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
     }
     // rc.12: a CPU drives Player 1 (the CPU's body is the CPU's own), so no body takes the Load: say so.
     if save_state_step && role == Role::Player && !nana && reset_hub::cpu_operated(fighter)
-        && chords::consume(crate::model::chords::Request::LoadState)
+        && chords::consume_for(origin, crate::model::chords::Request::LoadState)
     {
         crate::runtime::features::notices::save_state_refused(Action::Load, Refused::PlayerIsCpu);
     }
 
     #[cfg(feature = "diag")]
-    if DUMP.load(Ordering::Acquire) {
-        diagnostic(format_args!(
-            "[TrainingRooms] state pos entry={} kind={} x={} y={} lr={} dmg={} status={} situation={}",
-            raw.entry,
-            raw.kind,
-            natives::pos_x(accessor),
-            natives::pos_y(accessor),
-            natives::lr(accessor),
-            natives::damage(accessor, 0),
-            raw.status,
-            raw.situation
-        ));
-        if let Some(ids) = with(|s| s.ids.clone()) {
-            if BuffKind::of(raw.kind) == Some(BuffKind::Joker) && ids.resolved(C::JokerRebelGauge) && ids.resolved(C::JokerDispatchWait) {
-                let doyle = state_effects::live_article(accessor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle);
-                let life = (doyle != 0 && ids.resolved(C::DoyleLife)).then(|| natives::get_float(doyle, ids.get(C::DoyleLife)));
-                let flag = |c| ids.resolved(c) && natives::is_flag(accessor, ids.get(c));
-                diagnostic(format_args!("[TrainingRooms] state joker entry={} exists={} life={life:?} gauge={} summon={} reserve={} wait={}",
-                    raw.entry, flag(C::JokerDoyleExists), natives::get_float(accessor, ids.get(C::JokerRebelGauge)),
-                    flag(C::JokerSummon), flag(C::JokerReserve), natives::get_int(accessor, ids.get(C::JokerDispatchWait))));
-            }
-            if ids.is(C::KindSteve, raw.kind) {
-                if let Some(steve) = state_restore::steve_read(accessor, &ids) {
-                    diagnostic(format_args!("[TrainingRooms] state steve entry={} {steve:?}", raw.entry));
-                }
-            }
-            if ids.is(C::KindOlimar, raw.kind) {
-                diagnostic(format_args!("[TrainingRooms] state olimar entry={} line={:?}", raw.entry, state_restore::olimar_line(accessor, &ids)));
-                // Every Pikmin in the article's ring (until its first null, at most 8): its battle object id, whether it
-                // is active, and a live one's colour, bloom count, BLOOM_STATE, damage and status.
-                let article = ids.get(C::ArticleOlimarPikmin);
-                let ring = (ids.resolved(C::ArticleOlimarPikmin) && n::article_is_exist(accessor, article)).then(|| (0..8).map(|no| n::article_get_from_no(accessor, article, no)));
-                for (no, child) in ring.into_iter().flatten().take_while(|child| *child != 0).enumerate() {
-                    let object = n::article_object_id(child);
-                    let active = object >> 28 == 1 && n::object_is_active(object);
-                    let body = if active { n::object_accessor(object) } else { 0 };
-                    let read = |c| if body != 0 && ids.resolved(c) { natives::get_int(body, ids.get(c)) } else { -1 };
-                    diagnostic(format_args!(
-                        "[TrainingRooms] state pikmin entry={} no={no} id={object:#x} active={active} colour={} count={} bloom={} dmg={} status={}",
-                        raw.entry, read(C::PikminVariation), read(C::PikminBloomCount), read(C::PikminBloomState),
-                        if body != 0 { natives::damage(body, 0) } else { -1.0 }, if body != 0 { natives::status_kind(body) } else { -1 }));
-                }
-            }
-            let (luma, at) = if ids.is(C::KindRosalina, raw.kind) { state_effects::luma(accessor, &ids) } else { (0, Default::default()) };
-            if luma != 0 {
-                let frame = if at == Luma::Away { natives::get_int(luma, ids.get(C::TicoStandbyFrame)) } else { 0 };
-                diagnostic(format_args!("[TrainingRooms] state luma entry={} at={at:?} status={} dmg={} frame={}", raw.entry,
-                    natives::status_kind(luma), natives::damage(luma, 0), frame));
-            }
-            let partner = if ids.is(C::KindPopo, raw.kind) { state_effects::nana(accessor, &ids) } else { 0 };
-            if partner != 0 {
-                diagnostic(format_args!("[TrainingRooms] state nana entry={} dmg={}", raw.entry, natives::damage(partner, 0)));
-            }
-            if raw.entry == 0 && !nana {
-                diagnostic(format_args!("[TrainingRooms] state item entry=0 {:?}", crate::runtime::features::item_bridge::snapshot(accessor)));
-            }
+    if DUMP.peek(&PRACTICE).is_some_and(|roles| roles & (1 << raw.role.index()) != 0) && current() {
+        let dump = || -> Option<()> {
+            let [x, y, damage, facing] = pose_fields(accessor, &current)?;
             diagnostic(format_args!(
-                "[TrainingRooms] state charge entry={} {:?}",
+                "[TrainingRooms] state pos entry={} kind={} x={} y={} lr={} dmg={} status={} situation={}",
                 raw.entry,
-                charge::read(&ids, raw.kind, &Fields(accessor, &ids))
+                raw.kind,
+                x, y, facing, damage,
+                raw.status,
+                raw.situation
             ));
-            // The module accessor (a bridge `chain` reads its modules), then the resource buffs' fields no charge entry
-            // reads (floats, then ints), for this fighter only.
-            diagnostic(format_args!("[TrainingRooms] state acc entry={} acc={accessor:#x}", raw.entry));
-            let fields: (&[C], &[C]) = match BuffKind::of(raw.kind) {
-                Some(BuffKind::Krool) => (&[C::KroolWaistLife], &[]),
-                Some(BuffKind::Inkling) => (&[C::InklingInk], &[]),
-                Some(BuffKind::MinMin) => (&[], &[C::MinMinPunchKindR]),
-                Some(BuffKind::Robin) => (&[], &[C::RobinYellowRevival, C::RobinRedRevival, C::RobinGreenRevival, C::RobinPurpleRevival, C::RobinHudMagicKind]),
-                _ => (&[], &[]),
-            };
-            for c in fields.0.iter().chain(fields.1).filter(|c| ids.resolved(**c)) {
-                let value = if fields.0.contains(c) { charge::Work::get_float(&Fields(accessor, &ids), ids.get(*c)) } else { natives::get_int(accessor, ids.get(*c)) as f32 };
-                diagnostic(format_args!("[TrainingRooms] state meter entry={} {c:?}={value}", raw.entry));
-            }
-            if ids.is(C::KindKirby, raw.kind) {
-                // The copy flag, the copy-chara int, and the copy module's kind (SPEC-state-05 open question 5).
-                let module = n::work_get_int64(accessor, 0x1000_0106) as usize;
-                let module_kind = if module != 0 && module % 8 == 0 { ((module + 0x17398) as *const i32).read() } else { -999 };
-                diagnostic(format_args!("[TrainingRooms] state kirby entry={} copy_flag={} on_start={} chara={} module_kind={module_kind}",
-                    raw.entry,
-                    natives::is_flag(accessor, ids.get(C::KirbyFlagCopy)),
-                    natives::is_flag(accessor, ids.get(C::KirbyFlagCopyOnStart)),
-                    natives::get_int(accessor, ids.get(C::KirbyIntCopyChara))));
-            }
-            if is_pokemon_kind(raw.kind) {
-                let trainer = state_restore::trainer_of(accessor, konst(C::LinkNoPtrainer));
+            if let Some(ids) = with_origin(origin, |s| s.ids.clone()) {
+                if BuffKind::of(raw.kind) == Some(BuffKind::Joker) && ids.resolved(C::JokerRebelGauge) && ids.resolved(C::JokerDispatchWait) {
+                    let doyle = state_effects::live_article(actor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle);
+                    let life = doyle.filter(|_| ids.resolved(C::DoyleLife)).and_then(|d| read_while_current(&|| current() && d.live(), || natives::get_float(d.accessor, ids.get(C::DoyleLife))));
+                    let flag = |c| if ids.resolved(c) { read_while_current(&current, || natives::is_flag(accessor, ids.get(c))) } else { Some(false) };
+                    diagnostic(format_args!("[TrainingRooms] state joker entry={} exists={} life={life:?} gauge={} summon={} reserve={} wait={}",
+                        raw.entry, flag(C::JokerDoyleExists)?, read_while_current(&current, || natives::get_float(accessor, ids.get(C::JokerRebelGauge)))?,
+                        flag(C::JokerSummon)?, flag(C::JokerReserve)?, read_while_current(&current, || natives::get_int(accessor, ids.get(C::JokerDispatchWait)))?));
+                }
+                if ids.is(C::KindSteve, raw.kind) {
+                    if let Some(steve) = state_restore::steve_read(accessor, &ids, &current) {
+                        diagnostic(format_args!("[TrainingRooms] state steve entry={} {steve:?}", raw.entry));
+                    }
+                }
+                if ids.is(C::KindOlimar, raw.kind) {
+                    diagnostic(format_args!("[TrainingRooms] state olimar entry={} line={:?}", raw.entry, state_restore::olimar_line(accessor, &ids, &current)));
+                    // Every Pikmin in the article's ring (until its first null, at most 8): its battle object id, whether it
+                    // is active, and a live one's colour, bloom count, BLOOM_STATE, damage and status.
+                    let article = ids.get(C::ArticleOlimarPikmin);
+                    if ids.resolved(C::ArticleOlimarPikmin) && read_while_current(&current, || n::article_is_exist(accessor, article))? {
+                        for no in 0..8 {
+                            let child = read_while_current(&current, || n::article_get_from_no(accessor, article, no))?;
+                            if child == 0 { break; }
+                            let attached = || current() && n::article_get_from_no(accessor, article, no) == child && current();
+                            let object = read_while_current(&attached, || n::article_object_id(child))?;
+                            let active = object >> 28 == 1 && read_while_current(&current, || n::object_is_active(object))?;
+                            let body = if active { actor.related(object) } else { None };
+                            let read = |c| body.filter(|_| ids.resolved(c)).and_then(|p|
+                                read_while_current(&|| current() && p.live(), || natives::get_int(p.accessor, ids.get(c)))).unwrap_or(-1);
+                            diagnostic(format_args!(
+                                "[TrainingRooms] state pikmin entry={} no={no} id={object:#x} active={active} colour={} count={} bloom={} dmg={} status={}",
+                                raw.entry, read(C::PikminVariation), read(C::PikminBloomCount), read(C::PikminBloomState),
+                                body.and_then(|p| read_while_current(&|| current() && p.live(), || natives::damage(p.accessor, 0))).unwrap_or(-1.0),
+                                body.and_then(|p| read_while_current(&|| current() && p.live(), || natives::status_kind(p.accessor))).unwrap_or(-1)));
+                        }
+                    }
+                }
+                let (luma, at) = if ids.is(C::KindRosalina, raw.kind) { state_effects::luma(actor, &ids) } else { (None, Default::default()) };
+                if let Some(luma) = luma {
+                    let frame = if at == Luma::Away { read_while_current(&|| current() && luma.live(), || natives::get_int(luma.accessor, ids.get(C::TicoStandbyFrame)))? } else { 0 };
+                    diagnostic(format_args!("[TrainingRooms] state luma entry={} at={at:?} status={} dmg={} frame={}", raw.entry,
+                        read_while_current(&|| current() && luma.live(), || natives::status_kind(luma.accessor)).unwrap_or(-1), read_while_current(&|| current() && luma.live(), || natives::damage(luma.accessor, 0)).unwrap_or(-1.0), frame));
+                }
+                let partner = if ids.is(C::KindPopo, raw.kind) { state_effects::nana(actor, &ids) } else { None };
+                if let Some(partner) = partner.filter(|p| p.live()) {
+                    diagnostic(format_args!("[TrainingRooms] state nana entry={} dmg={}", raw.entry, read_while_current(&|| current() && partner.live(), || natives::damage(partner.accessor, 0))?));
+                }
+                if raw.entry == 0 && !nana {
+                    diagnostic(format_args!("[TrainingRooms] state item entry=0 {:?}", crate::runtime::features::item_bridge::snapshot(accessor, &current)));
+                }
                 diagnostic(format_args!(
-                    "[TrainingRooms] state pokemon entry={} kind={} trainer={} trainer_status={} trainer_situation={}",
+                    "[TrainingRooms] state charge entry={} {:?}",
                     raw.entry,
-                    raw.kind,
-                    trainer != 0,
-                    if trainer != 0 { natives::status_kind(trainer) } else { -999 },
-                    if trainer != 0 { natives::situation_kind(trainer) } else { -999 }
+                    charge::read(&ids, raw.kind, &Fields(accessor, &ids, &current))
                 ));
+                // The module accessor (a bridge `chain` reads its modules), then the resource buffs' fields no charge entry
+                // reads (floats, then ints), for this fighter only.
+                diagnostic(format_args!("[TrainingRooms] state acc entry={} acc={accessor:#x}", raw.entry));
+                let fields: (&[C], &[C]) = match BuffKind::of(raw.kind) {
+                    Some(BuffKind::Krool) => (&[C::KroolWaistLife], &[]),
+                    Some(BuffKind::Inkling) => (&[C::InklingInk], &[]),
+                    Some(BuffKind::MinMin) => (&[], &[C::MinMinPunchKindR]),
+                    Some(BuffKind::Robin) => (&[], &[C::RobinYellowRevival, C::RobinRedRevival, C::RobinGreenRevival, C::RobinPurpleRevival, C::RobinHudMagicKind]),
+                    _ => (&[], &[]),
+                };
+                for c in fields.0.iter().chain(fields.1).filter(|c| ids.resolved(**c)) {
+                    let value = if fields.0.contains(c) { charge::Work::get_float(&Fields(accessor, &ids, &current), ids.get(*c)) } else { read_while_current(&current, || natives::get_int(accessor, ids.get(*c)))? as f32 };
+                    diagnostic(format_args!("[TrainingRooms] state meter entry={} {c:?}={value}", raw.entry));
+                }
+                if ids.is(C::KindKirby, raw.kind) {
+                    // The copy flag, the copy-chara int, and the copy module's kind (SPEC-state-05 open question 5).
+                    let copy_module = || n::work_get_int64(accessor, 0x1000_0106) as usize;
+                    let module = read_while_current(&current, copy_module)?;
+                    let module_kind = if module != 0 && module.is_multiple_of(8) {
+                        let attached = || current() && copy_module() == module && current();
+                        read_while_current(&attached, || ((module + 0x17398) as *const i32).read())?
+                    } else { -999 };
+                    diagnostic(format_args!("[TrainingRooms] state kirby entry={} copy_flag={} on_start={} chara={} module_kind={module_kind}",
+                        raw.entry,
+                        read_while_current(&current, || natives::is_flag(accessor, ids.get(C::KirbyFlagCopy)))?,
+                        read_while_current(&current, || natives::is_flag(accessor, ids.get(C::KirbyFlagCopyOnStart)))?,
+                        read_while_current(&current, || natives::get_int(accessor, ids.get(C::KirbyIntCopyChara)))?));
+                }
+                if is_pokemon_kind(raw.kind) {
+                    let trainer = state_restore::trainer_of(actor, konst(C::LinkNoPtrainer));
+                    diagnostic(format_args!(
+                        "[TrainingRooms] state pokemon entry={} kind={} trainer={} trainer_status={} trainer_situation={}",
+                        raw.entry,
+                        raw.kind,
+                        trainer.is_some(),
+                        trainer.and_then(|t| read_while_current(&|| current() && t.live(), || natives::status_kind(t.accessor))).unwrap_or(-999),
+                        trainer.and_then(|t| read_while_current(&|| current() && t.live(), || natives::situation_kind(t.accessor))).unwrap_or(-999)
+                    ));
+                }
             }
-        }
+            current().then_some(())
+        };
+        if dump().is_none() { return; }
         // Both bodies are dumped, in whichever order the game runs them (a switched Pokemon runs after the CPU).
         if !nana {
-            let seen = DUMPED.fetch_or(1 << raw.role.index(), Ordering::AcqRel) | (1 << raw.role.index());
-            if seen == 0b11 {
-                DUMPED.store(0, Ordering::Release);
-                DUMP.store(false, Ordering::Release);
-            }
+            DUMP.update(&PRACTICE, origin, |roles| roles & !(1 << raw.role.index()));
         }
     }
+    if !origin_live(origin) { return; }
     // A diag copy request: give Kirby the opponent's hat through the game's own routine.
     #[cfg(feature = "diag")]
-    if COPY_REQ.load(Ordering::Acquire) && raw.entry == 0 && !nana {
+    if raw.entry == 0 && !nana && COPY_REQ.peek(&PRACTICE).is_some() {
         if let Some(ids) = with(|s| s.ids.clone()) {
-            if ids.is(C::KindKirby, raw.kind) {
-                COPY_REQ.store(false, Ordering::Release);
+            if ids.is(C::KindKirby, raw.kind) && COPY_REQ.take_for(&PRACTICE, origin).is_some() {
                 let opponent_kind = with(|s| s.last_kinds[1]).unwrap_or(-1);
                 let opponent_entry = FIGHTER_ENTRY[1].load(Ordering::Acquire);
                 diagnostic(format_args!("[TrainingRooms] state diag_copy kind={opponent_kind} entry={opponent_entry}"));
-                n::kirby_copy_setup(accessor, opponent_entry, opponent_kind);
+                if origin_live(origin) { n::kirby_copy_setup(accessor, opponent_entry, opponent_kind); }
             }
         }
     }
@@ -1000,57 +1086,56 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         FIGHTER_ACC[role.index()].store(accessor, Ordering::Release);
         FIGHTER_ENTRY[role.index()].store(entry, Ordering::Release);
     }
+    if !origin_live(origin) { return; }
     // The Pokemon dead test (SPEC-state-01 §3): the one switching frame the plain test misses.
     let switching = is_pokemon_kind(kind)
         && pokemon::switching_frame_is_dead(
             raw.status == konst(C::StatusWait),
             raw.prev_status == konst(C::StatusNone),
             raw.status == konst(C::StatusWait) && raw.prev_status == konst(C::StatusNone) && {
-                let trainer = state_restore::trainer_of(accessor, konst(C::LinkNoPtrainer));
-                trainer != 0 && natives::status_kind(trainer) == konst(C::PtStatusRestartChange)
+                let trainer = state_restore::trainer_of(actor, konst(C::LinkNoPtrainer));
+                trainer.and_then(|t| read_while_current(&|| t.live(), || natives::status_kind(t.accessor))) == Some(konst(C::PtStatusRestartChange))
             },
         );
     let costume_pending = costume_restore::pending();
-    let (save_chord, load_chord, ticket, course_load) = if save_state_step && !costume_pending {
+    let (save_chord, load_chord, ticket, course_load, bound_ready) = if save_state_step && !costume_pending {
         // The chord engine is pull-based (SPEC-input-04 §2): this per-fighter step consumes the Save and Load chords
         // and latches them for the first eligible fighter (a Load only on a non-CPU-operated, non-Nana body).
-        if chords::consume(crate::model::chords::Request::SaveState) {
-            request_save();
+        if chords::consume_for(origin, crate::model::chords::Request::SaveState) {
+            SAVE_REQUEST.post(&PRACTICE, origin, 1);
         }
-        if !nana && !reset_hub::cpu_operated(fighter) && chords::consume(crate::model::chords::Request::LoadState) {
-            request_load();
+        if !nana && !reset_hub::cpu_operated(fighter) && chords::consume_for(origin, crate::model::chords::Request::LoadState) {
+            LOAD_REQUEST.post(&PRACTICE, origin, 1);
         }
-        if SAVE_REQUEST.peek(&PRACTICE).is_some() {
+        if SAVE_REQUEST.peek(&PRACTICE).is_some() && PRACTICE.owns(origin) {
             SAVE_IN_FLIGHT.store(true, Ordering::Release);
         }
-        let save_chord = SAVE_REQUEST.take(&PRACTICE).is_some();
+        let save_chord = SAVE_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin)).is_some();
         // The Load chord is read only on a non-CPU-operated, non-Nana fighter's callback.
         let can_load = !nana && !reset_hub::cpu_operated(fighter);
-        let load_chord = can_load && LOAD_REQUEST.take(&PRACTICE).is_some();
         let ticket = super::btt::COURSE.state();
-        if can_load {
-            apply_bound_post();
-        }
-        let course_load = can_load && ticket & CourseStart::MASK == CourseStart::SYNCED && !BOUND_POST.pending()
+        let bound_ready = if can_load { apply_bound_post(origin) } else { !BOUND_RETRY.load(Ordering::Acquire) };
+        let load_chord = can_load && bound_ready && LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin)).is_some();
+        let course_load = can_load && bound_ready && ticket & CourseStart::MASK == CourseStart::SYNCED && !BOUND_POST.pending()
             && super::btt::COURSE.advance(ticket);
-        (save_chord, load_chord, ticket, course_load)
+        (save_chord, load_chord, ticket, course_load, bound_ready)
     } else {
-        (false, false, 0, false)
+        (false, false, 0, false, !BOUND_RETRY.load(Ordering::Acquire))
     };
     let stage_id = natives::stage_id();
-    let suspend_autoload = costume_pending || super::edge_juggle::running();
-    let out = with(|state| {
+    let suspend_autoload = costume_pending || !bound_ready || super::edge_juggle::running();
+    let out = with_origin(origin, |state| {
         if !nana {
             retire_replaced_buff_actor(state, &raw);
         }
-        let pending = BUFF_REQUEST.load(Ordering::Acquire);
+        let pending = BUFF_REQUEST.peek(&PRACTICE).unwrap_or(0);
         if pending & (BOTH | CANCEL_BUFFS) != 0 {
             let roles = if !nana && pending & BOTH != 0 {
                 state.machine.buff_request_mask(role, save_chord)
             } else {
                 0
             };
-            admit_buff_requests(state, roles);
+            admit_buff_requests(origin, state, roles);
         }
         let ids = &state.ids;
         if !nana {
@@ -1092,38 +1177,48 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         if course_load { settings.randomize = Default::default(); }
         let out = state.machine.frame(&input, &settings, &mut state.rng);
         if out.stop_playback {
-            cover_buff_requests(state);
+            cover_buff_requests(origin, state);
         }
         LOADING.store(state.machine.is_loading(), Ordering::Release);
         KILLING.store(state.machine.is_killing(), Ordering::Release);
         TEMPORARY.store(state.machine.temporary_active(), Ordering::Release);
-        publish_buff_hold(state.machine.buff_hold());
-        (out, input.situation.classify(raw.situation))
+        publish_buff_hold(origin, state.machine.buff_hold());
+        if let Some(slot) = out.saved_notice {
+            state.captures[slot].begin();
+            state.capture_targets[slot] = state.bound_target;
+        }
+        let capture = out.capture.map(|slot| state.captures[slot].serial());
+        (out, capture)
     });
-    if let Some((out, _)) = out {
+    if let Some((out, capture)) = out {
         if let Some(slot) = out.costume_slot {
-            begin_numbered_costume_load(slot, if course_load { ticket + 1 } else { 0 });
+            begin_numbered_costume_load(origin, slot, if course_load { ticket + 1 } else { 0 });
         }
         let finish = out.restored.is_some() || course_load && out.refused.is_some();
-        apply(&raw, nana, out);
+        apply(origin, &raw, nana, out, capture);
         let course = if course_load { ticket + 1 } else { ticket };
-        if finish && course & CourseStart::MASK == CourseStart::RESTORING { super::btt::COURSE.finish(course); }
-    } else if course_load { super::btt::COURSE.finish(ticket + 1); }
+        if finish && course & CourseStart::MASK == CourseStart::RESTORING && origin_live(origin) {
+            super::btt::COURSE.finish(course);
+        }
+    } else if course_load && origin_live(origin) { super::btt::COURSE.finish(ticket + 1); }
     #[cfg(feature = "diag")]
     counts::report_if_due();
 }
 
 /// rc.12: the pending Save (and the Load, when this body may take it) are consumed and refused for `why`.
-fn refuse_pending(load_here: bool, why: Refused) {
+#[cold]
+#[inline(never)]
+fn refuse_pending(origin: scene::Session, load_here: bool, why: Refused) {
+    if !origin_live(origin) { return; }
     let ticket = super::btt::COURSE.state();
     if load_here && ticket & CourseStart::MASK == CourseStart::SYNCED {
         super::btt::COURSE.finish(ticket);
         crate::runtime::features::notices::save_state_refused(Action::Load, why);
     }
-    if SAVE_REQUEST.take(&PRACTICE).is_some() | chords::consume(crate::model::chords::Request::SaveState) {
+    if SAVE_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin)).is_some() | chords::consume_for(origin, crate::model::chords::Request::SaveState) {
         crate::runtime::features::notices::save_state_refused(Action::Save, why);
     }
-    if load_here && (LOAD_REQUEST.take(&PRACTICE).is_some() | chords::consume(crate::model::chords::Request::LoadState)) {
+    if load_here && (LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin)).is_some() | chords::consume_for(origin, crate::model::chords::Request::LoadState)) {
         crate::runtime::features::notices::save_state_refused(Action::Load, why);
     }
 }
@@ -1152,9 +1247,10 @@ unsafe fn hud_load(role: usize, started: bool) {
 
 
 /// Do what the frame asked, with no lock held.
-unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
+unsafe fn apply(origin: scene::Session, raw: &Raw, nana: bool, out: Out, capture_ticket: Option<u64>) {
+    if !origin_live(origin) { return; }
     if !nana {
-        unwind_buff_actor(raw);
+        unwind_buff_actor(origin, raw);
     }
     let accessor = raw.accessor;
     if let Some(cut) = out.cut {
@@ -1167,43 +1263,52 @@ unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
         ));
     }
     if out.stop_playback {
-        recorder::on_load_request();
+        if !origin_live(origin) { return; }
+        recorder::on_load_request(origin);
         // The Mii HUD portrait's state-load check (SPEC-state-01 section 9: the per-role "load started" notification): both records load.
+        if !origin_live(origin) { return; }
         hud_load(0, true);
+        if !origin_live(origin) { return; }
         hud_load(1, true);
         state_diag!("[TrainingRooms] state load_request entry={}", raw.entry);
     }
     if out.pokemon_predeath {
-        state_restore::pt_predeath(accessor, &pt_ids());
+        if !origin_live(origin) { return; }
+        state_restore::pt_predeath(raw.actor(origin), &pt_ids());
     }
     if out.force_dead {
-        natives::change_status_force(accessor, with(|s| s.ids.get(C::StatusDead)).unwrap_or(UNRESOLVED), true);
+        let dead = with_origin(origin, |s| s.ids.get(C::StatusDead)).unwrap_or(UNRESOLVED);
+        if dead != UNRESOLVED && origin_live(origin) { natives::change_status_force(accessor, dead, true); }
         state_diag!("[TrainingRooms] state kill entry={}", raw.entry);
     }
     if out.cleanup {
-        respawn_cleanup(accessor, raw.kind);
+        respawn_cleanup(origin, raw);
         state_diag!("[TrainingRooms] state cleanup entry={}", raw.entry);
     }
     if let Some(placing) = out.placing {
-        place(accessor, &placing);
+        place(origin, accessor, &placing);
         if out.run_hub {
-            hub::run(Clear::SaveStateLoad);
+            if !origin_live(origin) { return; }
+            hub::run(origin, Clear::SaveStateLoad);
         }
         if placing.request.is_none() {
             state_diag!("[TrainingRooms] state placed entry={} x={} y={} lr={}", raw.entry, placing.x, placing.y, placing.lr);
         }
     }
     if let Some(done) = out.done {
-        finish(raw, &done);
+        finish(origin, raw, &done);
     }
     if let Some(marker) = out.wait {
-        run_wait(raw, marker);
+        run_wait(origin, raw, marker);
     }
     if let Some(start) = out.start {
-        super::record_place::load_target(raw.role.index(), start);
+        if !origin_live(origin) { return; }
+        super::record_place::load_target(super::placement::Actor {
+            origin, accessor: raw.accessor, object: raw.object_id,
+        }, raw.role.index(), start);
     }
-    if let Some(slot) = out.capture {
-        capture(raw, nana, slot);
+    if let Some((slot, ticket)) = out.capture.zip(capture_ticket) {
+        capture(origin, raw, nana, slot, ticket);
     }
     if let Some((action, why)) = out.refused {
         crate::runtime::features::notices::save_state_refused(action, why);
@@ -1213,6 +1318,7 @@ unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
         crate::runtime::features::notices::saved(slot);
     }
     if let Some(ledge) = out.restored {
+        if !origin_live(origin) { return; }
         crate::engine::rr_host::warp_landed();
         // SPEC-core-06: the hitbox visualizer's held spheres go and come back from the restored state (no game call here).
         crate::runtime::features::hitbox::on_state_restored();
@@ -1227,71 +1333,95 @@ unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
 /// The respawn cleanup (SPEC-state-01 §5.2 and §4): stop sounds, remove every article not on the
 /// keep-list and every item in the match, put animcmd to sleep, pause SE, stop rumble, clear slow and
 /// zoom, kill the critical-hit screen effects and stop every quake.
-unsafe fn respawn_cleanup(accessor: usize, kind: i32) {
+unsafe fn respawn_cleanup(origin: scene::Session, raw: &Raw) {
+    use crate::model::state::read_while_current;
+    let accessor = raw.accessor;
+    let kind = raw.kind;
+    let actor = super::placement::Actor { origin, accessor, object: raw.object_id };
+    let live = || actor.live();
+    if !origin_live(origin) { return; }
+    if !live() { return; }
     n::stop_all_sound(accessor);
     for article in 0..ids::ARTICLE_COUNT {
-        if !n::article_is_exist(accessor, article) {
-            continue;
-        }
-        if with(|state| state.ids.keeps_article(kind, article)).unwrap_or(false) {
-            continue;
-        }
-        let object = n::article_get(accessor, article);
+        let Some(exists) = read_while_current(&live, || n::article_is_exist(accessor, article)) else { return; };
+        if !exists || with(|state| state.ids.keeps_article(kind, article)).unwrap_or(false) { continue; }
+        let Some(object) = read_while_current(&live, || n::article_get(accessor, article)) else { return; };
         if object != 0 {
-            n::article_remove_object(accessor, n::article_object_id(object));
+            let Some(id) = read_while_current(&live, || n::article_object_id(object)) else { return; };
+            n::article_remove_object(accessor, id);
         }
     }
-    let manager = n::item_manager();
+    let Some(manager) = read_while_current(&live, || n::item_manager()) else { return; };
     if manager != 0 {
-        // Collect the ids first: removing shifts the active list.
+        let items_live = || live() && n::item_manager() == manager;
+        // Removal shifts active indices. Keep the original manager through the complete enumeration.
         let mut found = [0u32; 64];
-        let count = (n::item_active_count(manager) as usize).min(found.len());
+        let Some(count) = read_while_current(&items_live, || n::item_active_count(manager)) else { return; };
+        let count = (count as usize).min(found.len());
         for (index, slot) in found.iter_mut().enumerate().take(count) {
-            let item = n::item_active(manager, index as u64);
+            let Some(item) = read_while_current(&items_live, || n::item_active(manager, index as u64)) else { return; };
             if item != 0 {
-                *slot = n::item_object_id(item);
+                let Some(id) = read_while_current(&items_live, || n::item_object_id(item)) else { return; };
+                *slot = id;
             }
         }
         for id in found.iter().take(count).filter(|id| **id != 0) {
+            if !items_live() { return; }
             n::item_remove(manager, *id);
         }
     }
+    if !live() { return; }
     n::set_sleep(accessor, true);
+    if !live() { return; }
     n::pause_se_all(accessor, true);
+    if !live() { return; }
     n::stop_rumble(accessor, true);
+    if !live() { return; }
     n::slow_clear_whole(accessor);
+    if !live() { return; }
     n::camera_zoom_out(accessor, 0);
+    if !live() { return; }
     n::effect_kill_kind(accessor, hash40("sys_bg_criticalhit"));
+    if !live() { return; }
     n::effect_remove_screen(accessor, hash40("bg_criticalhit"));
     let (first, last) = (konst(C::QuakeKindNone), konst(C::QuakeKindMax));
     if first != UNRESOLVED && last != UNRESOLVED {
         for kind in first..=last {
+            if !live() { return; }
             n::camera_stop_quake(accessor, kind);
         }
     }
 }
 
 /// One placement frame (SPEC-state-01 §5.3 steps 2 to 7).
-unsafe fn place(accessor: usize, placing: &Placing) {
+unsafe fn place(origin: scene::Session, accessor: usize, placing: &Placing) {
+    if !origin_live(origin) { return; }
     n::stop_all_sound(accessor);
+    if !origin_live(origin) { return; }
     n::set_sleep(accessor, false);
+    if !origin_live(origin) { return; }
     n::pause_se_all(accessor, false);
+    if !origin_live(origin) { return; }
     n::stop_rumble(accessor, false);
+    if !origin_live(origin) { return; }
     n::clear_speed_all(accessor);
+    if !origin_live(origin) { return; }
     let pos = n::Vector3f { x: placing.x, y: placing.y, z: 0.0 };
     if placing.grounded {
         n::init_pos(accessor, &pos);
     } else {
         n::set_pos(accessor, &pos);
     }
+    if !origin_live(origin) { return; }
     n::set_lr(accessor, placing.lr);
     if let Some(request) = placing.request {
-        let wanted = with(|s| match request {
+        let wanted = with_origin(origin, |s| match request {
             Request::Wait => s.ids.get(C::StatusWait),
             Request::Fall => s.ids.get(C::StatusFall),
         })
         .unwrap_or(UNRESOLVED);
         if wanted != UNRESOLVED {
+            if !origin_live(origin) { return; }
             n::status_request(accessor, wanted);
         }
     }
@@ -1299,45 +1429,51 @@ unsafe fn place(accessor: usize, placing: &Placing) {
 
 /// A fighter has just been placed (§5.3 step 8): the damage, then what the milestones add (charges,
 /// buffs, the item snapshot, the fighter-specific restores).
-unsafe fn finish(raw: &Raw, done: &Done) {
+unsafe fn finish(origin: scene::Session, raw: &Raw, done: &Done) {
+    if !origin_live(origin) { return; }
     let accessor = raw.accessor;
     hud_load(raw.role.index(), false);
     // Diag: which Ice Climbers path this load took (Solo Popo removes Nana: no hand-off).
-    if with(|s| s.ids.is(C::KindPopo, raw.kind)).unwrap_or(false) {
+    if with_origin(origin, |s| s.ids.is(C::KindPopo, raw.kind)).unwrap_or(false) {
         state_diag!("[TrainingRooms] state popo entry={} nana_removed={}", raw.entry, nana_removed(raw.entry));
     }
-    apply_damage_preset(raw.accessor, raw.kind, raw.role, done.damage);
+    apply_damage_preset(origin, raw.accessor, raw.kind, raw.role, done.damage);
     if done.reset_sound {
+        if !origin_live(origin) { return; }
         n::play_se_no3d(accessor, hash40("se_system_position_reset"));
     }
     // Charges (SPEC-state-02): only when the saved kind equals the current kind (the machine checked).
     if let Some(saved) = &done.charge {
-        if let Some(ids) = with(|s| s.ids.clone()) {
+        if let Some(ids) = with_origin(origin, |s| s.ids.clone()) {
             let plan = charge::plan_write(&ids, raw.kind, saved);
-            state_effects::run_charge(accessor, raw.fighter, raw.entry, &ids, &plan);
+            if !origin_live(origin) { return; }
+            state_effects::run_charge(origin, accessor, raw.fighter, raw.entry, &ids, &plan);
         }
     }
     // Steve's materials and tools (SPEC-state-05 §5.4), only for Steve.
     if let Some(steve) = &done.steve {
-        if let Some(ids) = with(|s| s.ids.clone()) {
+        if let Some(ids) = with_origin(origin, |s| s.ids.clone()) {
             if ids.is(C::KindSteve, raw.kind) {
-                state_restore::steve_write(accessor, &ids, steve);
+                if !origin_live(origin) { return; }
+                state_restore::steve_write(origin, accessor, &ids, steve);
             }
         }
     }
     // The player's held-item snapshot (SPEC-state-04 §5.1): the player record only, never Nana.
     if let Some(item) = &done.item {
-        crate::runtime::features::item_bridge::restore(accessor, item);
+        if !origin_live(origin) { return; }
+        crate::runtime::features::item_bridge::restore(origin, accessor, item);
     }
     // Pokemon Trainer (SPEC-state-05 §5.1 step 4): the trainer may switch again.
     if done.pokemon_switch {
-        state_restore::pt_raise_switch(accessor, &pt_ids());
+        if !origin_live(origin) { return; }
+        state_restore::pt_raise_switch(raw.actor(origin), &pt_ids());
     }
     // Kirby (§5.2 step 2): the saved hat comes back when the opponent is the fighter it came from.
     if let Some(saved) = &done.charge {
         if let (Some(copied), Some(true)) = (saved.int_z, saved.has_charge) {
-            if with(|s| s.ids.is(C::KindKirby, raw.kind)).unwrap_or(false) {
-                kirby_copy(accessor, raw.role, copied);
+            if with_origin(origin, |s| s.ids.is(C::KindKirby, raw.kind)).unwrap_or(false) {
+                kirby_copy(origin, accessor, raw.role, copied);
             }
         }
     }
@@ -1367,14 +1503,17 @@ fn selected_damage_preset(kind: i32, role: Role) -> Option<Preset> {
 }
 
 /// Use the restore's planned percent, or compare against the live percent after a drill or native reset.
-unsafe fn apply_damage_preset(accessor: usize, kind: i32, role: Role, base: Option<f32>) {
+unsafe fn apply_damage_preset(origin: scene::Session, accessor: usize, kind: i32, role: Role, base: Option<f32>) {
+    if !origin_live(origin) { return; }
     let adjustment = selected_damage_preset(kind, role).map(|preset| {
         let before = base.unwrap_or_else(|| natives::damage(accessor, 0));
-        let outcome = buff_damage::adjust(Some(preset), before, state_effects::damage_preset(accessor, preset));
+        let target = origin_live(origin).then(|| state_effects::damage_preset(accessor, preset)).flatten();
+        let outcome = buff_damage::adjust(Some(preset), before, target);
         (preset, outcome)
     });
     if let Some(target) = adjustment.map_or(base, |(_, outcome)| outcome.load_damage(base)) {
-        state_effects::set_damage(accessor, target);
+        if !origin_live(origin) { return; }
+        state_effects::set_damage(origin, accessor, target);
     }
     // A running drill keeps the notice box for its own lines: a preset notice would only show after Stop.
     if let Some((preset, outcome)) = adjustment.filter(|_| super::practice::active().is_none()) {
@@ -1383,21 +1522,24 @@ unsafe fn apply_damage_preset(accessor: usize, kind: i32, role: Role, base: Opti
 }
 
 /// `WorkModule` reads for the charge table.
-struct Fields<'a>(usize, &'a Table);
+struct Fields<'a>(usize, &'a Table, &'a dyn Fn() -> bool);
 
 impl charge::Work for Fields<'_> {
     fn olimar_line(&self) -> charge::Line {
         // SAFETY: only used from the frame step with a live fighter's accessor.
-        unsafe { state_restore::olimar_line(self.0, self.1) }
+        unsafe { state_restore::olimar_line(self.0, self.1, self.2) }
     }
     fn get_int(&self, id: i32) -> i32 {
         // SAFETY: only used from the frame step with a live fighter's accessor.
+        if !(self.2)() { return 0; }
         unsafe { natives::get_int(self.0, id) }
     }
     fn get_float(&self, id: i32) -> f32 {
+        if !(self.2)() { return 0.0; }
         unsafe { natives::get_float(self.0, id) }
     }
     fn get_flag(&self, id: i32) -> bool {
+        if !(self.2)() { return false; }
         unsafe { natives::is_flag(self.0, id) }
     }
 }
@@ -1418,39 +1560,45 @@ fn pt_ids() -> state_restore::PtIds {
 /// A feature's wait (SPEC-state-01 §5.4): `ApplyBuff` runs the buff step, `WaitForPokemonSwitch` the
 /// trainer's five frames (SPEC-state-05 §5.1 step 5), `WaitForCopyAbility` ends whenever Kirby's copy-start
 /// flag is clear (the copy hook consumes it and writes the charge, §5.2 steps 4 and 5).
-unsafe fn run_wait(raw: &Raw, marker: Marker) {
+unsafe fn run_wait(origin: scene::Session, raw: &Raw, marker: Marker) {
+    if !origin_live(origin) { return; }
     let role = raw.role;
     match marker {
-        Marker::ApplyBuff => apply_buff(raw, role),
-        Marker::WaitForPokemonSwitch => pt_wait(raw, role),
+        Marker::ApplyBuff => apply_buff(origin, raw, role),
+        Marker::WaitForPokemonSwitch => pt_wait(origin, raw, role),
         Marker::WaitForCopyAbility => {
             let flag = konst(C::KirbyFlagCopyOnStart);
             if flag == UNRESOLVED || !natives::is_flag(raw.accessor, flag) {
-                with(|s| s.machine.finish_wait(role));
+                with_origin(origin, |s| s.machine.finish_wait(role));
             }
         }
-        _ => _ = with(|s| s.machine.finish_wait(role)),
+        _ => _ = with_origin(origin, |s| s.machine.finish_wait(role)),
     }
 }
 
 /// One `WaitForPokemonSwitch` frame for the Pokemon of `raw`.
-unsafe fn pt_wait(raw: &Raw, role: Role) {
+unsafe fn pt_wait(origin: scene::Session, raw: &Raw, role: Role) {
+    if !origin_live(origin) { return; }
     let ids = pt_ids();
-    let trainer = state_restore::trainer_of(raw.accessor, ids.link);
-    if trainer == 0 {
+    let owner = raw.actor(origin);
+    let Some(trainer) = state_restore::trainer_of(owner, ids.link) else {
+        if !owner.live() { return; }
         // No trainer to wait for (the trainer left, or the link did not resolve): the switch is over.
-        with(|s| {
+        with_origin(origin, |s| {
             s.pt_wait[role.index()].clear();
             s.machine.finish_wait(role);
         });
         return;
-    }
-    let in_run = natives::status_kind(trainer) == ids.run;
-    let airborne = natives::situation_kind(trainer) == ids.air;
-    let Some(out) = with(|s| s.pt_wait[role.index()].step(in_run, airborne)) else { return };
+    };
+    let live = || owner.live() && trainer.live();
+    let Some(status) = crate::model::state::read_while_current(&live, || natives::status_kind(trainer.accessor)) else { return; };
+    let Some(situation) = crate::model::state::read_while_current(&live, || natives::situation_kind(trainer.accessor)) else { return; };
+    let (in_run, airborne) = (status == ids.run, situation == ids.air);
+    let Some(out) = with_origin(origin, |s| s.pt_wait[role.index()].step(in_run, airborne)) else { return };
+    if !origin_live(origin) { return; }
     state_restore::pt_apply(trainer, &ids, &out);
     if out.done {
-        with(|s| s.machine.finish_wait(role));
+        with_origin(origin, |s| s.machine.finish_wait(role));
         state_diag!("[TrainingRooms] state pt_switch_done entry={} grounded={}", raw.entry, out.ground_and_run);
     }
 }
@@ -1459,9 +1607,10 @@ unsafe fn pt_wait(raw: &Raw, role: Role) {
 /// when the opponent is the fighter the hat came from, or in its family. While the roster cycle runs, the hat engine takes the
 /// restore instead (step 6: it services the hat asynchronously from its own sources, does not need the opponent in the match and
 /// waits for this load to finish, `kirby_hats::on_frame`).
-unsafe fn kirby_copy(accessor: usize, role: Role, copied: i32) {
+unsafe fn kirby_copy(origin: scene::Session, accessor: usize, role: Role, copied: i32) {
+    if !origin_live(origin) { return; }
     if let Some(kind) = u32::try_from(copied).ok().filter(|_| crate::runtime::roster::running()) {
-        crate::runtime::roster::kirby_hats::restore(accessor as *mut smash::app::BattleObjectModuleAccessor, kind);
+        crate::runtime::roster::kirby_hats::restore(origin, accessor as *mut smash::app::BattleObjectModuleAccessor, kind);
         return;
     }
     let opponent = 1 - role.index();
@@ -1470,11 +1619,16 @@ unsafe fn kirby_copy(accessor: usize, role: Role, copied: i32) {
         return;
     }
     let opponent_entry = FIGHTER_ENTRY[opponent].load(Ordering::Acquire);
-    let Some((opponent_kind, kinds)) = with(|s| (s.last_kinds[opponent], kirby_kinds(&s.ids))) else { return };
-    let trainer_valid = opponent_kind == kinds.none && state_restore::trainer_of(opponent_accessor, konst(C::LinkNoPtrainer)) != 0;
+    let Some((opponent_kind, kinds)) = with_origin(origin, |s| (s.last_kinds[opponent], kirby_kinds(&s.ids))) else { return };
+    let trainer_valid = opponent_kind == kinds.none && crate::model::state::read_while_current(&|| origin_live(origin), || super::recorder::body_of(opponent_entry))
+        .flatten().filter(|b| b.accessor == opponent_accessor).is_some_and(|b| {
+            let actor = super::placement::Actor { origin, accessor: b.accessor, object: b.object_id };
+            state_restore::trainer_of(actor, konst(C::LinkNoPtrainer)).is_some()
+        });
     let accepted = pokemon::kirby_accepts(copied, opponent_kind, trainer_valid, &kinds);
     state_diag!("[TrainingRooms] state kirby_copy copied={} opponent_kind={} entry={} accepted={}", copied, opponent_kind, opponent_entry, accepted);
     if accepted {
+        if !origin_live(origin) { return; }
         n::kirby_copy_setup(accessor, opponent_entry, copied);
     }
 }
@@ -1493,41 +1647,50 @@ fn pokemon_kinds(ids: &Table) -> Kinds {
 }
 
 /// One `ApplyBuff` frame for the fighter of `raw` (SPEC-state-03 §5).
-unsafe fn apply_buff(raw: &Raw, role: Role) {
+unsafe fn apply_buff(origin: scene::Session, raw: &Raw, role: Role) {
+    if !origin_live(origin) { return; }
+    let actor = raw.actor(origin);
+    let live = || actor.live();
+    use crate::model::state::read_while_current;
+    if !live() { return; }
     let accessor = raw.accessor;
     // Facts first, with no lock held.
-    let ids = with(|s| s.ids.clone());
+    let ids = with_origin(origin, |s| s.ids.clone());
     let Some(ids) = ids else { return };
     let Some(kind) = BuffKind::of(raw.kind) else {
-        with(|s| s.machine.finish_wait(role));
+        with_origin(origin, |s| s.machine.finish_wait(role));
         return;
     };
     if damage_preset_cells(raw.kind).is_some() {
-        apply_damage_preset(raw.accessor, raw.kind, role, None);
-        with(|state| {
+        apply_damage_preset(origin, raw.accessor, raw.kind, role, None);
+        with_origin(origin, |state| {
             state.machine.finish_wait(role);
-            publish_buff_hold(state.machine.buff_hold());
+            publish_buff_hold(origin, state.machine.buff_hold());
         });
         return;
     }
     // Olimar's line; the partner body the step writes to: Luma (and where it is) or Nana.
-    let (mut pikmin, mut body, mut luma) = (charge::Line::default(), 0, Luma::Gone);
+    let (mut pikmin, mut body, mut luma) = (charge::Line::default(), None, Luma::Gone);
     let doyle_exists = kind == BuffKind::Joker && ids.resolved(C::JokerDoyleExists) && natives::is_flag(accessor, ids.get(C::JokerDoyleExists));
     match kind {
-        BuffKind::Joker if doyle_exists => body = state_effects::live_article(accessor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle),
-        BuffKind::Olimar => pikmin = state_restore::olimar_line(accessor, &ids),
-        BuffKind::Rosalina => (body, luma) = state_effects::luma(accessor, &ids),
-        BuffKind::IceClimbers => body = state_effects::nana(accessor, &ids),
+        BuffKind::Joker if doyle_exists => body = state_effects::live_article(actor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle),
+        BuffKind::Olimar => pikmin = state_restore::olimar_line(accessor, &ids, &live),
+        BuffKind::Rosalina => (body, luma) = state_effects::luma(actor, &ids),
+        BuffKind::IceClimbers => body = state_effects::nana(actor, &ids),
         _ => {}
     }
     let is = |c: C, status: i32| ids.is(c, status);
+    if !live() { return; }
+    let doyle_life = if let Some(doyle) = body.filter(|_| kind == BuffKind::Joker && ids.resolved(C::DoyleLife)) {
+        let current = || live() && doyle.live();
+        let private = hash40("param_private");
+        let Some(base) = read_while_current(&current, || n::get_param_int(accessor, private, 0xb27aed961)) else { return; };
+        let Some(scale) = read_while_current(&current, || natives::get_param_float(accessor, private, 0x16b1b2ebcd)) else { return; };
+        let Some(life) = read_while_current(&current, || natives::get_float(doyle.accessor, ids.get(C::DoyleLife))) else { return; };
+        Some((life, crate::model::state::buff::doyle_max_life(base, scale)))
+    } else { None };
     let facts = BuffFacts {
-        doyle_exists,
-        doyle_life: (kind == BuffKind::Joker && body != 0 && ids.resolved(C::DoyleLife)).then(|| {
-            let private = hash40("param_private");
-            let full = crate::model::state::buff::doyle_max_life(n::get_param_int(accessor, private, 0xb27aed961), natives::get_param_float(accessor, private, 0x16b1b2ebcd));
-            (natives::get_float(body, ids.get(C::DoyleLife)), full)
-        }),
+        doyle_exists, doyle_life,
         hero_cast_now: is(C::HeroStatusSpecialLwStart, raw.status),
         hero_cast_before: is(C::HeroStatusSpecialLwStart, raw.prev_status),
         shulk_action_now: is(C::ShulkStatusAction, raw.status),
@@ -1550,7 +1713,8 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
             _ => false,
         },
     };
-    let Some((out, first)) = with(|state| {
+    if !live() || body.is_some_and(|partner| !partner.live()) { return; }
+    let Some((out, first)) = with_origin(origin, |state| {
         let slot = role.index();
         let first = state.buff_actor[slot].replace(raw.object_id).is_none();
         let cells = state.settings.buffs.cells[slot];
@@ -1562,7 +1726,10 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     if first {
         state_diag!("[TrainingRooms] state buff_begin entry={} kind={:?}", raw.entry, kind);
     }
-    state_effects::run_buff(accessor, raw.fighter, body, raw.entry, &ids, &out);
+    if !origin_live(origin) { return; }
+    wing::update(origin, raw, out.wing_flags_on, out.wing_flags_off);
+    state_effects::run_buff(origin, accessor, raw.fighter, body, raw.entry, &ids, &out);
+    if !origin_live(origin) { return; }
     #[cfg(feature = "diag")]
     {
         let rebuild = out.plan.iter().any(|step| matches!(step, charge::Step::OlimarLine(_)));
@@ -1580,21 +1747,21 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
             charge::Step::Ink(_) => (C::InklingInk, true),
             charge::Step::PunchKind(_) => (C::MinMinPunchKindR, false),
             charge::Step::Steve(_) => {
-                diagnostic(format_args!("[TrainingRooms] state buff_read entry={} {:?}", raw.entry, state_restore::steve_read(accessor, &ids)));
+                diagnostic(format_args!("[TrainingRooms] state buff_read entry={} {:?}", raw.entry, state_restore::steve_read(accessor, &ids, &|| origin_live(origin))));
                 continue;
             }
             _ => continue,
         };
         if ids.resolved(c) {
-            let value = if float { charge::Work::get_float(&Fields(accessor, &ids), ids.get(c)) } else { natives::get_int(accessor, ids.get(c)) as f32 };
+            let value = if float { charge::Work::get_float(&Fields(accessor, &ids, &|| origin_live(origin)), ids.get(c)) } else { natives::get_int(accessor, ids.get(c)) as f32 };
             diagnostic(format_args!("[TrainingRooms] state buff_read entry={} {c:?}={value}", raw.entry));
         }
     }
     if out.done {
-        with(|state| {
+        with_origin(origin, |state| {
             state.buff_actor[role.index()] = None;
             state.machine.finish_wait(role);
-            publish_buff_hold(state.machine.buff_hold());
+            publish_buff_hold(origin, state.machine.buff_hold());
         });
         state_diag!("[TrainingRooms] state buff_done entry={} kind={:?}", raw.entry, kind);
     }
@@ -1617,50 +1784,53 @@ pub(crate) unsafe fn body_costume(kind: u32, accessor: usize) -> Option<u8> {
 
 /// Read value-only fighter state without changing a numbered slot, requesting
 /// persistence or emitting the Save effect. All native calls stay outside locks.
-unsafe fn read_record(raw: &Raw) -> SavedState {
+unsafe fn read_record(origin: scene::Session, raw: &Raw) -> Option<SavedState> {
+    use crate::model::state::read_while_current;
+    let actor = super::placement::Actor { origin, accessor: raw.accessor, object: raw.object_id };
+    let live = || actor.live();
     let role = raw.role;
     let accessor = raw.accessor;
-    let ids = with(|s| s.ids.clone());
-    let (charge, copy_charge) = ids
-        .as_ref()
-        .map(|ids| {
-            let fields = Fields(accessor, ids);
+    let ids = with_origin(origin, |s| s.ids.clone());
+    let (charge, copy_charge) = if let Some(ids) = ids
+        .as_ref() {
+            let fields = Fields(accessor, ids, &live);
             if ids.is(C::KindKirby, raw.kind) {
                 // §5.2 step 1: the copy flag and the copied fighter's kind, then its charge values; the
                 // copied fighter's own flag goes to `copy_charge`.
-                let has_copy = natives::is_flag(accessor, ids.get(C::KirbyFlagCopy));
-                charge::read_kirby(ids, has_copy, natives::get_int(accessor, ids.get(C::KirbyIntCopyChara)), &fields)
+                let has_copy = read_while_current(&live, || natives::is_flag(accessor, ids.get(C::KirbyFlagCopy)))?;
+                let copied = read_while_current(&live, || natives::get_int(accessor, ids.get(C::KirbyIntCopyChara)))?;
+                charge::read_kirby(ids, has_copy, copied, &fields)
             } else {
                 (charge::read(ids, raw.kind, &fields), None)
             }
-        })
-        .unwrap_or_default();
-    SavedState {
-        x: natives::pos_x(accessor),
-        y: natives::pos_y(accessor),
-        percent: natives::damage(accessor, 0),
-        lr: natives::lr(accessor),
+        } else { Default::default() };
+    let state = SavedState {
+        x: read_while_current(&live, || natives::pos_x(accessor))?,
+        y: read_while_current(&live, || natives::pos_y(accessor))?,
+        percent: read_while_current(&live, || natives::damage(accessor, 0))?,
+        lr: read_while_current(&live, || natives::lr(accessor))?,
         situation_kind: raw.situation,
         start_state: crate::model::state::record::StartState::Standard,
         marker: Marker::NoAction,
         fighter_kind: raw.kind,
-        costume: body_costume(raw.kind as u32, accessor),
+        costume: read_while_current(&live, || body_costume(raw.kind as u32, accessor))?,
         charge,
         copy_charge,
-        steve: ids.as_ref().filter(|ids| ids.is(C::KindSteve, raw.kind)).and_then(|ids| state_restore::steve_read(accessor, ids)),
+        steve: ids.as_ref().filter(|ids| ids.is(C::KindSteve, raw.kind)).and_then(|ids| state_restore::steve_read(accessor, ids, &live)),
         // The player's held item (the CPU stores none).
-        held_item: (role == Role::Player).then(|| crate::runtime::features::item_bridge::snapshot(accessor)),
-        saved_stage: Some(natives::stage_id()),
+        held_item: (role == Role::Player).then(|| crate::runtime::features::item_bridge::snapshot(accessor, &live)),
+        saved_stage: Some(read_while_current(&live, || natives::stage_id())?),
         mii: None,
-    }
+    };
+    live().then_some(state)
 }
 
 /// The Save step (§5.5 step 2): read the values, store them, write the file when both are done.
-unsafe fn capture(raw: &Raw, nana: bool, slot: usize) {
-    if nana { return; }
+unsafe fn capture(origin: scene::Session, raw: &Raw, nana: bool, slot: usize, ticket: u64) {
+    if nana || scene::receipt() != Some(origin) { return; }
     let role = raw.role;
     let accessor = raw.accessor;
-    let state = read_record(raw);
+    let Some(state) = read_record(origin, raw) else { return };
     // Capture only the settled, exact value belonging to this loaded role.
     // JSON conversion belongs to the writer, never to this hook. A not-yet-ready
     // Mii remains explicitly absent (Setup Save refuses it until saved again).
@@ -1668,10 +1838,18 @@ unsafe fn capture(raw: &Raw, nana: bool, slot: usize) {
         .then(|| crate::runtime::roster::character_roster::current_mii_configuration(role.index()))
         .flatten()
         .filter(|value| value.canonical().class as i32 == raw.kind);
-    hand_to_writer(role, slot, state.clone(), mii);
+    if scene::receipt() != Some(origin) { return; }
     let write = with(|s| {
-        s.saved_miis[role.index()][slot.min(4)] = mii;
-        s.machine.capture(role, slot, state)
+        if !PRACTICE.owns(origin) { return false; }
+        let Some(pair) = s.captures[slot].give(ticket, role, (state, mii)) else { return false };
+        // Queue the complete pair as one publication. A full writer mailbox
+        // leaves both the live slot and its last saved file intact.
+        if !hand_to_writer(slot, s.capture_targets[slot], &pair) { return false; }
+        for (role, (record, identity)) in [Role::Player, Role::Cpu].into_iter().zip(pair) {
+            s.saved_miis[role.index()][slot] = identity;
+            s.machine.capture(role, slot, record);
+        }
+        true
     }).unwrap_or(false);
     // The save flash.
     let attributes = with(|s| {
@@ -1680,7 +1858,7 @@ unsafe fn capture(raw: &Raw, nana: bool, slot: usize) {
             .fold(0u32, |mask, c| mask | s.ids.get(*c) as u32)
     })
     .unwrap_or(0);
-    natives::req_on_joint(accessor, hash40("sys_deku_flash"), hash40("top"), 0.25, attributes);
+    if scene::receipt() == Some(origin) { natives::req_on_joint(accessor, hash40("sys_deku_flash"), hash40("top"), 0.25, attributes); }
     if write {
         DIRTY.store(true, Ordering::Release);
         state_diag!("[TrainingRooms] state saved slot={} entry={} (file queued)", slot + 1, raw.entry);
@@ -1688,18 +1866,17 @@ unsafe fn capture(raw: &Raw, nana: bool, slot: usize) {
 }
 
 /// The per-frame wrapper's one call (`cpu::on_frame`): constants first, then the fighter.
-pub fn frame(fighter: usize) {
-    if !ACTIVE.load(Ordering::Acquire) || !ensure_consts() {
-        return;
-    }
-    adopt_reload();
+pub fn frame(fighter: usize, origin: Option<scene::Session>) {
+    if !ACTIVE.load(Ordering::Acquire) { return; }
+    let Some(origin) = origin.filter(|&owner| origin_live(owner)) else { return; };
+    if !ensure_consts() { return; }
+    adopt_reload(origin);
     // The previous frames' captures are with the writer now: the Save is in flight while a marker is left.
     if SAVE_IN_FLIGHT.load(Ordering::Relaxed) && SAVE_REQUEST.peek(&PRACTICE).is_none() {
-        let marked = with(|s| s.machine.save_marked()).unwrap_or(false);
-        SAVE_IN_FLIGHT.store(marked, Ordering::Release);
+        with_origin(origin, |s| SAVE_IN_FLIGHT.store(s.machine.save_marked(), Ordering::Release));
     }
     // SAFETY: `fighter` is the object the game passed to its on-frame function.
-    unsafe { on_fighter_frame(fighter) };
+    unsafe { on_fighter_frame(fighter, origin) };
 }
 
 // ---- the hooks of SPEC-state-01 §4.1 ----------------------------------------------------------------
@@ -1728,22 +1905,24 @@ fn param_of(kind: u64, name: u64) -> Option<DeathParam> {
 pub unsafe fn state_get_param_int_hook(accessor: usize, kind: u64, name: u64) -> i32 {
     let _scope = HookScope::enter();
     bump(counts_index::PARAM);
-    if let Some(param) = param_of(kind, name) {
-        if let Some(value) = hooks::param_override(param, &hook_settings(), LOADING.load(Ordering::Acquire), scene::is_training()) {
+    let live = scene::receipt().filter(|&owner| origin_live(owner));
+    if let Some((origin, param)) = live.zip(param_of(kind, name)) {
+        if let Some(value) = hooks::param_override(param, &hook_settings(), LOADING.load(Ordering::Acquire), true) {
             if param == DeathParam::DeadRebirthWaitFrame {
                 // The jostle and Shulk cleanups that ride on this override (SPEC-state-01 §4).
                 let jostle = konst(C::WorkIntJostle);
-                if jostle != UNRESOLVED && natives::get_int(accessor, jostle) > 1 {
+                if jostle != UNRESOLVED && origin_live(origin) && natives::get_int(accessor, jostle) > 1
+                    && origin_live(origin) {
                     natives::set_int(accessor, 1, jostle);
                 }
                 let flash = konst(C::WorkIntShulkFlash);
-                if flash != UNRESOLVED {
+                if flash != UNRESOLVED && origin_live(origin) {
                     natives::set_int(accessor, 0, flash);
-                    n::effect_remove_common(accessor, hash40("monad_arts_damage_buster"));
-                    n::effect_remove_common(accessor, hash40("monad_arts_damage_smash"));
+                    if origin_live(origin) { n::effect_remove_common(accessor, hash40("monad_arts_damage_buster")); }
+                    if origin_live(origin) { n::effect_remove_common(accessor, hash40("monad_arts_damage_smash")); }
                 }
             }
-            return value;
+            if origin_live(origin) { return value; }
         }
     }
     call_original!(accessor, kind, name)
@@ -1819,16 +1998,15 @@ unsafe fn switch_effect_hidden(accessor: usize, effect: u64) -> bool {
     } else {
         return false;
     };
-    if !pokemon::switch_effect_hidden(class, LOADING.load(Ordering::Acquire)) || !scene::is_training() {
-        return false;
-    }
+    if !pokemon::switch_effect_hidden(class, LOADING.load(Ordering::Acquire)) { return false; }
+    let Some(origin) = scene::receipt().filter(|&owner| origin_live(owner)) else { return false; };
     let kind = n::object_kind(accessor);
     let hidden = kind == -1 || [C::KindPokemonSquirtle, C::KindPokemonIvysaur, C::KindPokemonCharizard, C::WeaponPtrainer, C::WeaponMball].iter().any(|k| konst(*k) == kind);
     if hidden {
         bump(counts_index::SWITCH_FX);
     }
     state_diag!("[TrainingRooms] state switch_fx effect={:#x} class={:?} object_kind={} hidden={}", effect, class, kind, hidden);
-    hidden
+    hidden && origin_live(origin)
 }
 
 /// `EffectModule::req_on_joint`: the trainer-switch size rule only (SPEC-state-05 §4.1).
@@ -1898,10 +2076,15 @@ pub unsafe fn state_no_star_ko_hook(a0: usize, a1: usize, a2: usize, a3: usize, 
 #[skyline::hook(offset = s::STATE_JOKER_SUMMON_OFFSET)]
 pub unsafe fn state_joker_summon_hook(accessor: usize, a: bool, b: bool) -> u32 {
     let _scope = HookScope::enter();
+    let origin = scene::receipt();
     let result = call_original!(accessor, a, b);
+    let Some(origin) = origin.filter(|&owner| origin_live(owner)) else { return result; };
     let summon = konst(C::JokerStatusSummon);
-    if summon != UNRESOLVED && result == summon as u32 && fighter_buffing(accessor) && scene::is_training() {
-        return hooks::summon_reply(result, summon, true, natives::status_kind(accessor));
+    if summon != UNRESOLVED && result == summon as u32 && fighter_buffing(accessor) {
+        let status = natives::status_kind(accessor);
+        if origin_live(origin) {
+            return hooks::summon_reply(result, summon, true, status);
+        }
     }
     result
 }
@@ -1953,8 +2136,10 @@ pub unsafe fn state_req_screen_hook(accessor: usize, hash: u64, a: bool, b: bool
 pub unsafe fn state_fighter_play_se_hook(a0: usize, a1: u64, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize, a7: usize) -> u64 {
     let _scope = HookScope::enter();
     bump(counts_index::SOUND);
-    if (any_buffing() || fighter_sound_silenced(a0, a1)) && scene::is_training() {
-        return call_original!(a0, HASHES[H_SE_SILENT].load(Ordering::Acquire), a2, a3, a4, a5, a6, a7);
+    if let Some(origin) = scene::receipt().filter(|&owner| origin_live(owner)) {
+        if (any_buffing() || fighter_sound_silenced(a0, a1)) && origin_live(origin) {
+            return call_original!(a0, HASHES[H_SE_SILENT].load(Ordering::Acquire), a2, a3, a4, a5, a6, a7);
+        }
     }
     call_original!(a0, a1, a2, a3, a4, a5, a6, a7)
 }
@@ -2003,16 +2188,15 @@ unsafe fn fighter_sound_silenced(module: usize, hash: u64) -> bool {
 #[skyline::hook(offset = s::STATE_POKEMON_DECIDE_OFFSET, inline)]
 pub unsafe fn state_pokemon_decide_hook(ctx: &mut InlineCtx) {
     let _scope = HookScope::enter();
-    if !LOADING.load(Ordering::Acquire) || !scene::is_training() {
-        return;
-    }
+    let Some(origin) = scene::receipt().filter(|&owner| origin_live(owner)) else { return; };
+    if !LOADING.load(Ordering::Acquire) { return; }
     let (entry_object, descriptor) = (ctx.registers[20].x() as usize, ctx.registers[9].x() as usize);
     if entry_object == 0 || descriptor == 0 || descriptor % 8 != 0 {
         return;
     }
     let entry = ((entry_object + 0x10) as *const i32).read();
     let Some(role) = role_of_entry(entry) else { return };
-    let Some((saved, kinds)) = with(|s| {
+    let Some((saved, kinds)) = with_origin(origin, |s| {
         (s.machine.restoring_record(role, &s.settings).fighter_kind, pokemon_kinds(&s.ids))
     }) else {
         return;
@@ -2022,7 +2206,7 @@ pub unsafe fn state_pokemon_decide_hook(ctx: &mut InlineCtx) {
     state_diag!("[TrainingRooms] state pt_decide entry={} saved={} descriptor={:?}", entry, saved, found);
     if let Some(index) = pokemon::decide_index(saved, Some(found), kinds) {
         bump(counts_index::DECIDE);
-        ctx.registers[8].set_x(index as u64);
+        if origin_live(origin) { ctx.registers[8].set_x(index as u64); }
     } else {
         state_diag!("[TrainingRooms] state pt_decide_rejected entry={} saved={}", entry, saved);
     }
@@ -2035,20 +2219,31 @@ pub unsafe fn state_pokemon_decide_hook(ctx: &mut InlineCtx) {
 #[skyline::hook(offset = s::STATE_KIRBY_OPFF_OFFSET)]
 pub unsafe fn state_kirby_opff_hook(param: usize, fighter: usize) -> u64 {
     let _scope = HookScope::enter();
-    let started = fighter != 0 && LOADING.load(Ordering::Acquire) && scene::is_training() && {
-        let flag = konst(C::KirbyFlagCopyOnStart);
+    let origin = scene::receipt().filter(|&owner| origin_live(owner));
+    let body = if fighter != 0 && origin.is_some() {
         let accessor = ((fighter + FIGHTER_ACCESSOR_FIELD) as *const usize).read();
-        flag != UNRESOLVED && accessor != 0 && natives::is_flag(accessor, flag)
+        (accessor != 0).then(|| (accessor, natives::battle_object_id(accessor)))
+    } else {
+        None
     };
+    let started = body.is_some_and(|(accessor, _)| LOADING.load(Ordering::Acquire) && {
+        let flag = konst(C::KirbyFlagCopyOnStart);
+        flag != UNRESOLVED && natives::is_flag(accessor, flag)
+    });
     let result = call_original!(param, fighter);
-    if started {
-        kirby_copy_started(fighter);
+    let Some(origin) = origin.filter(|&owner| origin_live(owner)) else { return result; };
+    let Some((accessor, object_id)) = body else { return result; };
+    if ((fighter + FIGHTER_ACCESSOR_FIELD) as *const usize).read() != accessor
+        || natives::battle_object_id(accessor) != object_id
+    {
+        return result;
     }
-    if fighter != 0 && KIRBY_HATS.load(Ordering::Acquire) {
+    if started {
+        kirby_copy_started(origin, fighter);
+    }
+    if origin_live(origin) && KIRBY_HATS.load(Ordering::Acquire) {
         let _step = HookScope::enter_hook(crate::model::hook_stats::HookId::RosterKirby);
-        // `on_frame` returns at once for a null body.
-        let body = *((fighter + FIGHTER_ACCESSOR_FIELD) as *const *mut _);
-        crate::runtime::roster::kirby_hats::on_frame(body);
+        crate::runtime::roster::kirby_hats::on_frame(accessor as *mut _);
     }
     result
 }
@@ -2057,19 +2252,20 @@ pub unsafe fn state_kirby_opff_hook(param: usize, fighter: usize) -> u64 {
 /// was installed for it (`state_boot::install`).
 pub static KIRBY_HATS: AtomicBool = AtomicBool::new(false);
 
-unsafe fn kirby_copy_started(fighter: usize) {
+unsafe fn kirby_copy_started(origin: scene::Session, fighter: usize) {
     let entry = ((fighter + FIGHTER_ENTRY_FIELD) as *const i32).read();
     let accessor = ((fighter + FIGHTER_ACCESSOR_FIELD) as *const usize).read();
     let Some(role) = role_of_entry(entry) else { return };
-    let Some((ids, plan)) = with(|s| {
+    let Some((ids, plan)) = with_origin(origin, |s| {
         let record = s.machine.restoring_record(role, &s.settings);
         (s.ids.clone(), charge::plan_kirby(&s.ids, &record.charge, record.copy_charge.as_ref()))
     }) else {
         return;
     };
-    state_effects::run_charge(accessor, fighter, entry, &ids, &plan);
+    if !origin_live(origin) { return; }
+    state_effects::run_charge(origin, accessor, fighter, entry, &ids, &plan);
     bump(counts_index::COPY_HOOK);
-    with(|s| s.machine.finish_wait(role));
+    with_origin(origin, |s| s.machine.finish_wait(role));
     state_diag!("[TrainingRooms] state kirby_copy_started entry={} steps={}", entry, plan.iter().count());
 }
 // ---- the slot file ----------------------------------------------------------------------------------
@@ -2132,17 +2328,18 @@ pub fn reload_from_disk() {
     RELOAD_DUE.store(true, Ordering::Release);
 }
 
-fn adopt_reload() {
+fn adopt_reload(origin: scene::Session) {
     if !RELOAD_DUE.load(Ordering::Relaxed) {
         return;
     }
     let Some(mut pending) = RELOAD.try_lock() else { return };
     let Some(reload) = pending.as_mut() else { return };
-    let swapped = with(|s| {
+    let swapped = with_origin(origin, |s| {
         reload.machine.set_start_states(super::record_place::installed());
         drop_buffs(s);
+        for capture in &mut s.captures { capture.begin(); }
         core::mem::swap(&mut s.machine, &mut reload.machine);
-        publish_buff_hold(false);
+        publish_buff_hold(origin, false);
         core::mem::swap(&mut s.saved_miis, &mut reload.saved_miis);
     });
     if swapped.is_some() {
@@ -2150,19 +2347,18 @@ fn adopt_reload() {
     }
 }
 
-const HANDOFF_SLOTS: usize = 8;
+const HANDOFF_SLOTS: usize = 4; // Eight fighter records, published two at a time.
 const SLOT_EMPTY: u8 = 0;
 const SLOT_WRITING: u8 = 1;
 const SLOT_FULL: u8 = 2;
 const SLOT_READING: u8 = 3;
-struct CapturedRecord {
+struct CapturedPair {
     sequence: u64,
-    role: Role,
     slot: usize,
-    state: SavedState,
-    mii: Option<crate::engine::mii::lifetime::Configuration>,
+    target: BoundTarget,
+    pair: [(SavedState, Option<Configuration>); 2],
 }
-type Captured = Option<CapturedRecord>;
+type Captured = Option<CapturedPair>;
 struct HandoffSlot(std::cell::UnsafeCell<Captured>);
 // SAFETY: a slot's cell is touched only by the one thread that moved its state to SLOT_WRITING or SLOT_READING.
 unsafe impl Sync for HandoffSlot {}
@@ -2174,17 +2370,18 @@ static HANDOFF_SEQ: AtomicU64 = AtomicU64::new(0);
 static HANDOFF_DROPPED: AtomicU32 = AtomicU32::new(0);
 
 /// A Save captured `state` for `role` in `slot` (game thread): the writer's copy follows. Never waits, no heap.
-fn hand_to_writer(role: Role, slot: usize, state: SavedState, mii: Option<Configuration>) {
+fn hand_to_writer(slot: usize, target: BoundTarget, pair: &[(SavedState, Option<Configuration>); 2]) -> bool {
     let seq = HANDOFF_SEQ.fetch_add(1, Ordering::AcqRel);
     for (i, cell) in HANDOFF_STATE.iter().enumerate() {
         if cell.compare_exchange(SLOT_EMPTY, SLOT_WRITING, Ordering::Acquire, Ordering::Relaxed).is_ok() {
             // SAFETY: the slot is ours between SLOT_WRITING and SLOT_FULL.
-            unsafe { *HANDOFF[i].0.get() = Some(CapturedRecord { sequence: seq, role, slot, state, mii }) };
+            unsafe { *HANDOFF[i].0.get() = Some(CapturedPair { sequence: seq, slot, target, pair: pair.clone() }) };
             cell.store(SLOT_FULL, Ordering::Release);
-            return;
+            return true;
         }
     }
     HANDOFF_DROPPED.fetch_add(1, Ordering::Relaxed);
+    false
 }
 
 /// The writer applies the captured records to its copy, oldest first (as `Machine::capture` stores them).
@@ -2202,32 +2399,31 @@ fn take_captured(file: &mut SaveFile) {
     let mut saved = None;
     // A setup bind applied in this batch, and whether it restored (A) or only bound (Y).
     let mut setup: Option<bool> = None;
-    for CapturedRecord { sequence, role, slot, mut state, mii } in taken.into_iter().flatten() {
+    for CapturedPair { sequence, slot, target, pair } in taken.into_iter().flatten() {
         if binding.as_ref().is_some_and(|job| job.sequence() < sequence) {
             let job = binding.take().unwrap();
             setup = Some(setup.unwrap_or(false) || job.restore());
             setups::apply_writer_bind(file, job);
         }
-        saved = Some(slot);
-        state.marker = Marker::NoAction;
-        // Configuration serializes only validated integer/byte values. Its
-        // allocation-bearing JSON representation stays on this writer thread.
-        state.attach_mii(mii).expect("validated Mii configuration serialization");
-        let records = match role {
-            Role::Player => &mut file.player,
-            Role::Cpu => &mut file.cpu,
-        };
-        records[slot.min(records.len() - 1)] = state;
+        saved = Some((slot, target));
+        for (records, (mut state, mii)) in [&mut file.player, &mut file.cpu].into_iter().zip(pair) {
+            state.marker = Marker::NoAction;
+            state.attach_mii(mii).expect("validated Mii configuration serialization");
+            records[slot] = state;
+        }
     }
     // The slot is the bound save: what Save put there is written into that file on the worker
     // (`rr_host::write_saved_with`), with the Mii identities just attached.
-    let saved_pair = saved.map(|slot| slot.min(SLOTS - 1)).map(|slot| [file.player[slot].clone(), file.cpu[slot].clone()]);
+    let saved_pair = saved.map(|(slot, target)| {
+        let slot = slot.min(SLOTS - 1);
+        (target, [file.player[slot].clone(), file.cpu[slot].clone()])
+    });
     if let Some(binding) = binding {
         setup = Some(setup.unwrap_or(false) || binding.restore());
         setups::apply_writer_bind(file, binding);
     }
-    if let Some(pair) = saved_pair {
-        crate::engine::rr_host::save_captured(pair);
+    if let Some((target, pair)) = saved_pair {
+        crate::engine::rr_host::save_captured(target, pair);
     }
     // Setups stay a separate library from save states (#69 (b)): a setup restore only moves the fighters, and the slot
     // gets the bound save back once the restore has landed. A setup bound with Y stays in the slot as Load's target
@@ -2281,25 +2477,20 @@ pub fn start_writer() {
 
 /// Diag build: dump both fighters' positions at their next frames.
 #[cfg(feature = "diag")]
-static DUMP: AtomicBool = AtomicBool::new(false);
-
-/// Diag build: which of the two bodies the current dump has printed (bit 0 player, bit 1 CPU).
-#[cfg(feature = "diag")]
-static DUMPED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static DUMP: scene::Request = scene::Request::new();
 
 #[cfg(feature = "diag")]
-fn request_dump() {
-    DUMPED.store(0, Ordering::Release);
-    DUMP.store(true, Ordering::Release);
+fn request_dump(origin: scene::Session) {
+    DUMP.post(&PRACTICE, origin, BOTH);
 }
 
 /// Diag build: Kirby copies the opponent through the game's own routine at his next frame.
 #[cfg(feature = "diag")]
-static COPY_REQ: AtomicBool = AtomicBool::new(false);
+static COPY_REQ: scene::Request = scene::Request::new();
 
 #[cfg(feature = "diag")]
-fn request_copy() {
-    COPY_REQ.store(true, Ordering::Release);
+fn request_copy(origin: scene::Session) {
+    COPY_REQ.post(&PRACTICE, origin, 1);
 }
 
 /// Diag build: the Eden tests drive the Save and Load chords by creating request files in the profile's
@@ -2341,14 +2532,16 @@ pub fn start_diag_triggers() {
             }
         }
         for (name, action) in [
-            ("diag-save.req", request_save as fn()),
-            ("diag-load.req", request_load as fn()),
-            ("diag-pos.req", request_dump as fn()),
-            ("diag-copy.req", request_copy as fn()),
+            ("diag-save.req", request_save as fn(scene::Session)),
+            ("diag-load.req", request_load as fn(scene::Session)),
+            ("diag-pos.req", request_dump as fn(scene::Session)),
+            ("diag-copy.req", request_copy as fn(scene::Session)),
         ] {
             if let Some(path) = FixedPath::<128>::in_root(name) {
+                let origin = PRACTICE.current();
                 if std::fs::remove_file(path.as_str()).is_ok() {
-                    action();
+                    let Some(origin) = origin else { continue };
+                    action(origin);
                     diagnostic(format_args!("[TrainingRooms] state diag_request {name}"));
                 }
             }

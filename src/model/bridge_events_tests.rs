@@ -189,7 +189,7 @@ fn a_load_is_a_line_of_its_own_and_a_skipped_poll_is_announced_only_when_somethi
 fn the_fed_sample_is_first_in_player_ones_poll_and_the_worker_never_sends_it() {
     let input = include_str!("../runtime/ui/input.rs");
     let poll = &input[input.find("pub fn on_p1_poll(").unwrap()..];
-    let sample = poll.find("crate::runtime::bridge_state::note_fed();").unwrap();
+    let sample = poll.find("crate::runtime::bridge_state::note_fed(origin);").unwrap();
     assert!(sample < poll.find("read_record(holder)").unwrap());
     let bridge = include_str!("../runtime/bridge_state.rs");
     let events = &bridge[bridge.find("fn events(").unwrap()..];

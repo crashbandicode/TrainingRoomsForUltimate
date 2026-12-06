@@ -52,10 +52,10 @@ pub fn reset_session() {
 }
 
 /// One P1 poll in Training.
-pub fn on_p1_poll(holder: usize) {
+pub fn on_p1_poll(origin: crate::runtime::scene::Session, holder: usize) {
     // Attribution (lead, 2026-11-02): the menu's own allocations inside the P1 hook are charged here.
     let _scope = crate::runtime::alloc::HookScope::enter_hook(crate::runtime::alloc::HookId::MenuInput);
-    crate::runtime::bridge_state::note_fed();
+    crate::runtime::bridge_state::note_fed(origin);
     // SAFETY: `holder` is the controller-holder argument of the game's call; the reads are the record's
     // own fields, guarded against null and misalignment.
     let Some((buttons, style)) = (unsafe { read_record(holder) }) else { return };
@@ -98,10 +98,10 @@ pub fn on_p1_poll(holder: usize) {
     let raw_open = allowed && !crate::runtime::features::btt::running();
     let step = adapter.poll(buttons, style, open || popup, raw_open, shortcuts);
     if !open && !popup && step.pressed == 1 << crate::model::chords::logical::PLUS {
-        crate::runtime::macros::post_editor_press(buttons, style.is_gamecube(), bit::PLUS);
+        crate::runtime::macros::post_editor_press(origin, buttons, style.is_gamecube(), bit::PLUS);
     }
     for end in step.hold_ends.into_iter().flatten() {
-        crate::runtime::bridge_state::note_event(crate::model::bridge_events::Event::Hold {
+        crate::runtime::bridge_state::note_event(Some(origin), crate::model::bridge_events::Event::Hold {
             dir: end.dir, polls: end.polls, fires: end.fires, jump: end.jump,
         });
     }
@@ -110,8 +110,7 @@ pub fn on_p1_poll(holder: usize) {
         state::CLOSE_HELD.fetch_and(u32::from(step.held), Ordering::AcqRel);
     }
     if allowed && chords::consume(crate::model::chords::Request::RecordingPopup) {
-        state::POPUP_REQ.store(true, Ordering::Release);
-        worker::wake();
+        worker::push_popup(origin, generation);
     }
     let wizard = crate::runtime::features::tech::wizard_active()
         || crate::runtime::features::edge_juggle::wizard_active()

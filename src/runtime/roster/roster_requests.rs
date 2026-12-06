@@ -66,8 +66,8 @@ pub(crate) fn request_player_kind(origin: Session, kind: u32) {
 }
 
 /// The worker: [`request_player_kind`], answered through [`take_reply`] with whether the roster queued it.
-pub(crate) fn request_player_kind_replied(kind: u32) {
-    if let Some(origin) = crate::runtime::ui::worker::menu_session() { post(origin, PLAYER_REPLIED, kind.into()); }
+pub(crate) fn request_player_kind_replied(origin: Session, kind: u32) {
+    post(origin, PLAYER_REPLIED, kind.into());
 }
 
 /// The worker: the next answer, `(fighter kind, queued)`.
@@ -224,7 +224,7 @@ pub(crate) fn service() {
             CPU => _ = super::character_roster::request_recording_kind(false, kind, Requester::RecordingSwitch),
             PLAYER => _ = super::character_roster::request_recording_kind(true, kind, Requester::RecordingSwitch),
             PLAYER_REPLIED => {
-                let queued = super::character_roster::request_recording_kind(true, kind, Requester::RecordingSwitch);
+                let queued = super::character_roster::request_player_kind(kind);
                 REPLIES.push([stamp, u64::from(kind), u64::from(queued)]);
                 replied = true;
             }

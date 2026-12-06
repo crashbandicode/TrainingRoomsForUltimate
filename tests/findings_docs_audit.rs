@@ -666,15 +666,18 @@ fn the_record_chord_starts_a_recording_whatever_the_old_trigger_row_holds() {
     let player = body(recorder, "tint_player");
     assert!(!step.contains("trigger_chord") && !player.contains("trigger_chord"));
     ordered(step, &[
-        "let record = !super::target_trace::record_chord_owned() && chords::consume(Request::InputRecord);",
+        "let record = !super::target_trace::record_chord_owned() && chords::consume_for(session, Request::InputRecord);",
         "record_chord(record, recording_host::capturing()",
     ]);
     ordered(player, &[
         "if super::target_trace::record_chord_owned()",
         "&& natives::module_accessor(0) == Some(accessor)",
-        "&& chords::consume(Request::InputRecord)",
-        "super::target_trace::record_chord();",
+        "&& chords::consume_for(session, Request::InputRecord)",
+        "super::target_trace::record_chord(session);",
     ]);
-    assert_eq!(recorder.matches("chords::consume(Request::InputRecord)").count(), 2);
+    assert_eq!(recorder.matches("chords::consume_for(session, Request::InputRecord)").count(), 2);
+    for request in ["PlayPlayer", "InputPlayback"] {
+        assert!(step.contains(&format!("chords::consume_for(session, Request::{request})")));
+    }
     assert_eq!(record_chord(true, false, || None), Ok(true), "a Record chord with nothing refusing it starts a capture");
 }

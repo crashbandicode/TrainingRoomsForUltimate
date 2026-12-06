@@ -85,22 +85,22 @@ fn owner(active: bool) { scene(active); service(); }
 fn arm_refusals() {
     let f = fake();
     reset();
-    assert_eq!(arm(5, 113, ctl(&f)), Err(Refusal::NotOwnerThread), "service never ran: no owner thread yet");
+    assert_eq!(arm(5, 113, ctl(&f), || true), Err(Refusal::NotOwnerThread), "service never ran: no owner thread yet");
     owner(true);
     THREAD.store(2, Ordering::Relaxed);
-    assert_eq!(arm(5, 113, ctl(&f)), Err(Refusal::NotOwnerThread), "another thread");
+    assert_eq!(arm(5, 113, ctl(&f), || true), Err(Refusal::NotOwnerThread), "another thread");
     THREAD.store(1, Ordering::Relaxed);
-    assert_eq!(arm(5, 40, ctl(&f)), Err(Refusal::WrongPhase), "not a clatter-write tag");
-    assert_eq!(arm(5, 113, ctl(&f)), Err(Refusal::CommonUnverified), "common not published");
+    assert_eq!(arm(5, 40, ctl(&f), || true), Err(Refusal::WrongPhase), "not a clatter-write tag");
+    assert_eq!(arm(5, 113, ctl(&f), || true), Err(Refusal::CommonUnverified), "common not published");
     publish_common(base(&f));
     let other = Box::new([game::text_base() + 0x4f6bd90, 0usize, 0, 0]);
-    assert_eq!(arm(5, 113, &*other as *const _ as usize), Err(Refusal::VtableMismatch), "a non-FighterControl vtable");
+    assert_eq!(arm(5, 113, &*other as *const _ as usize, || true), Err(Refusal::VtableMismatch), "a non-FighterControl vtable");
     PERM[1].store(1, Ordering::Relaxed);
-    assert_eq!(arm(5, 113, ctl(&f)), Err(Refusal::PageCheck), "slot page differs from the Start slot's");
+    assert_eq!(arm(5, 113, ctl(&f), || true), Err(Refusal::PageCheck), "slot page differs from the Start slot's");
     PERM[1].store(3, Ordering::Relaxed);
-    assert_eq!(arm(5, 113, ctl(&f)), Ok(5));
+    assert_eq!(arm(5, 113, ctl(&f), || true), Ok(5));
     assert_eq!(CELLS[0].load(Ordering::Relaxed), set_wrapper as *const () as usize, "installed and read back");
-    assert_eq!(arm(6, 116, ctl(&f)), Err(Refusal::AlreadyArmed));
+    assert_eq!(arm(6, 116, ctl(&f), || true), Err(Refusal::AlreadyArmed));
 }
 
 #[test]
@@ -110,13 +110,13 @@ fn foreign_before_and_after_are_never_overwritten() {
     owner(true);
     publish_common(base(&f));
     CELLS[0].store(0xdead, Ordering::Relaxed);
-    assert_eq!(arm(5, 113, ctl(&f)), Err(Refusal::ForeignSlot), "foreign before");
+    assert_eq!(arm(5, 113, ctl(&f), || true), Err(Refusal::ForeignSlot), "foreign before");
     assert_eq!(CELLS[0].load(Ordering::Relaxed), 0xdead, "a foreign value is left alone");
-    assert_eq!(arm(5, 113, ctl(&f)), Err(Refusal::ForeignSlot), "LOST latched: further installs refused");
+    assert_eq!(arm(5, 113, ctl(&f), || true), Err(Refusal::ForeignSlot), "LOST latched: further installs refused");
     reset();
     owner(true);
     publish_common(base(&f));
-    assert_eq!(arm(7, 113, ctl(&f)), Ok(7));
+    assert_eq!(arm(7, 113, ctl(&f), || true), Ok(7));
     CELLS[0].store(0xbeef, Ordering::Relaxed); // foreign after install
     owner(true);
     assert_eq!(CELLS[0].load(Ordering::Relaxed), 0xbeef, "restore only over TR's own wrapper");
@@ -129,7 +129,7 @@ fn scope_loss_retracts_closes_and_restores_in_the_same_owner_call() {
     reset();
     owner(true);
     publish_common(base(&f));
-    assert_eq!(arm(8, 113, ctl(&f)), Ok(8));
+    assert_eq!(arm(8, 113, ctl(&f), || true), Ok(8));
     owner(false);
     assert_eq!(COMMON_LR.load(Ordering::Relaxed), 0, "word retracted first");
     assert_eq!(P1_CONTROL.load(Ordering::Relaxed), 0, "gate closed");
@@ -144,10 +144,10 @@ fn release_on_the_owner_thread_restores_in_the_same_call() {
     reset();
     owner(true);
     publish_common(base(&f));
-    assert_eq!(arm(13, 113, ctl(&f)), Ok(13));
+    assert_eq!(arm(13, 113, ctl(&f), || true), Ok(13));
     release();
     assert_eq!(CELLS[0].load(Ordering::Relaxed), game::text_base() + SET_ORIGINAL, "restored without another owner call");
-    assert_eq!(arm(14, 117, ctl(&f)), Ok(14));
+    assert_eq!(arm(14, 117, ctl(&f), || true), Ok(14));
     THREAD.store(2, Ordering::Relaxed);
     release();
     assert_eq!(CELLS[1].load(Ordering::Relaxed), add_wrapper as *const () as usize, "off the owner thread: gate only");
@@ -162,7 +162,7 @@ fn a_common_load_while_armed_poisons_lost() {
     reset();
     owner(true);
     publish_common(base(&f));
-    assert_eq!(arm(9, 113, ctl(&f)), Ok(9));
+    assert_eq!(arm(9, 113, ctl(&f), || true), Ok(9));
     publish_common(base(&f)); // remap/reload mid-attempt
     assert!(matches!(poll(9, 1), Poll::Poisoned(Poison::Lost)));
     owner(true);
@@ -179,7 +179,7 @@ fn qualified_writes_publish_in_order_and_overflow_poisons() {
     reset();
     owner(true);
     publish_common(base(&f));
-    assert_eq!(arm(10, 113, ctl(&f)), Ok(10));
+    assert_eq!(arm(10, 113, ctl(&f), || true), Ok(10));
     ORIGINAL.store(fake_set as *const () as usize, Ordering::Relaxed);
     let frame = Box::new([3u32, 0, 250.0f32.to_bits(), 0]); // L2CValue{number, d_max} at [x29 - 0xc0]
     let fp = &*frame as *const [u32; 4] as usize + D_MAX_SLOT;
@@ -204,13 +204,30 @@ fn tag_117_installs_the_add_instance_only() {
     owner(true);
     publish_common(base(&f));
     assert_eq!(COMMON_ADD_LR.load(Ordering::Relaxed), base(&f) + COMMON_ADD_RETURN);
-    assert_eq!(arm(12, 117, ctl(&f)), Ok(12));
+    assert_eq!(arm(12, 117, ctl(&f), || true), Ok(12));
     assert_eq!(CELLS[1].load(Ordering::Relaxed), add_wrapper as *const () as usize);
     assert_eq!(CELLS[0].load(Ordering::Relaxed), game::text_base() + SET_ORIGINAL, "Set untouched (C4)");
     release();
     owner(true);
     assert_eq!(CELLS[1].load(Ordering::Relaxed), game::text_base() + ADD_ORIGINAL, "Add restored");
 }
+#[test]
+fn leaving_or_revoking_the_attempt_during_arm_cannot_publish_a_slot() {
+    for trigger in 1..=3 {
+        reset(); let f = fake(); publish_common(base(&f)); owner(true);
+        let checks = core::cell::Cell::new(0);
+        assert_eq!(arm(5, 113, ctl(&f), || {
+            checks.set(checks.get() + 1);
+            if checks.get() == trigger { release(); }
+            true
+        }), Err(Refusal::WrongPhase));
+        assert_eq!(CELLS[0].load(Ordering::Acquire), game::text_base() + SET_ORIGINAL);
+        assert!(!ARMED.load(Ordering::Acquire));
+        assert!(!INSTALLED.load(Ordering::Acquire));
+        assert!(!LOST.load(Ordering::Acquire));
+    }
+}
+
 "#;
 
 #[test]

@@ -433,6 +433,35 @@ fn each_phase_is_read_again_right_before_its_ticks() {
     assert_eq!(ticked, [tick(1), tick(2), tick(3), tick(4)]);
 }
 
+fn a_scheduler_tick_may_transfer_its_practice_scheduler_or_phase() {
+    use core::cell::Cell;
+    let owner = Cell::new(1u8);
+    let scheduler = Cell::new(S);
+    let word = Cell::new(phase_word(2));
+    let lent = Some(word.get());
+    let finish = || {
+        if owns_phase(lent, || owner.get() == 1 && scheduler.get() == S, || word.get()) {
+            word.set(u32::MAX);
+        }
+    };
+    owner.set(2);
+    finish();
+    assert_eq!(word.get(), phase_word(2)); // same address and phase in the successor
+    owner.set(1);
+    scheduler.set(0);
+    finish();
+    assert_eq!(word.get(), phase_word(2));
+    scheduler.set(S);
+    word.set(phase_word(3));
+    finish();
+    assert_eq!(word.get(), phase_word(3)); // the original scheduler took its phase back
+    word.set(phase_word(2));
+    finish();
+    assert_eq!(word.get(), u32::MAX);
+    assert!(!owns_phase(lent, || false, || panic!("retired scheduler dereferenced")));
+    assert!(!owns_phase(None, || panic!("no task ticked"), || unreachable!()));
+}
+
 fn the_pass_stops_between_ticks_once_the_practice_is_no_longer_live() {
     let m = scheduler(&SAMPLE, MASKS);
     let live = Cell::new(true);
@@ -447,6 +476,13 @@ fn the_pass_stops_between_ticks_once_the_practice_is_no_longer_live() {
     });
     assert_eq!((pass.ticked, pass.whole), (3, false));
     assert_eq!(ticked, [tick(1), tick(2), tick(3)]);
+    // A native callback may remove eligibility on the last task of the last nonempty phase.
+    // The pass must decline its completion counters even if there is no next task to tick.
+    live.set(true);
+    let pass = run_pass(&m, S, WALKER, &mut buf, || live.get(), |task| {
+        if task.tick == tick(10) { live.set(false); }
+    });
+    assert!(!pass.whole, "a pass finishing outside its practice cannot advance native counters");
     // No walker: nothing ticks. A buffer narrower than the widest phase: nothing ticks.
     let mut calls = 0;
     let pass = run_pass(&m, S, tick(99), &mut buf, || true, |_| calls += 1);
@@ -582,7 +618,7 @@ impl Pad {
         self.poll()
     }
 
-    /// A refresh whose P1 poll the runtime skips (outside Training, a hot swap): `chords::on_poll(0)` records the gap;
+    /// A refresh whose P1 poll the runtime skips (outside Training, a hot swap): `chords::on_poll(0, 0, None)` records the gap;
     /// the detector is not polled.
     fn skipped(&mut self, hw: u32) {
         self.refresh(hw);
@@ -776,7 +812,7 @@ fn a_skipped_poll_forgets_the_kept_step_button() {
         poll.find("game_speed::on_hold(hold, style)").unwrap(),
     ];
     assert!(after_lock < close && effects.into_iter().all(|at| close < at), "the re-entry's close is the first side effect after the lock");
-    assert!(code(include_str!("../runtime/features/input_delay.rs")).contains("chords::on_poll(0)"));
+    assert!(code(include_str!("../runtime/features/input_delay.rs")).contains("chords::on_poll(0, 0, None)"));
 }
 
 fn an_exposed_release_keeps_the_games_release_edge() {
@@ -985,6 +1021,11 @@ fn the_lobby_path_never_writes_the_update_rate_words() {
     }
     // The entry hold writes only its context register: no write to game memory in its function or its hook.
     let hold = body("entry_hold");
+    assert!(hold.contains("hold_session()") && body("hold_session").contains("FRAME_STEP.live_owner(&scene::PRACTICE, scene::receipt)")
+        && hold.contains("in_practice: scene::receipt() == Some(origin)"),
+        "an armed task may outlive the mode that armed it");
+    assert!(hook.contains("scene::receipt() == Some(origin)"),
+        "each extra task belongs to the same live practice that started its scheduler pass");
     assert!(!hold.contains("write"), "entry_hold writes nothing");
     let at = hook.find("unsafe fn entry_hold").unwrap();
     let hook_body = &hook[at..at + hook[at..].find("\n}\n").unwrap()];
@@ -1031,6 +1072,7 @@ fn case_table() {
         ("counting_and_listing_walks_agree_and_a_phase_wider_than_the_buffer_is_not_run", counting_and_listing_walks_agree_and_a_phase_wider_than_the_buffer_is_not_run as fn()),
         ("the_pass_ticks_every_task_in_the_schedulers_order_and_is_whole", the_pass_ticks_every_task_in_the_schedulers_order_and_is_whole as fn()),
         ("each_phase_is_read_again_right_before_its_ticks", each_phase_is_read_again_right_before_its_ticks as fn()),
+        ("a_scheduler_tick_may_transfer_its_practice_scheduler_or_phase", a_scheduler_tick_may_transfer_its_practice_scheduler_or_phase as fn()),
         ("the_pass_stops_between_ticks_once_the_practice_is_no_longer_live", the_pass_stops_between_ticks_once_the_practice_is_no_longer_live as fn()),
     ]);
 }

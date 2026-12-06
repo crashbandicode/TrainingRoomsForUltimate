@@ -111,6 +111,7 @@ extern "C" fn change_status_body(
     native_return: usize,
 ) -> L2CValue {
     let _scope = HookScope::enter();
+    let incoming = cpu::FrameOwner::capture(unsafe { cpu::script_accessor(fighter) });
     let mut status = status;
     let mut unk = unk;
     let mut decision = None;
@@ -137,7 +138,7 @@ extern "C" fn change_status_body(
             }
         }
         // SAFETY: as in `di_hook`.
-        if let Some(new_status) = unsafe { cpu::tech_request(cpu::script_accessor(fighter), requested, passive) } {
+        if let Some(new_status) = incoming.and_then(|owner| unsafe { cpu::tech_request(owner, requested, passive) }) {
             status = L2CValue::int(new_status);
             unk = L2CValue::boolean(true);
         }
@@ -159,9 +160,10 @@ extern "C" fn sub_guard_cont_hook(fighter: usize) -> L2CValue {
     let _scope = HookScope::enter();
     // SAFETY: set by `install`.
     let original: SubGuardContFn = unsafe { std::mem::transmute(ORIGINAL_SUB_GUARD_CONT.load(Ordering::Acquire)) };
+    let incoming = cpu::FrameOwner::capture(unsafe { cpu::script_accessor(fighter) });
     let result = original(fighter);
     // SAFETY: as in `di_hook`.
-    if let Some(escape) = unsafe { cpu::oos_after(cpu::script_accessor(fighter)) } {
+    if let Some(escape) = incoming.and_then(|owner| unsafe { cpu::oos_after(owner) }) {
         // The status change goes through the script object's own change_status (the hook's original).
         let change = ORIGINAL_CHANGE_STATUS.load(Ordering::Acquire);
         if change != 0 {

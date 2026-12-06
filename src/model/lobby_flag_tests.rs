@@ -455,6 +455,22 @@ mod tests {
                 .map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
             let text = std::fs::read_to_string(&path)
                 .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            if file.ends_with("features/states.rs") {
+                // These hooks now prove the same vanilla fallback with the issuing receipt after native calls.
+                for (function, class, check) in [
+                    ("state_joker_summon_hook", "joker", "if origin_live(origin)"),
+                    ("state_kirby_opff_hook", "kirby_copy", "if origin_live(origin) && KIRBY_HATS"),
+                    ("state_fighter_play_se_hook", "fighter_se", "&& origin_live(origin)"),
+                    ("state_pokemon_decide_hook", "pokemon_decide", "if origin_live(origin)"),
+                    ("state_get_param_int_hook", "death_params", "if origin_live(origin) { return value; }"),
+                ] {
+                    let anchor = format!("fn {function}(");
+                    let start = text.find(&anchor).expect("required stock hook");
+                    let body = text[start..].split("\n}").next().unwrap();
+                    assert!(body.contains("scene::receipt()") && body.contains(check), "{function} lost its live authority");
+                    found.push((file.clone(), text[..start].lines().count() + 1, function.to_owned(), class));
+                }
+            }
             for (index, line) in text.lines().enumerate() {
                 if !line.contains("is_training(") && !line.contains("is_training_mode(") {
                     continue;

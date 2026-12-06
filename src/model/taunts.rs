@@ -28,6 +28,85 @@ pub fn denies(terms: [i32; 3], mask: u8, term: i32) -> bool {
     term != UNRESOLVED && terms.iter().enumerate().any(|(i, t)| *t == term && mask & (1 << i) != 0)
 }
 
+use core::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Body {
+    pub origin: u64,
+    pub accessor: usize,
+    pub mask: u8,
+}
+
+struct Bank {
+    writing: AtomicBool,
+    origin: AtomicU64,
+    accessor: AtomicUsize,
+    mask: AtomicU8,
+}
+
+impl Bank {
+    const fn new() -> Self {
+        Self { writing: AtomicBool::new(false), origin: AtomicU64::new(0), accessor: AtomicUsize::new(0), mask: AtomicU8::new(0) }
+    }
+}
+
+/// A reader always has the published bank while the previous and next practice
+/// prepare their independent replacements. A third simultaneous changed publication
+/// for this P1 slot keeps the last complete row until the next fighter frame.
+/// No native call is made with a bank claimed.
+pub struct Publication {
+    banks: [Bank; 3],
+    // Low two bits select the bank (3 = empty). The revision changes at every commit.
+    active: AtomicU64,
+}
+
+impl Publication {
+    pub const fn new() -> Self {
+        Self { banks: [const { Bank::new() }; 3], active: AtomicU64::new(3) }
+    }
+
+    fn next(previous: u64, bank: usize) -> u64 { (previous & !3).wrapping_add(4) | bank as u64 }
+
+    pub fn read(&self) -> Option<Body> {
+        loop {
+            let active = self.active.load(Ordering::SeqCst);
+            let bank = self.banks.get((active & 3) as usize)?;
+            let body = Body {
+                origin: bank.origin.load(Ordering::SeqCst), accessor: bank.accessor.load(Ordering::SeqCst),
+                mask: bank.mask.load(Ordering::SeqCst),
+            };
+            if self.active.load(Ordering::SeqCst) == active { return Some(body); }
+        }
+    }
+
+    pub fn publish(&self, body: Body, current: impl Fn() -> bool) {
+        if self.read() == Some(body) || !current() { return; }
+        for (index, bank) in self.banks.iter().enumerate() {
+            if self.active.load(Ordering::SeqCst) & 3 == index as u64
+                || bank.writing.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() { continue; }
+            if self.active.load(Ordering::SeqCst) & 3 != index as u64 {
+                bank.origin.store(body.origin, Ordering::SeqCst);
+                bank.accessor.store(body.accessor, Ordering::SeqCst);
+                bank.mask.store(body.mask, Ordering::SeqCst);
+                let _ = self.active.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |old|
+                    current().then(|| Self::next(old, index)));
+                bank.writing.store(false, Ordering::Release);
+                return;
+            }
+            bank.writing.store(false, Ordering::Release);
+        }
+    }
+
+    pub fn retire(&self, origin: u64) {
+        let _ = self.active.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |old| {
+            let bank = self.banks.get((old & 3) as usize)?;
+            (bank.origin.load(Ordering::SeqCst) == origin).then(|| Self::next(old, 3))
+        });
+    }
+}
+
+impl Default for Publication { fn default() -> Self { Self::new() } }
+
 #[cfg(test)]
 mod tests {
     lib_unit_tests! {
@@ -55,6 +134,35 @@ mod tests {
     fn kirby_without_a_hat_is_denied() {
         // Kirby's own taunts, no copy: the same as any fighter.
         assert!(denies(TERMS, denied_mask(false, true, false), TERMS[0]));
+    }
+
+    fn an_old_writer_at_commit_and_an_old_retirement_leave_the_successor_intact() {
+        use core::cell::Cell;
+        let publication = Publication::new();
+        let active = Cell::new(1);
+        let checks = Cell::new(0);
+        let first = Body { origin: 1, accessor: 0x2000, mask: UP };
+        let old = Body { mask: DOWN, ..first };
+        let successor = Body { origin: 2, accessor: 0x3000, mask: SIDE };
+        publication.publish(first, || true);
+        publication.publish(old, || {
+            let valid = active.get() == old.origin;
+            checks.set(checks.get() + 1);
+            if checks.get() == 2 {
+                // A has filled its private bank and observed its original session.
+                // B commits before A returns that already-read true to compare_exchange.
+                assert_eq!(publication.read(), Some(first));
+                active.set(2);
+                publication.publish(successor, || active.get() == successor.origin);
+            }
+            valid
+        });
+        assert!(checks.get() >= 3);
+        assert_eq!(publication.read(), Some(successor));
+        publication.retire(old.origin);
+        assert_eq!(publication.read(), Some(successor));
+        publication.retire(successor.origin);
+        assert_eq!(publication.read(), None);
     }
 
     fn outside_practice_nothing_is_denied() {
@@ -101,6 +209,7 @@ mod tests {
     #[test]
     fn case_table() {
         crate::test_table::run(&[
+            ("an_old_writer_at_commit_and_an_old_retirement_leave_the_successor_intact", an_old_writer_at_commit_and_an_old_retirement_leave_the_successor_intact as fn()),
             ("off_denies_every_appeal_in_practice", off_denies_every_appeal_in_practice as fn()),
             ("kirby_with_a_hat_keeps_up_only", kirby_with_a_hat_keeps_up_only as fn()),
             ("kirby_without_a_hat_is_denied", kirby_without_a_hat_is_denied as fn()),

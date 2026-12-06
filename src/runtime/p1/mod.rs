@@ -17,8 +17,10 @@ use crate::runtime::game::{self, natives};
 use crate::runtime::ui::state::PILOT_PRESENT;
 
 pub(crate) mod cpu_pilot;
+mod transaction;
+use crate::engine::seams::native_fields as field;
 
-pub(crate) fn end_practice() { cpu_pilot::end_practice(); }
+pub(crate) fn end_practice(owner: crate::runtime::scene::Session) { cpu_pilot::end_practice(owner); }
 
 /// Number of rows of `sites_pkg6`.
 pub(crate) const N: usize = SITES.len();
@@ -66,17 +68,47 @@ pub(crate) fn publish(snapshot: &Snapshot) {
     cpu_pilot::menu_settings_changed(enabled, level);
 }
 
-/// A fighter's frame has run (called from the CPU core's per-fighter callback): the pilot's per-frame step.
-///
-/// # Safety
-/// `fighter` is the fighter object the game just ran a frame of.
-pub(crate) unsafe fn frame(fighter: usize) {
-    if !cpu_pilot::installed() {
-        return;
+/// The ordinary human P1 is never registered as an opponent CPU role. Capture its entry
+/// incarnation and native body before stock, and resolve both again at each pilot actuator.
+#[derive(Clone, Copy)]
+pub(crate) struct PilotOwner {
+    pub(super) session: crate::runtime::scene::Session,
+    frame: crate::model::cpu::role::FrameReceipt,
+    fighter: usize,
+    accessor: usize,
+    object: u32,
+}
+
+impl PilotOwner {
+    pub(super) fn pilot_accessor(self) -> Option<usize> {
+        let (at, object) = unsafe { player_body(self.session, self.frame, self.fighter)? };
+        (at == self.accessor && object == self.object).then_some(at)
     }
-    let accessor = natives::fighter_accessor(fighter);
-    if accessor != 0 {
-        cpu_pilot::on_frame(&mut *(accessor as *mut BattleObjectModuleAccessor));
+}
+
+unsafe fn player_body(session: crate::runtime::scene::Session, frame: crate::model::cpu::role::FrameReceipt,
+    fighter: usize) -> Option<(usize, u32)> {
+    let current = || crate::runtime::scene::receipt() == Some(session) && crate::runtime::features::cpu::pilot_player_frame(frame);
+    if !current() { return None; }
+    let entry = natives::fighter_entry(0);
+    if entry == 0 || !current() || natives::entry_active_body(entry) != fighter { return None; }
+    let at = natives::fighter_accessor(fighter);
+    (at != 0).then(|| (at, natives::battle_object_id(at)))
+}
+
+pub(crate) unsafe fn incoming(fighter: usize, issuing: Option<(crate::runtime::scene::Session, crate::model::cpu::role::FrameReceipt)>) -> Option<PilotOwner> {
+    if !cpu_pilot::installed() || fighter == 0 { return None; }
+    let (session, frame) = issuing?;
+    let (accessor, object) = player_body(session, frame, fighter)?;
+    Some(PilotOwner { session, frame, fighter, accessor, object })
+}
+
+/// Run only the P1 whose native fighter frame entered the original callback.
+pub(crate) unsafe fn frame(incoming: Option<PilotOwner>) {
+    if !cpu_pilot::installed() { return; }
+    let Some(owner) = incoming else { return };
+    if let Some(accessor) = owner.pilot_accessor() {
+        cpu_pilot::on_frame(owner, &mut *(accessor as *mut BattleObjectModuleAccessor));
     }
 }
 
@@ -89,8 +121,8 @@ pub(crate) fn service() {
 ///
 /// # Safety
 /// `out` is the 8-byte record the game wrote for `slot`.
-pub(crate) unsafe fn input(slot: i32, out: *mut MappedInputs) {
+pub(crate) unsafe fn input(slot: i32, out: *mut MappedInputs, origin: crate::runtime::scene::Session) {
     if cpu_pilot::installed() {
-        cpu_pilot::input(slot, out.cast());
+        cpu_pilot::input(slot, out.cast(), origin);
     }
 }

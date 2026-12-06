@@ -23,6 +23,7 @@ use crate::runtime::lobby::game_mode;
 use crate::runtime::game::{self, natives};
 use crate::runtime::roster::{character_roster, roster_requests};
 use crate::runtime::ui::facts;
+use crate::runtime::scene;
 use crate::model::sites_pkg2::{MOTION_FRAME_OFFSET, MOTION_KIND_OFFSET};
 use crate::engine::macros::{PackedPose, Pose};
 
@@ -53,11 +54,11 @@ static CLOSE_TRACE_ID: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "named-input-trace")]
 const CLOSE_TRACE_LIMIT: u64 = 600;
 use crate::engine::mii::{inventory::MiiClass, lifetime::Configuration, replay::{RawMii,Target}};
-struct Browser { ui: ClipBrowser, revision: u64, request: Option<crate::engine::macro_ui::recordings::OpenRequest> }
+struct Browser { origin: scene::Session, ui: ClipBrowser, revision: u64, request: Option<crate::engine::macro_ui::recordings::OpenRequest> }
 /// `switch` is set only by an answered Switch prompt: the recorded fighter is then
 /// requested once, and cleared when that request settles, fails or is cancelled. An
 /// editor without it never changes the CPU, whatever fighter the track recorded.
-struct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, then_player:bool, fighter_generation:u64, source:Option<(String,bool)>, capture_id:Option<String>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }
+struct Editor { origin: scene::Session, clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, then_player:bool, fighter_generation:u64, source:Option<(String,bool)>, capture_id:Option<String>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }
 impl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}
 impl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}
 impl Editor {
@@ -212,6 +213,7 @@ pub fn open_editor() {
 }
 
 fn open_browser(expected_revision: Option<u64>) {
+    let Some(origin) = scene::PRACTICE.current() else { return; };
     if !crate::runtime::ui::facts::fact_practice_enabled() || !crate::runtime::ui::facts::fact_ready_go() || !crate::runtime::ui::facts::fact_fighters_present()
         || crate::runtime::lobby::training::recording_or_playback()
         || crate::runtime::macros::save_states::is_loading()
@@ -230,9 +232,9 @@ fn open_browser(expected_revision: Option<u64>) {
         // A refusal may rescan the library, but must not reopen after Cancel or
         // interruption while that I/O was in flight.
         if expected_revision.is_some_and(|revision|
-            !browser.as_ref().is_some_and(|b| b.revision == revision && b.ui.opening())) { return; }
-        if crate::runtime::macros::named_macros::suspended() || !crate::runtime::ui::facts::fact_practice_enabled() { return; }
-        *browser = Some(Browser { ui: ClipBrowser::new(rows, skipped),
+            !browser.as_ref().is_some_and(|b| b.origin == origin && b.revision == revision && b.ui.opening())) { return; }
+        if !scene::PRACTICE.owns(origin) || crate::runtime::macros::named_macros::suspended() || !crate::runtime::ui::facts::fact_practice_enabled() { return; }
+        *browser = Some(Browser { origin, ui: ClipBrowser::new(rows, skipped),
             revision: REVISION.fetch_add(1, Ordering::Relaxed) + 1, request: None });
     }
     crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);
@@ -297,6 +299,7 @@ pub fn recordings() -> Vec<crate::model::recording_menu::RecordingFile> {
 }
 
 pub fn open_recording(id: &str, request: crate::engine::macro_ui::recordings::OpenRequest, screen: Option<&mut RecordingScreens>) {
+    let Some(origin) = scene::PRACTICE.current() else { return; };
     if !crate::runtime::ui::facts::fact_practice_enabled() || !crate::runtime::ui::facts::fact_ready_go() || !crate::runtime::ui::facts::fact_fighters_present()
         || crate::runtime::lobby::training::recording_or_playback()
         || crate::runtime::macros::save_states::is_loading()
@@ -308,7 +311,11 @@ pub fn open_recording(id: &str, request: crate::engine::macro_ui::recordings::Op
     RECORDING_TIMED_OUT.store(false, Ordering::Release);
     let (ui, effect) = crate::engine::macro_ui::recordings::open_one(id, crate::runtime::ui::facts::fact_waiting_scene());
     let revision = REVISION.fetch_add(1, Ordering::Relaxed) + 1;
-    *BROWSER.lock().unwrap() = Some(Browser { ui, revision, request: Some(request) });
+    {
+        let mut browser = BROWSER.lock().unwrap();
+        if !scene::PRACTICE.owns(origin) { return; }
+        *browser = Some(Browser { origin, ui, revision, request: Some(request) });
+    }
     browser_effect(effect, revision, screen);
     crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);
 }
@@ -343,6 +350,7 @@ fn open_capture(id: &str, revision: u64) -> Result<(), String> {
 
 /// A saved file uses the Replay window's editor and keyboard.
 pub fn open_file_editor(id: &str, combo: bool, player: bool) {
+    let Some(origin) = scene::PRACTICE.current() else { return; };
     let root = std::path::Path::new(crate::model::storage::ROOT);
     let result = if combo {
         crate::model::combo_record::ComboLibrary::new(root.join("combos")).load(id)
@@ -353,8 +361,12 @@ pub fn open_file_editor(id: &str, combo: bool, player: bool) {
     };
     let editor = match result { Ok(editor) => editor, Err(error) => { notify(error); return; } };
     if !capture_ready() { return; }
-    *EDITOR.lock().unwrap() = Some(Editor { clip: editor,
-        association: std::array::from_fn(|_| Err(String::new())), resolved: [None; 8], resolve_failed: 0, switch: false, then_player: false, fighter_generation:0, source: Some((id.to_owned(), player)), capture_id: None, request: None });
+    {
+        let mut owner = EDITOR.lock().unwrap();
+        if !scene::PRACTICE.owns(origin) { return; }
+        *owner = Some(Editor { origin, clip: editor,
+            association: std::array::from_fn(|_| Err(String::new())), resolved: [None; 8], resolve_failed: 0, switch: false, then_player: false, fighter_generation:0, source: Some((id.to_owned(), player)), capture_id: None, request: None });
+    }
     PENDING.lock().unwrap().take();
     SELECTION_REVISION.fetch_add(1, Ordering::AcqRel);
     REVISION.fetch_add(1, Ordering::Relaxed);
@@ -467,9 +479,10 @@ fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Res
             // fence, with the native mode/status checked again before publication.
             if !capture_ready() { return Err("Practice changed before the capture could open".into()); }
             let mut browser = BROWSER.lock().unwrap();
-            if !browser.as_ref().is_some_and(|b| b.revision == revision && b.ui.opening()) {
+            let Some(origin) = browser.as_ref().filter(|b| b.revision == revision && b.ui.opening())
+                .map(|b| b.origin).filter(|&owner| scene::PRACTICE.owns(owner)) else {
                 return Ok(()); // Cancel/departure owns this result; never publish it late.
-            }
+            };
             if crate::runtime::macros::named_macros::suspended() || !crate::runtime::ui::facts::fact_practice_enabled() {
                 return Err("Practice changed before the capture could open".into());
             }
@@ -485,8 +498,12 @@ fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Res
             } else {
                 editor.select_kind(current);
             }
-            *EDITOR.lock().unwrap() = Some(Editor {clip:editor.with_name(name).with_previous(previous),
-                association,resolved:[None;8],resolve_failed:0,switch:false,then_player:false,fighter_generation:0,source:None,capture_id:Some(id.to_owned()),request});
+            {
+                let mut installed = EDITOR.lock().unwrap();
+                if !scene::PRACTICE.owns(origin) { return Ok(()); }
+                *installed = Some(Editor {origin,clip:editor.with_name(name).with_previous(previous),
+                    association,resolved:[None;8],resolve_failed:0,switch:false,then_player:false,fighter_generation:0,source:None,capture_id:Some(id.to_owned()),request});
+            }
             PENDING.lock().unwrap().take();
             browser.take();
             drop(browser);
@@ -681,10 +698,17 @@ pub fn quiescing_capture() -> bool {
         && crate::runtime::scene::current() == Some(crate::model::scene::Scene::Lobby)
 }
 
-pub unsafe fn browser_needs_native_update(context: Option<crate::engine::lobby::practice_policy::Context>, module: &mut BattleObjectModuleAccessor) -> bool {
-    if !quiescing_capture() || crate::runtime::lobby::training::practice::role_in(context, module) != Some(1) { return false; }
+pub(super) unsafe fn browser_needs_native_update(
+    context: Option<crate::engine::lobby::practice_policy::Context>,
+    module: &mut BattleObjectModuleAccessor,
+    live: &dyn Fn() -> bool,
+) -> bool {
+    use crate::runtime::lobby::training::practice;
+    if !quiescing_capture() || practice::role_in_while(context, module, live) != Some(1) || !live() {
+        return false;
+    }
     let clean = clean_statuses().contains(&StatusModule::status_kind(module));
-    crate::runtime::macros::named_macros::hook_queries().browser_release && !clean
+    live() && super::named_macros::hook_queries().browser_release && !clean
 }
 
 fn service_browser(screen: Option<&mut RecordingScreens>) {
@@ -988,12 +1012,16 @@ pub fn clip_fighter_label(view: &ClipView) -> String {
 fn scrub_service() {
     use crate::engine::macro_ui::scrub_track::{Block, SLOT};
     let mut editor = EDITOR.lock().unwrap();
-    let Some(editor) = editor.as_mut() else {
+    let Some(editor) = editor.as_mut().filter(|e| scene::PRACTICE.owns(e.origin)) else {
         SLOT.close();
+        SLOT.reap();
         return;
     };
-    if SLOT.empty() {
-        let _ = SLOT.publish(Block::new());
+    if !SLOT.empty() && SLOT.with(|block| !block.owned_by(editor.origin)) == Some(true) {
+        SLOT.withdraw();
+    }
+    if SLOT.reap() && scene::PRACTICE.owns(editor.origin) {
+        let _ = SLOT.publish(Block::new_for(editor.origin));
     }
     scrub_existing(editor);
 }
@@ -1002,13 +1030,16 @@ fn scrub_service() {
 #[inline(never)]
 fn scrub_existing(editor: &mut Editor) {
     use crate::engine::macro_ui::scrub_track::SLOT;
+    let origin = editor.origin;
+    if !scene::PRACTICE.owns(origin) { return; }
     let (shown, ask) = (editor.shown_frame(), editor.scrub().0);
     let observed = SLOT.with(|block| {
+        if !block.owned_by(origin) || !scene::PRACTICE.owns(origin) { return None; }
         super::scenario_scan::service(&mut editor.clip, block);
         let (marks, count) = editor.clip.shown_marks(); block.set_marks(&marks, count);
         block.ask_at(shown, ask);
-        (block.pos(), [block.pose(0).0, block.pose(1).0])
-    });
+        Some((block.pos(), [block.pose(0).0, block.pose(1).0]))
+    }).flatten();
     target_trace::normal_hold();
     let mut changed = editor.note_fighters(
         // The kinds the game has: the roster's own record of Player 1 lags a Mii owner's completion.
@@ -1521,25 +1552,35 @@ fn pose_reads_granted() -> bool {
 }
 
 /// The fighter's animation and its frame now, or no pose when either read is refused (scrub-moves SM5 B).
-unsafe fn sampled_pose(accessor: usize) -> PackedPose {
-    if !pose_reads_granted() {
-        return PackedPose::NONE;
-    }
-    PackedPose::pack(Pose { motion: natives::motion_kind(accessor), frame: natives::motion_frame(accessor) })
+unsafe fn sampled_pose(accessor: usize, live: &dyn Fn() -> bool) -> Option<PackedPose> {
+    use crate::model::state::read_while_current;
+    if !pose_reads_granted() { return Some(PackedPose::NONE); }
+    let motion = read_while_current(live, || natives::motion_kind(accessor))?;
+    let frame = read_while_current(live, || natives::motion_frame(accessor))?;
+    Some(PackedPose::pack(Pose { motion, frame }))
 }
 
+/// Native replay observation is allowed in the stock replay scene.
 pub(crate) unsafe fn state(module: &mut BattleObjectModuleAccessor) -> ReplayFrame {
+    state_if_current(module, &|| true).expect("unconditional replay observation")
+}
+
+/// A practice sample ends as soon as its issuing owner or body is retired.
+#[inline(never)]
+pub(crate) unsafe fn state_if_current(module: &mut BattleObjectModuleAccessor, live: &dyn Fn() -> bool) -> Option<ReplayFrame> {
+    use crate::model::state::read_while_current;
     let accessor = module as *mut BattleObjectModuleAccessor as usize;
-    ReplayFrame { pose: sampled_pose(accessor),
+    Some(ReplayFrame { pose: sampled_pose(accessor, live)?,
         input: InputFrame::default(), start: StartState {
-        fighter_kind: app::utility::get_kind(module),
-        costume: WorkModule::get_int(module, *FIGHTER_INSTANCE_WORK_ID_INT_COLOR) as u32,
-        facing: PostureModule::lr(module),
-        situation: StatusModule::situation_kind(module),
-        status: StatusModule::status_kind(module),
-        speed_x: KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN),
-        speed_y: KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN),
-    }, x: PostureModule::pos_x(module), y: PostureModule::pos_y(module) }
+        fighter_kind: read_while_current(live, || app::utility::get_kind(module))?,
+        costume: read_while_current(live, || WorkModule::get_int(module, *FIGHTER_INSTANCE_WORK_ID_INT_COLOR))? as u32,
+        facing: read_while_current(live, || PostureModule::lr(module))?,
+        situation: read_while_current(live, || StatusModule::situation_kind(module))?,
+        status: read_while_current(live, || StatusModule::status_kind(module))?,
+        speed_x: read_while_current(live, || KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN))?,
+        speed_y: read_while_current(live, || KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN))?,
+    }, x: read_while_current(live, || PostureModule::pos_x(module))?,
+       y: read_while_current(live, || PostureModule::pos_y(module))? })
 }
 
 unsafe fn live_sum_speed3f(module: &mut BattleObjectModuleAccessor, reserve: i32) -> [f32; 3] {

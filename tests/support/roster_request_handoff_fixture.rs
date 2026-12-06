@@ -321,6 +321,7 @@ mod mii_backend {
 mod engine {
     pub mod rr_host {
         pub fn roster_occupied() -> bool { crate::training::recording_or_playback() }
+        pub fn taking() -> bool { false }
     }
     pub mod swap {
         pub mod cycle_members {

@@ -960,16 +960,16 @@ mod tests {
         assert!(home.contains("request_preview_home("));
         let checkpoint = include_str!("../runtime/features/states/preview.rs");
         let request = checkpoint.split("unsafe fn request(").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(request.contains("read_record(&raws[0])"));
-        assert!(request.contains("read_record(&raws[1])"));
-        let take = checkpoint.split("unsafe fn take_home()").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(request.contains("read_record(origin.session, &raws[0])"));
+        assert!(request.contains("read_record(origin.session, &raws[1])"));
+        let take = checkpoint.split("unsafe fn take_home(").nth(1).unwrap().split("\n}").next().unwrap();
         let claim = take.find("ASK.compare_exchange(").expect("the game claims the checked request");
         assert!(take.find("origin.stamp(ask) != pending").unwrap() < claim, "the pending request owns this session");
         assert!(take.find("LOADING.load(").unwrap() < claim, "a load leaves the request queued");
         let start = take.split("} else {").nth(1).expect("claimed Start");
-        assert!(start.find("block.settled()").unwrap() < start.find("request(true,").unwrap());
+        assert!(start.find("block.settled()").unwrap() < start.find("request(origin, true,").unwrap());
         let returning = take.split("if ask == 3 {").nth(1).unwrap().split("} else").next().unwrap();
-        assert!(returning.contains("CHECKPOINT.lock().clear()"));
+        assert!(returning.contains("let mut checkpoint = CHECKPOINT.lock()") && returning.contains("if origin.live() { checkpoint.clear(); }"));
         let states = include_str!("../runtime/features/states.rs");
         let session = states.split("fn clear_session(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(session.contains("preview::clear()"));
@@ -1116,9 +1116,18 @@ mod tests {
         assert!(!place.contains("is_native_training"));
         let frame = place.split("pub unsafe fn frame(").nth(1).unwrap().split("pub fn look(").next().unwrap();
         assert!(frame.contains("scene::current().is_none()"));
-        assert!(frame.contains("scene::current().is_some()"));
+        let owner = frame.find("origin.filter(|&owner| states::origin_live(owner))").unwrap();
+        assert!(owner < frame.find("scrub(origin, fighter);").unwrap());
+        let request = frame.find("OPEN.take_for(&scene::PRACTICE, origin)").unwrap();
+        assert!(owner < request && request < frame.find("if asked != 0 && engine.session.is_none() && actor_live(actor, who.index())").unwrap());
+        let states = include_str!("../runtime/features/states.rs");
+        assert!(states.contains("scene::receipt() == Some(origin) && !crate::runtime::published::HOT_SWAP_IN_PROGRESS"));
         let chord = recorder.split("unsafe fn chord_step(").nth(1).unwrap().split("unsafe fn begin_playback(").next().unwrap();
         assert!(!chord.contains("is_native_training"));
+        assert!(chord.contains("super::record_place::open(session);"));
+        let open = place.split_once("fn open(origin: scene::Session)").unwrap().1.split_once("\n}").unwrap().0;
+        assert!(open.contains("states::origin_live(origin) && may_open()"));
+        assert!(open.contains("OPEN.post(&scene::PRACTICE, origin, OPEN_RECORD);"));
     }
 
     #[test]
@@ -1141,21 +1150,21 @@ mod tests {
         let poll = place.split("pub unsafe fn poll(").nth(1).unwrap().split("unsafe fn stage(").next().unwrap();
         let cancel = poll.split("Session::Start(mut start) =>").nth(1).unwrap().split("let ready").next().unwrap();
         assert!(cancel.contains("!block") && cancel.contains("!start.live_given") && cancel.contains("StartKind::Record"));
-        assert!(cancel.contains("key::B") && cancel.contains("leave(&mut engine, Leave::Other)"));
+        assert!(cancel.contains("key::B") && cancel.contains("leave(origin, &mut engine, Leave::Other)"));
         let clearing = place.split("fn clear_engine(").nth(1).unwrap().split("pub(super) fn open(").next().unwrap();
-        assert!(clearing.contains("CANCEL_LOAD") && clearing.contains("WAKE.fetch_or") && clearing.contains("abort_warp()"));
+        assert!(clearing.contains("CANCEL_LOAD") && clearing.contains("engine.pending_wake = *slept") && clearing.contains("abort_warp()"));
         let cancel_load = place.split("pub(super) fn load_cancelled()").nth(1).unwrap().split("pub(super) fn session_clear()").next().unwrap();
         assert!(cancel_load.find("CANCEL_LOAD.store").unwrap() < cancel_load.find("if dropped").unwrap());
         let frame = place.split("pub unsafe fn frame(").nth(1).unwrap().split("pub fn look(").next().unwrap();
-        assert!(frame.contains("WAKE.swap") && frame.contains("wake(["));
+        assert!(frame.contains("WAKE.swap") && frame.contains("wake(std::mem::take(&mut engine.pending_wake))"));
         let request = place.split("Act::Request => {").nth(1).unwrap().split("pub unsafe fn frame(").next().unwrap();
-        assert!(request.find("placement::ground(").unwrap() < request.find("change_status_force(").unwrap());
+        assert!(request.find("placement::ground_for(").unwrap() < request.find("change_status_force(").unwrap());
         assert!(!request.contains("status_request("));
         assert!(request.contains("record_place::enter_down("));
         assert!(!request.contains("set_flag("));
         let face = place.split("fn face(&self)").nth(1).unwrap().split("fn set_face(").next().unwrap();
         assert!(face.find("natives::status_kind(").unwrap() < face.find("natives::is_flag(").unwrap());
-        assert!(face.contains("== konst(C::StatusDown)") && face.contains(".then(||"));
+        assert!(face.contains("!= konst(C::StatusDown)") && face.contains(".then(||"));
         let granted = place.split("fn granted(").nth(1).unwrap().split("struct DownAccess").next().unwrap();
         assert!(granted.contains("MOTION_CHANGE_HOOK_OFFSET"));
         assert!(frame.contains("watch.step(who)") && frame.contains("engine.shown.live[who.index()][i]"));
@@ -2206,7 +2215,7 @@ mod tests {
         }
         let place = include_str!("../runtime/features/record_place.rs");
         let target = place.split("pub(super) fn load_target(").nth(1).unwrap().split("pub(super) fn load_cancelled()").next().unwrap();
-        assert!(target.contains("leave(&mut engine, Leave::Other)"));
+        assert!(target.contains("leave(origin, &mut engine, Leave::Other)"));
     }
 
     fn answer(ticket: u32, x: Option<f32>) -> Box<Answer> {
@@ -2259,7 +2268,7 @@ mod tests {
         // The worker's answer has no pair: the picker that still waits for that visit puts the fighters back.
         let failed = place.split("record_place::take_answer(&mut engine.answer, ticket)").nth(1).unwrap()
             .split("Some(None) => {").nth(1).unwrap().split("return;").next().unwrap();
-        assert!(failed.find("record_place::write_not_saved(").unwrap() < failed.find("leave(&mut engine, Leave::Cancel);").unwrap());
+        assert!(failed.find("record_place::write_not_saved(").unwrap() < failed.find("leave(origin, &mut engine, Leave::Cancel);").unwrap());
         assert!(failed.contains("// restriction: place-save-write"));
         let host = include_str!("../runtime/features/recording_host.rs");
         let commit = host.split("fn place_commit(").nth(1).unwrap().split("\n}").next().unwrap();
@@ -2277,8 +2286,12 @@ mod tests {
         for gone in ["Surfaces", "Discovery", "NativeSource", "AtomicU32", "Mailbox", "BoxHandoff"] {
             assert!(!place.contains(gone), "{gone}");
         }
-        // The statics of `main` `a945b0c1`, and no more.
-        assert_eq!(place.matches("\nstatic ").count(), 12);
+        // The original picker state plus its two role-specific sleep handbacks, with no second outline.
+        assert!(place.contains("static SLEEP: [placement::SleepLoan; 2] = [const { placement::SleepLoan::new() }; 2];"));
+        let statics: Vec<_> = place.lines().filter_map(|line| line.strip_prefix("static "))
+            .map(|line| line.split_once(':').unwrap().0).collect();
+        assert_eq!(statics, ["OPEN", "PAGES", "HOLDING", "ACTIVE", "WATCHING", "LOAD_ACTIVE", "CLEAR",
+            "CANCEL_LOAD", "WAKE", "SLEEP", "INSTALLED", "SHOWN", "ENGINE"]);
         // Each box has one writer, a worker function; no fighter frame empties or drops one.
         assert_eq!(place.matches("&mut engine.asked").count() + place.matches("engine.asked = ").count(), 1);
         assert_eq!(place.matches("core::mem::replace(&mut engine.answer").count() + place.matches("engine.answer = ").count(), 1);
@@ -2358,19 +2371,17 @@ mod tests {
         let place = include_str!("../runtime/features/record_place.rs");
         let frame = place.split("pub unsafe fn frame(").nth(1).unwrap().split("pub fn look(").next().unwrap();
         let closed = frame.split("Outcome::Closed => {").nth(1).unwrap().split("Outcome::Start").next().unwrap();
-        assert!(closed.contains("leave(&mut engine, Leave::Cancel)"));
+        assert!(closed.contains("leave(origin, &mut engine, Leave::Cancel)"));
         let leave = place.split("unsafe fn leave(").nth(1).unwrap().split("unsafe fn end(").next().unwrap();
         assert!(leave.contains("record_place::release(") && leave.contains("states::is_loading()"));
-        assert!(leave.contains("placement::restore(") && leave.contains("natives::battle_object_id("));
+        assert!(leave.contains("placement::restore_for(") && leave.contains("actor.object == hold.body()"));
     }
 
     #[test]
     fn guard_juggler_and_placement_hold_through_one_preview_path() {
         let placement = include_str!("../runtime/features/placement.rs");
-        let preview = placement.split("pub(super) unsafe fn preview(").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(preview.contains("hold_at(slot, body, id, at, false)"));
         assert_eq!(placement.matches("crosshair::hold_step(").count(), 1);
-        assert!(include_str!("../runtime/features/edge_juggle.rs").contains("placement::preview("));
+        assert!(include_str!("../runtime/features/edge_juggle.rs").contains("placement::hold_at("));
         assert!(include_str!("../runtime/features/record_place.rs").contains("placement::hold_at("));
     }
 
@@ -2395,10 +2406,10 @@ mod tests {
         let ran = on_frame.split("let result = original(a0, a1, a2, a3, a4, a5, a6, a7);").nth(1).unwrap();
         let gate = ran.find("if origin.is_none() || crate::runtime::scene::receipt() != origin").unwrap();
         let report = ran.find("unsafe { super::placement::ran(a0) };").unwrap();
-        let actuate = ran.find("fighter_frame(a0, receipt)").unwrap();
+        let actuate = ran.find("fighter_frame(a0, receipt, origin)").unwrap();
         assert!(gate < report && report < actuate, "report the native frame only to the admitted practice hold");
         // The hold itself stays the three writes it was: the report changes nothing it does.
-        let hold = placement.split("pub(super) unsafe fn hold(").nth(1).unwrap().split("\n}").next().unwrap();
+        let hold = placement.split("pub(super) unsafe fn hold_for(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(!hold.contains("displaced") && !hold.contains("init_pos"));
         // The placement picker: a landed body is lifted again when its spot is free air by the shared stage rule.
         let place = include_str!("../runtime/features/record_place.rs");
@@ -2571,21 +2582,23 @@ mod tests {
         // are both done, for this stage, form and Training session, with no Training reset since.
         let floors = tech.split("pub(super) unsafe fn floors(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(floors.contains("VIEW.try_lock()?") && !floors.contains(".lock()"));
-        assert!(floors.contains("bind_surface_walk(&mut view, StageEpoch { stage, form, training }, range)"));
+        assert!(floors.contains("bind_surface_walk(origin, &mut view, StageEpoch { stage, form, training }, range)"));
         let bind = tech.split_once("fn bind_surface_walk(").unwrap().1.split_once("\n}").unwrap().0;
-        assert!(bind.contains("RESET.fetch_and(!RESET_OUTLINE") && bind.contains("Surfaces::bind(&mut view.surfaces, epoch)"));
+        assert!(bind.contains("RESET.update(&scene::PRACTICE, origin, |v| v & !RESET_OUTLINE)") && bind.contains("Surfaces::bind(&mut view.surfaces, epoch)"));
         let walk = tech.split_once("fn advance_surface_walk(").unwrap().1.split_once("\n}").unwrap().0;
         assert!(walk.find("view.discovery.walked(&view.surfaces)").unwrap() < walk.find("Found::Done").unwrap());
         let completed = floors.find("if *found != Found::Done").unwrap();
-        assert!(floors.find("*found = advance_surface_walk(").unwrap() < completed);
+        let advanced = floors.find("let scanned = advance_surface_walk(").unwrap();
+        let live = floors.find("if !surface_walk_live(origin, training)").unwrap();
+        assert!(advanced < live && live < completed);
         assert!(completed < floors.find("Some(SurfaceKind::Floor)").unwrap());
         // The walk's native calls stay Tech practice's own: the picker stops at its gate, before anything else.
         let gate = floors.find("if !super::tech_adapter::tech_ready() {\n        return Some(0);").unwrap();
         assert!(gate < floors.find("VIEW.try_lock()").unwrap());
         // A Training reset marks the outline stale in the byte Tech's own reset already has: no static is added.
-        let reset = tech.split("pub fn reset() {").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(reset.contains("RESET.store(RESET_RUN | RESET_OUTLINE"));
-        assert_eq!(tech.matches("\nstatic ").count(), 16);
+        let reset = tech.split("pub fn reset(origin: scene::Session) {").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(reset.contains("RESET.post(&scene::PRACTICE, origin, RESET_RUN | RESET_OUTLINE"));
+        assert!(tech.contains("static RESET: scene::Request = scene::Request::new()"));
     }
 
     #[test]
@@ -2593,8 +2606,8 @@ mod tests {
         let place = include_str!("../runtime/features/record_place.rs");
         assert!(!place.contains("is_native_training") && !place.contains("lobby_active"));
         let frame = place.split("pub unsafe fn frame(").nth(1).unwrap().split("pub fn look(").next().unwrap();
-        let open = frame.split("OPEN.swap(0").nth(1).unwrap();
-        assert!(open.contains("scene::current().is_some()") && open.contains("engine.asked.as_deref()"));
+        let open = frame.split("OPEN.take_for(&scene::PRACTICE, origin)").nth(1).unwrap();
+        assert!(open.contains("actor_live(actor, who.index())") && open.contains("engine.asked.as_deref()"));
     }
 
     /// Operator 2026-11-25, PC2: the Recording › Replays row "opens the SAME picker (no key grid)". The row is an
@@ -3185,7 +3198,7 @@ mod page_body_tests {
         let (before, after) = frame.split_once("if !record_place::page_bodies_present(holds, active)").unwrap();
         assert!(!before.contains("if who == Who::P1 {"));
         let (guard, dispatch) = after.split_once("if who == Who::P1 {").unwrap();
-        assert!(guard.contains("leave(&mut engine, Leave::Other)") && guard.contains("return;"));
+        assert!(guard.contains("leave(origin, &mut engine, Leave::Other)") && guard.contains("return;"));
         assert!(dispatch.contains("record_place::take_answer(") && dispatch.contains("placement::hold_at("));
     }
     }

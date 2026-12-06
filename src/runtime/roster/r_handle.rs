@@ -25,6 +25,7 @@
 use super::observe;
 use crate::engine::compat::fixed::DebugIter;
 use crate::engine::seams::native_fields as fields;
+use crate::runtime::scene;
 use hos_lock::{Mutex, MutexGuard};
 use crate::engine::swap::swap_model::request_bit as bit0;
 use crate::engine::swap::swap_model::ledger::{
@@ -112,7 +113,7 @@ pub(crate) fn record_native(role: Role, requests: &[NativeRequest]) {
 /// `base` is the main image base; the role's ledger is bound to the R the caller proved in this
 /// callback (`bind`).
 pub(crate) unsafe fn acquire(base: usize, role: Role, group: usize, kind: u32, holder: Holder, recipe: ReleaseRecipe,
-    occupancy: &dyn LiveConsumers) -> Result<(), LedgerRefusal> {
+    occupancy: &dyn LiveConsumers, origin: Option<scene::Session>) -> Result<(), LedgerRefusal> {
     let (r, owner, keys, batch, call) = {
         let mut slot = lock(role);
         let Some(handle) = slot.as_mut() else { return Err(LedgerRefusal::UnknownToken); };
@@ -129,7 +130,9 @@ pub(crate) unsafe fn acquire(base: usize, role: Role, group: usize, kind: u32, h
         // view keys without publication, and they are requested on the resource worker, where
         // `publish` (game thread under INSTALL, I4) must not run. Nothing is published for a refused
         // acquisition (nothing is issued).
-        if matches!(holder, Holder::Prefetch(_)) { super::identity_view::publish(r, kind); }
+        if let Some(origin) = origin.filter(|_| matches!(holder, Holder::Prefetch(_))) {
+            super::identity_view::publish(origin, r, kind);
+        }
         let acquire: unsafe extern "C" fn(*mut u8, u32) = std::mem::transmute(base + ACQUIRE_KIND);
         acquire(r as *mut u8, kind);
     }

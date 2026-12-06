@@ -16,7 +16,7 @@
 //!
 //! NOT YET SWITCH-RUN: compiled for the Switch, not run on Eden or the console.
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use hos_lock::Mutex;
 
@@ -48,10 +48,11 @@ mod role_adapter;
 /// The CPU behaviours' state; `None` until `init`.
 static DEPARTED: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn end_practice() {
-    unsafe { release_shield_multiplier(); }
+pub(super) fn end_practice(owner: crate::runtime::scene::Session) {
+    SHIELD_ACCESS.return_loan(|| unsafe { release_shield_multiplier() });
+    clear_taunts(owner);
     DEPARTED.store(true, Ordering::Release);
-    hide_cpu::end_practice();
+    hide_cpu::end_practice(owner);
     forget_player_position();
 }
 
@@ -82,8 +83,7 @@ static DASH_MOTION: AtomicU64 = AtomicU64::new(0);
 static FLASH_EFFECT: AtomicU64 = AtomicU64::new(0);
 /// rc.13 Taunts (`model::taunts`): Player 1's bodies (slot 0, and slot 1 for Nana) with their denied appeals, published by
 /// `taunt_frame` for the transition-term hook.
-static TAUNT_BODY: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
-static TAUNT_MASK: [AtomicU8; 2] = [const { AtomicU8::new(0) }; 2];
+static TAUNTS: [crate::model::taunts::Publication; 2] = [const { crate::model::taunts::Publication::new() }; 2];
 /// The mash hooks and natives were installed.
 static MASH_ON: AtomicBool = AtomicBool::new(false);
 /// `phx::Hash40` of `common`, `shield_dec1` and `shield_recovery1` (the parameter hook compares them).
@@ -250,19 +250,25 @@ fn with<R>(f: impl FnOnce(&mut Cpu) -> R) -> Option<R> {
     let cpu = guard.as_mut()?;
     if DEPARTED.swap(false, Ordering::AcqRel) {
         role_adapter::scene_departed(cpu);
-        hide_cpu::publish(cpu);
+        hide_cpu::publish(crate::runtime::scene::PRACTICE.current(), cpu);
     }
     if crate::runtime::scene::PRACTICE.current().is_some() {
         if let Some(live) = crate::runtime::published::live_if_newer(&ADOPTED) {
             cpu.publish(live.cpu, crate::runtime::published::take_rerolls());
         }
     }
+    adopt_playback(cpu);
     Some(f(cpu))
 }
 
 /// Product launch ownership: no wait on the CPU state from a hook.
 pub(super) fn tech_player_receipt() -> Result<Option<FrameReceipt>, ()> {
     role_adapter::try_player_receipt(|| CPU.try_lock(), try_role_scene().map_err(|_| ()))
+}
+
+/// P1's entry incarnation exists for human control too; the CPU-role table only registers opponents.
+pub(crate) fn pilot_player_frame(frame: FrameReceipt) -> bool {
+    CPU.try_lock().is_some_and(|guard| guard.as_ref().is_some_and(|cpu| cpu.roles.receipt(0) == Some(frame)))
 }
 
 /// Check the lifetime of a copied Tech outline from input without observing native state.
@@ -293,24 +299,26 @@ pub fn forget_hidden_scene() {
 
 /// Numeric native owner id, captured BEFORE any nested entry/body destruction.
 pub fn entry_departed(owner: u32) {
+    let origin = crate::runtime::scene::PRACTICE.current();
+    hide_cpu::entry_departed(owner);
     with(|cpu| {
         role_adapter::entry_departed(cpu, owner);
-        hide_cpu::publish(cpu);
+        hide_cpu::publish(origin, cpu);
     });
-    if owner == 0 { forget_player_position(); unsafe { taunt_frame(0, 0, false) }; }
+    if owner == 0 { forget_player_position(); }
     if owner == 1 || owner == LOBBY_CPU_ENTRY as u32 { super::edge_juggle::practice_cpu::cpu_entry_departed(); }
 }
 
 /// Unconditional scene retirement, including when no save/record lease exists.
 pub fn scene_departed() {
+    let origin = crate::runtime::scene::PRACTICE.current();
     with(|cpu| {
         role_adapter::scene_departed(cpu);
-        hide_cpu::publish(cpu);
+        hide_cpu::publish(origin, cpu);
     });
     hide_cpu::restore();
     forget_player_position();
-    // SAFETY: fighter 0 and accessor 0 read nothing; they clear Player 1's taunt slots.
-    unsafe { taunt_frame(0, 0, false) };
+    if let Some(owner) = origin { clear_taunts(owner); }
 }
 
 fn forget_player_position() {
@@ -383,8 +391,15 @@ pub fn mash_pop(key: FighterKey) {
 }
 
 /// The recorder's state, for the CPU specs that yield to a playback (decisions B5 / N4).
-pub fn set_playback(state: PlaybackState) {
-    with(|cpu| cpu.playback = state);
+static RECORDER_PLAYBACK: crate::runtime::scene::Request = crate::runtime::scene::Request::new();
+
+pub fn set_playback(origin: crate::runtime::scene::Session, state: PlaybackState) {
+    RECORDER_PLAYBACK.post(&crate::runtime::scene::PRACTICE, origin, state.bits());
+}
+
+/// Called with CPU borrowed before a decision can use the recorder's state.
+fn adopt_playback(cpu: &mut Cpu) {
+    cpu.playback = PlaybackState::from_bits(RECORDER_PLAYBACK.peek(&crate::runtime::scene::PRACTICE).unwrap_or(0));
 }
 
 fn admitted_role_scene(scene: Option<Scene>, context: Option<Context>) -> Option<Scene> {
@@ -541,13 +556,14 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
             let receipt = role_adapter::before_frame(cpu, scene, entry);
             let retired = had_roles && !cpu.roles.any();
             if retired {
-                hide_cpu::publish(cpu);
+                hide_cpu::publish(origin, cpu);
             }
             (receipt, retired)
         }).unwrap_or((None, false));
-        if retired { recorder::session_clear(false); }
+        if retired { recorder::session_clear(origin, false); }
         receipt
     });
+    let pilot = unsafe { crate::runtime::p1::incoming(a0, origin.zip(receipt)) };
     // SAFETY: `ORIGINAL_FRAME` holds the guarded original on-frame address (set by `install_frame`).
     let original: OnFrame = unsafe { std::mem::transmute(ORIGINAL_FRAME.load(Ordering::Acquire)) };
     // Package 4, S4-4: the capture observers and the clip preview see the state the game is about to advance.
@@ -557,22 +573,23 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
     if origin.is_none() || crate::runtime::scene::receipt() != origin { return result; }
     unsafe { super::placement::ran(a0) };
     unsafe { crate::runtime::roster::character_roster::mii_hud_portrait::hold_portrait_body(a0) };
-    unsafe { crate::runtime::macros::practice_frame_after(a0) };
+    unsafe { crate::runtime::macros::practice_frame_after(a0, origin) };
     let ready = ensure_consts();
     let _scope = HookScope::enter_hook(HookId::CpuFrame);
     if ready {
         // SAFETY: `a0` is the fighter object the game just ran a frame of.
-        unsafe { fighter_frame(a0, receipt) };
-        unsafe { crate::runtime::features::mashout::frame(a0) };
+        unsafe { fighter_frame(a0, receipt, origin) };
+        unsafe { crate::runtime::features::mashout::frame(a0, origin, receipt) };
         // SPEC-core-06: the hitbox visualizer's pass (a readiness boundary: nothing until boot installed it), after the combo and
         // before the save states (SPEC-core-01 §5.2).
-        unsafe { let _ = super::btt::frame(a0); }
+        unsafe { let _ = super::btt::frame(a0, origin); }
+        let mut kept_cursor = None;
         // Open the live Edge plan before HB1 samples P1 for its first CPU think.
-        unsafe { super::edge_juggle::frame(a0) };
-        unsafe { crate::runtime::features::hitbox::frame(a0) };
+        unsafe { super::edge_juggle::frame(a0, origin) };
+        unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };
         // Product hold/restore uses the existing post-native seam and fresh lifetime receipt.
-        unsafe { super::tech_adapter::frame(a0, receipt) };
-        unsafe { crate::runtime::features::tech::frame(a0) };
+        unsafe { super::tech_adapter::frame(a0, receipt, origin) };
+        unsafe { crate::runtime::features::tech::frame(a0, origin) };
         // S0 research only, after the ordinary hide and practice-game passes.
         #[cfg(feature = "diag")]
         unsafe {
@@ -588,24 +605,26 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
             && unsafe { ((a0 + FIGHTER_KIND_FIELD) as *const i32).read() } != konst(C::KindNana);
         if primary_p1 {
             let want_camera = super::btt_camera::update_placement();
-            unsafe { super::btt_camera::frame(want_camera) };
+            unsafe { super::btt_camera::frame(origin, want_camera) };
         }
         // The Eggs-ercise CPU target's player tag: the game turns its flag off for the placed CPU, so when the pass just run asked
-        // for it (`hide_cpu::keep_cursor`) the flag is written on again, the one write after the placement.
-        unsafe { hide_cpu::write_kept_cursor(a0, konst(C::WorkFlagCursor)) };
+        // for it, the flag is written on again, the one write after the placement.
+        if let (Some(accessor), Some(frame), Some(session)) = (kept_cursor, receipt, origin) {
+            unsafe { hide_cpu::write_kept_cursor(FrameOwner { session, frame, accessor }, konst(C::WorkFlagCursor)) };
+        }
         // Package 3: the save-state step runs on the same per-fighter callback, after the CPU's.
         {
             let _state = HookScope::enter_hook(HookId::StateFrame);
-            crate::runtime::features::states::frame(a0);
+            crate::runtime::features::states::frame(a0, origin);
         }
-        unsafe { super::record_place::frame(a0) };
+        unsafe { super::record_place::frame(a0, origin) };
         if primary_p1 {
-            unsafe { super::lockon::update_practice_items(a0) };
+            unsafe { super::lockon::update_practice_items(a0, origin) };
         }
         // Package 6: the CPU-as-P1 fallback's step (nothing when the pilot is absent-and-not-installed or present).
-        unsafe { crate::runtime::p1::frame(a0) };
+        unsafe { crate::runtime::p1::frame(pilot) };
         // Package 6: Player 1's body refreshes the waiting-room practice entry lease, once per game frame.
-        unsafe { crate::runtime::lobby::frame(a0) };
+        unsafe { crate::runtime::lobby::frame(a0, origin) };
     }
     result
 }
@@ -619,7 +638,7 @@ fn primary_entry(lobby: bool) -> u8 {
     }
 }
 
-unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
+unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: Option<crate::runtime::scene::Session>) {
     if fighter == 0 {
         return;
     }
@@ -635,36 +654,39 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
         with(|cpu| role_adapter::current_frame(cpu, scene_now, receipt)).unwrap_or(false));
     if entry == 0 {
         // A disabled override returns the borrowed parameter within practice.
-        damage_multiplier_frame(training);
+        let Some(origin) = origin else { return };
+        damage_multiplier_frame(origin, training);
         // rc.13 Taunts: also outside Training, where it publishes "deny nothing".
-        taunt_frame(fighter, accessor, training && current_frame);
+        taunt_frame(fighter, accessor, origin, training && current_frame);
         // The player entry: remember where it stands (a body's In / Out is relative to it).
         if training && current_frame {
             frame_advantage(accessor);
             // SPEC-input-06: the frame strip's frame (nothing unless the display is enabled and On).
-            crate::runtime::features::input_display::sample_frame(accessor);
+            crate::runtime::features::input_display::sample_frame(accessor, origin);
             PLAYER_X.store(natives::pos_x(accessor).to_bits(), Ordering::Relaxed);
             mash_player_position(accessor);
             // Fix round 2026-11-23, F3: Player 1's fighter is red while its own take is open.
-            recorder::tint_player(accessor);
+            recorder::tint_player(origin, accessor);
         }
         return;
     }
     if !training {
         let cleared = with(|cpu| {
+            if crate::runtime::scene::PRACTICE.current().is_some_and(|owner| Some(owner) != origin) { return false; }
             let any = cpu.roles.any();
             if any {
                 cpu.clear_session();
-                hide_cpu::publish(cpu);
+                hide_cpu::publish(origin, cpu);
             }
             any
         });
         // Package 4's session state (recorder, chords, notices) goes with it; outside the CPU lock.
         if cleared == Some(true) {
-            recorder::session_clear(false);
+            recorder::session_clear(origin, false);
         }
         return;
     }
+    let Some(session) = origin.filter(|s| crate::runtime::scene::receipt() == Some(*s)) else { return };
     let Some(receipt) = receipt.filter(|_| current_frame) else { return };
     let scene = scene_now.unwrap_or(Scene::Training);
     let lobby = scene == Scene::Lobby;
@@ -676,8 +698,10 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
     };
     if !is_cpu_role(scene, entry, reset_hub::cpu_operated(fighter), cpus) {
         with(|cpu| {
-            cpu.roles.forget(accessor);
-            hide_cpu::publish(cpu);
+            if crate::runtime::scene::PRACTICE.owns(session) && cpu.roles.current(receipt) {
+                cpu.roles.forget(accessor);
+                hide_cpu::publish(Some(session), cpu);
+            }
         });
         return;
     }
@@ -703,10 +727,10 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
     let practice_owned = super::mashout::owns_cpu(accessor)
         || super::edge_juggle::suspends_cpu_settings(key)
         || key.entry == primary_entry(lobby) && super::btt_camera::placing();
-    let trap = super::edge_juggle::trap_options(accessor);
+    let trap = super::edge_juggle::trap_options(session, accessor);
 
     let out = with(|cpu| {
-        if !cpu.roles.set(receipt, accessor, key) { return None; }
+        if !crate::runtime::scene::PRACTICE.owns(session) || !cpu.roles.set(receipt, accessor, key) { return None; }
         let facts = FrameFacts {
             status,
             prev_status,
@@ -721,7 +745,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
             falling,
             reserve_dive,
             penalty_disabled,
-            request: hide_cpu::REQUEST.load(Ordering::Acquire),
+            request: hide_cpu::requested(),
         };
         cpu.fighters[key.index()].kind = kind;
         // A save state loading is package 3's fact (`states::is_loading`, the load machine's own flag).
@@ -741,8 +765,12 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
             _ if practice_owned => cpu.practice_frame(key),
             _ => cpu.frame(key, &facts),
         };
-        hide_cpu::publish_frame(cpu, key, accessor);
-        Some(out)
+        let sample_id = hide_cpu::needs_id(cpu, key);
+        if !sample_id {
+            cpu.fighters[key.index()].object_id = None;
+            hide_cpu::publish(Some(session), cpu);
+        }
+        Some((out, sample_id))
     }).flatten();
     cpu_event_on_change!(
         ev::ROLE,
@@ -762,7 +790,9 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
     );
     #[cfg(feature = "diag")]
     cursor_probe(key, accessor);
-    if let Some(out) = out {
+    if let Some((out, sample_id)) = out {
+        let owner = FrameOwner { session, frame: receipt, accessor };
+        if sample_id { owner.publish_hidden_id(key); }
         cpu_event_on_change!(
             ev::HIDE,
             key.index(),
@@ -772,9 +802,9 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
             key.partner,
             out.vanish,
             crate::model::cpu::hide::tag(out.vanish),
-            hide_cpu::panels()
+            hide_cpu::panels(Some(session))
         );
-        apply(accessor, out);
+        let _ = apply(owner, out);
     }
     #[cfg(feature = "diag")]
     counts::report_if_due();
@@ -880,89 +910,157 @@ unsafe fn tech_facts(accessor: usize, status: i32, primary: bool) -> TechFacts {
     tech
 }
 
+/// The original practice and native fighter entry that produced this decision.
+#[derive(Clone, Copy)]
+pub(crate) struct FrameOwner {
+    pub(crate) session: crate::runtime::scene::Session,
+    frame: FrameReceipt,
+    accessor: usize,
+}
+
+impl FrameOwner {
+    /// Capture before stock can destroy or replace the body. Keep ordinary role policy at decision time.
+    #[inline(never)]
+    pub(super) fn capture(accessor: usize) -> Option<Self> {
+        let session = crate::runtime::scene::PRACTICE.current()?;
+        let guard = CPU.try_lock()?;
+        let cpu = guard.as_ref()?;
+        let key = cpu.roles.find(Some(cpu.scene), accessor)?;
+        let frame = cpu.roles.receipt(i32::from(key.entry))?;
+        drop(guard);
+        (crate::runtime::scene::receipt() == Some(session)).then_some(Self { session, frame, accessor })
+    }
+
+    /// Called only for a hidden fighter. No game getter runs under the CPU mutex.
+    unsafe fn publish_hidden_id(self, key: FighterKey) {
+        let Some(accessor) = self.accessor() else { return };
+        let id = natives::battle_object_id(accessor);
+        if crate::runtime::scene::receipt() != Some(self.session) { return; }
+        let Some(mut guard) = CPU.try_lock() else { return };
+        let Some(cpu) = guard.as_mut() else { return };
+        if crate::runtime::scene::PRACTICE.owns(self.session) && cpu.roles.owns_accessor(self.frame, accessor)
+            && cpu.roles.accessor_of(Some(cpu.scene), key) == Some(accessor) && hide_cpu::needs_id(cpu, key) {
+            cpu.fighters[key.index()].object_id = Some(id);
+            hide_cpu::publish(Some(self.session), cpu);
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn body_slot(self) -> Option<usize> {
+        let guard = CPU.try_lock()?;
+        let cpu = guard.as_ref()?;
+        cpu.roles.owns_accessor(self.frame, self.accessor).then_some(())?;
+        Some(cpu.roles.find(Some(cpu.scene), self.accessor)?.index())
+    }
+
+    fn role(self) -> Option<FighterKey> {
+        let key = role_of(self.accessor()?)?;
+        self.accessor().map(|_| key)
+    }
+
+    fn decide<T>(self, decision: impl FnOnce(&mut Cpu) -> T) -> Option<T> {
+        let mut guard = CPU.try_lock()?;
+        let cpu = guard.as_mut()?;
+        (crate::runtime::scene::PRACTICE.owns(self.session) && cpu.roles.owns_accessor(self.frame, self.accessor))
+            .then(|| { adopt_playback(cpu); decision(cpu) })
+    }
+
+    #[inline(never)]
+    pub(crate) fn accessor(self) -> Option<usize> {
+        if crate::runtime::scene::receipt() != Some(self.session) { return None; }
+        let current = CPU.try_lock().is_some_and(|guard| guard.as_ref().is_some_and(|cpu|
+            cpu.roles.owns_accessor(self.frame, self.accessor)));
+        (current && crate::runtime::scene::PRACTICE.owns(self.session)).then_some(self.accessor)
+    }
+}
+
 /// Do what the frame asked, with no lock held: the core's own requests, then each feature's, each behind its
 /// own install flag.
-unsafe fn apply(accessor: usize, out: FrameOut) {
-    hide_cpu::apply(accessor, out.vanish, [konst(C::WorkFlagCursor), konst(C::WorkFlagNameCursor)]);
+unsafe fn apply(owner: FrameOwner, out: FrameOut) -> Option<()> {
+    hide_cpu::apply(owner, out.vanish, [konst(C::WorkFlagCursor), konst(C::WorkFlagNameCursor)])?;
     if let Some(value) = out.stale_flag {
         let flag = konst(C::WorkFlagDisableEscapePenalty);
         if flag != UNRESOLVED {
-            natives::set_flag(accessor, value, flag);
+            natives::set_flag(owner.accessor()?, value, flag);
         }
         cpu_event!("stale_flag value={value} resolved={}", flag != UNRESOLVED);
     }
-    apply_defence(accessor, &out);
+    apply_defence(owner, &out)?;
     if let Some(status) = out.request_status {
-        cpu_event!("request_status status={status} from={}", natives::status_kind(accessor));
-        natives::change_status_request(accessor, status);
+        cpu_event!("request_status status={status} from={}", natives::status_kind(owner.accessor()?));
+        natives::change_status_request(owner.accessor()?, status);
     }
-    apply_mash(accessor, &out);
-    apply_tech(accessor, &out);
+    apply_mash(owner, &out)?;
+    apply_tech(owner, &out)?;
     // A playback request goes straight to the recorder (package 4's `request_playback`): the one path.
     if let Some(start) = out.playback {
-        recorder::request_playback(start);
+        recorder::request_playback(owner, start);
         cpu_event!("playback_request slot={} ledge={}", start.slot, start.ledge);
     }
+    Some(())
 }
 
 /// SPEC-cpu-02: the clatter.
-unsafe fn apply_defence(accessor: usize, out: &FrameOut) {
+unsafe fn apply_defence(owner: FrameOwner, out: &FrameOut) -> Option<()> {
     if !DEFENCE_ON.load(Ordering::Acquire) {
-        return;
+        return Some(());
     }
     if let Some(delta) = out.clatter {
-        cpu_event!("clatter delta={delta:.3} status={}", natives::status_kind(accessor));
-        natives::add_clatter_time(accessor, delta);
+        cpu_event!("clatter delta={delta:.3} status={}", natives::status_kind(owner.accessor()?));
+        natives::add_clatter_time(owner.accessor()?, delta);
         let attributes = CLATTER_EFFECT_ATTRIBUTES.load(Ordering::Acquire);
         if attributes != 0 {
-            natives::req_on_joint(accessor, hash40("sys_clatter"), hash40("hip"), 1.0, attributes);
+            natives::req_on_joint(owner.accessor()?, hash40("sys_clatter"), hash40("hip"), 1.0, attributes);
         }
     }
+    Some(())
 }
 
 /// SPEC-cpu-01: the fast fall.
-unsafe fn apply_mash(accessor: usize, out: &FrameOut) {
+unsafe fn apply_mash(owner: FrameOwner, out: &FrameOut) -> Option<()> {
     if !MASH_ON.load(Ordering::Acquire) {
-        return;
+        return Some(());
     }
     if out.fast_fall {
-        cpu_event!("fast_fall from={}", natives::status_kind(accessor));
+        cpu_event!("fast_fall from={}", natives::status_kind(owner.accessor()?));
         let dive = konst(C::WorkFlagReserveDive);
         if dive != UNRESOLVED {
-            natives::set_flag(accessor, true, dive);
+            natives::set_flag(owner.accessor()?, true, dive);
         }
         let attribute = konst(C::EffectConcludeStatus);
         if attribute != UNRESOLVED {
-            let pos = [natives::pos_x(accessor), natives::pos_y(accessor), 0.0];
-            natives::effect_req(accessor, FLASH_EFFECT.load(Ordering::Acquire), &pos, &[0.0; 3], 2.0, (0, 0, true, attribute));
+            let pos = [natives::pos_x(owner.accessor()?), natives::pos_y(owner.accessor()?), 0.0];
+            natives::effect_req(owner.accessor()?, FLASH_EFFECT.load(Ordering::Acquire), &pos, &[0.0; 3], 2.0, (0, 0, true, attribute));
         }
     }
+    Some(())
 }
 
 /// SPEC-cpu-04: the forced status, the cursor and the hidden model and effects of a tech animation.
-unsafe fn apply_tech(accessor: usize, out: &FrameOut) {
+unsafe fn apply_tech(owner: FrameOwner, out: &FrameOut) -> Option<()> {
     if !TECH_ON.load(Ordering::Acquire) {
-        return;
+        return Some(());
     }
     if let Some(status) = out.force_status {
-        cpu_event!("force_status status={status} from={}", natives::status_kind(accessor));
-        natives::change_status_force(accessor, status, true);
+        cpu_event!("force_status status={status} from={}", natives::status_kind(owner.accessor()?));
+        natives::change_status_force(owner.accessor()?, status, true);
     }
     let cursor = konst(C::WorkFloatCursorOffsetY);
     if let (Some(value), true) = (out.hide.cursor, cursor != UNRESOLVED) {
         cpu_event!("hide cursor={value:.1}");
-        natives::set_float(accessor, value, cursor);
+        natives::set_float(owner.accessor()?, value, cursor);
     }
     if let Some(visible) = out.hide.model_visible {
         cpu_event!("hide model_visible={visible}");
-        natives::set_whole(accessor, visible);
+        natives::set_whole(owner.accessor()?, visible);
     }
     if out.hide.hide_effects {
-        cpu_event!("hide effects status={}", natives::status_kind(accessor));
+        cpu_event!("hide effects status={}", natives::status_kind(owner.accessor()?));
         for effect in &TECH_EFFECTS {
-            natives::set_visible_kind(accessor, effect.load(Ordering::Acquire), false);
+            natives::set_visible_kind(owner.accessor()?, effect.load(Ordering::Acquire), false);
         }
     }
+    Some(())
 }
 /// Replace the on-frame vtable slot with the wrapper. Only after the slot and the original passed
 /// their guards (`boot`).
@@ -982,30 +1080,30 @@ pub fn install_frame() {
 pub unsafe fn cpu_sdi_hook(accessor: usize, out: *mut [f32; 2]) -> u64 {
     let _scope = HookScope::enter_hook(HookId::CpuSdi);
     bump(counts_index::SDI);
-    if let Some(key) = role_of(accessor) {
+    if let Some((owner, key)) = FrameOwner::capture(accessor).and_then(|owner| Some((owner, owner.role()?))) {
         let cpu_x = natives::pos_x(accessor);
-        match with(|cpu| cpu.sdi_query(key, player_x(), cpu_x)) {
-            Some(SdiAnswer::Input(x, y)) => {
+        match owner.decide(|cpu| cpu.sdi_query(key, player_x(), cpu_x)) {
+            Some(SdiAnswer::Input(x, y)) if owner.accessor().is_some() => {
                 *out = [x, y];
                 cpu_event_rearm!(ev::SDI_NONE, key.index());
                 cpu_event!("sdi_input entry={} x={x:.3} y={y:.3}", key.entry);
                 return 1;
             }
-            Some(SdiAnswer::NoInput) => {
+            Some(SdiAnswer::NoInput) if owner.accessor().is_some() => {
                 cpu_event_on_change!(ev::SDI_NONE, key.index(), Some(0), "sdi_none entry={}", key.entry);
                 return 0;
             }
-            Some(SdiAnswer::Native) | None => {}
+            _ => {}
         }
     }
     call_original!(accessor, out)
 }
 
-fn air_dodge_stick(accessor: usize) -> Option<(f32, f32)> {
-    let key = role_of(accessor)?;
+fn air_dodge_stick(owner: FrameOwner) -> Option<(f32, f32)> {
+    let key = owner.role()?;
     // SAFETY: `accessor` is a CPU body the frame wrapper registered; the native is a guarded site.
-    let cpu_x = unsafe { natives::pos_x(accessor) };
-    let answer = with(|cpu| cpu.air_dodge_stick(key, player_x(), cpu_x)).flatten();
+    let cpu_x = unsafe { natives::pos_x(owner.accessor()?) };
+    let answer = owner.decide(|cpu| cpu.air_dodge_stick(key, player_x(), cpu_x)).flatten();
     match answer {
         Some((x, y)) => cpu_event_on_change!(
             ev::AIRDODGE,
@@ -1017,7 +1115,7 @@ fn air_dodge_stick(accessor: usize) -> Option<(f32, f32)> {
         ),
         None => cpu_event_rearm!(ev::AIRDODGE, key.index()),
     }
-    answer
+    answer.filter(|_| owner.accessor().is_some())
 }
 
 /// `ControlModule::get_stick_x(accessor)`: the air-dodge direction out of hitstun.
@@ -1025,8 +1123,10 @@ fn air_dodge_stick(accessor: usize) -> Option<(f32, f32)> {
 pub unsafe fn cpu_stick_x_hook(accessor: usize) -> f32 {
     let _scope = HookScope::enter_hook(HookId::CpuStickX);
     bump(counts_index::STICK_X);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    air_dodge_stick(accessor).map_or(original, |(x, _)| x)
+    let Some(owner) = incoming else { return original };
+    air_dodge_stick(owner).map_or(original, |(x, _)| x)
 }
 
 /// `ControlModule::get_stick_y(accessor)`: the same pick as x for the episode. Crouch (SPEC-cpu-06)
@@ -1035,18 +1135,20 @@ pub unsafe fn cpu_stick_x_hook(accessor: usize) -> f32 {
 pub unsafe fn cpu_stick_y_hook(accessor: usize) -> f32 {
     let _scope = HookScope::enter_hook(HookId::CpuStickY);
     bump(counts_index::STICK_Y);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    if let Some((_, y)) = air_dodge_stick(accessor) {
+    let Some(owner) = incoming else { return original };
+    if let Some((_, y)) = air_dodge_stick(owner) {
         return y;
     }
     // Crouch answers when the air-dodge direction does not (SPEC-cpu-06 section 4).
-    let Some(key) = role_of(accessor) else { return original };
-    let crouch = with(|cpu| cpu.crouch_stick(key)).flatten();
+    let Some(key) = owner.role() else { return original };
+    let crouch = owner.decide(|cpu| cpu.crouch_stick(key)).flatten();
     match crouch {
         Some(y) => cpu_event_on_change!(ev::CROUCH, key.index(), Some(u64::from(y.to_bits())), "crouch entry={} y={y:.3}", key.entry),
         None => cpu_event_rearm!(ev::CROUCH, key.index()),
     }
-    crouch.unwrap_or(original)
+    crouch.filter(|_| owner.accessor().is_some()).unwrap_or(original)
 }
 
 /// `ControlModule::start_clatter(accessor, initial, auto, manual, a, b, c, d)`: remember the manual
@@ -1091,36 +1193,45 @@ pub unsafe fn cpu_clatter_start_hook(
 pub unsafe fn cpu_transition_term_hook(accessor: usize, term: i32) -> bool {
     let _scope = HookScope::enter_hook(HookId::CpuTransitionTerm);
     bump(counts_index::TRANSITION_TERM);
+    let cliff_climb = term == konst(C::TermContCliffClimb);
+    let owner = if cliff_climb { FrameOwner::capture(accessor) } else { None };
+    let appeal = if cliff_climb { None } else { taunt_publisher(accessor, term) };
     let original = call_original!(accessor, term);
     if !original {
         return original;
     }
-    if term != konst(C::TermContCliffClimb) {
-        return !taunt_denied(accessor, term);
+    if !cliff_climb {
+        return !appeal.is_some_and(|(origin, slot)| taunt_denied(accessor, term, origin, slot));
     }
-    if let Some(options) = super::edge_juggle::trap_options(accessor) {
-        return trap_climb(accessor, term, original, options).unwrap_or(original);
+    let Some(owner) = owner.filter(|owner| owner.accessor().is_some()) else { return original };
+    if let Some(options) = super::edge_juggle::trap_options(owner.session, accessor) {
+        return trap_climb(owner, term, original, options).unwrap_or(original);
     }
-    if super::edge_juggle::trap_inactive(accessor) {
+    if owner.accessor().is_none() || super::edge_juggle::trap_inactive(accessor) {
         return original;
     }
-    let Some(key) = role_of(accessor) else { return original };
+    let Some(key) = owner.role() else { return original };
     let status = natives::status_kind(accessor);
+    if owner.accessor().is_none() { return original; }
     let owed = crate::engine::rr_host::slot_owed();
-    let answer = with(|cpu| cpu.ledge_transition_term(key, status, term, original, owed)).unwrap_or(original);
-    let released = answer && with(|cpu| cpu.fighters[key.index()].ledge.bound_released()).unwrap_or(false);
+    let decision = owner.decide(|cpu| {
+        let answer = cpu.ledge_transition_term(key, status, term, original, owed);
+        (answer, answer && cpu.fighters[key.index()].ledge.bound_released())
+    });
+    let Some((answer, released)) = decision.filter(|_| owner.accessor().is_some()) else { return original };
     climb_answer(key, status, answer, released)
 }
 
-unsafe fn trap_climb(accessor: usize, term: i32, original: bool, options: crate::model::cpu::settings::Weights<10>) -> Option<bool> {
+unsafe fn trap_climb(owner: FrameOwner, term: i32, original: bool, options: crate::model::cpu::settings::Weights<10>) -> Option<bool> {
     let scene = try_role_scene().ok()?;
+    let accessor = owner.accessor()?;
     let status = natives::status_kind(accessor);
-    let (key, answer, released) = {
-        let mut guard = CPU.try_lock()?;
-        let cpu = guard.as_mut()?;
+    owner.accessor()?;
+    let (key, answer, released) = owner.decide(|cpu| {
         let key = role_adapter::role(cpu, scene, accessor)?;
-        (key, cpu.trap_transition_term(key, status, term, original, options), cpu.fighters[key.index()].ledge.bound_released())
-    };
+        Some((key, cpu.trap_transition_term(key, status, term, original, options), cpu.fighters[key.index()].ledge.bound_released()))
+    })??;
+    owner.accessor()?;
     Some(climb_answer(key, status, answer, released))
 }
 
@@ -1135,28 +1246,45 @@ fn climb_answer(key: FighterKey, status: i32, answer: bool, released: bool) -> b
     answer
 }
 
-/// rc.13 Taunts: `term` is an appeal this Player 1 body may not start now (the table `taunt_frame` published). No lock,
-/// no native call: the hook answers every body's every query.
-fn taunt_denied(accessor: usize, term: i32) -> bool {
+/// Capture the publishing P1 slot before stock runs. Nana publishes separately
+/// from the leader and need not have the leader's role-table entry.
+fn taunt_publisher(accessor: usize, term: i32) -> Option<(crate::runtime::scene::Session, usize)> {
     let terms = [C::TermContAppealU, C::TermContAppealS, C::TermContAppealLw].map(konst);
-    (0..2).any(|slot| {
-        TAUNT_BODY[slot].load(Ordering::Acquire) == accessor
-            && crate::model::taunts::denies(terms, TAUNT_MASK[slot].load(Ordering::Acquire), term)
-    })
+    if accessor == 0 || !crate::model::taunts::denies(terms, u8::MAX, term) { return None; }
+    let origin = crate::runtime::scene::receipt()?;
+    let slot = TAUNTS.iter().position(|row| row.read().is_some_and(|body| body.origin == origin.serial() && body.accessor == accessor))?;
+    Some((origin, slot))
+}
+
+/// A true stock answer may be denied by the latest mask of that same body and practice.
+fn taunt_denied(accessor: usize, term: i32, origin: crate::runtime::scene::Session, slot: usize) -> bool {
+    let terms = [C::TermContAppealU, C::TermContAppealS, C::TermContAppealLw].map(konst);
+    TAUNTS[slot].read().is_some_and(|body| body.origin == origin.serial() && body.accessor == accessor
+        && crate::model::taunts::denies(terms, body.mask, term))
+        && crate::runtime::scene::receipt() == Some(origin)
+}
+
+/// Retirement clears the publication without using a fighter or a native WorkModule read.
+fn clear_taunts(owner: crate::runtime::scene::Session) {
+    for (_slot, row) in TAUNTS.iter().enumerate() {
+        row.retire(owner.serial());
+        cpu_event_on_change!(ev::TAUNT, _slot, Some(0), "taunts entry=0 slot={_slot} kind={} mask=0 practice=false", UNRESOLVED);
+    }
 }
 
 /// rc.13 Taunts: publish this Player 1 body (slot 1 for Nana) and its denied appeals for the transition-term hook, once per
 /// frame; `accessor` 0 forgets both bodies. `practice` is the frame wrapper's own scene test: anywhere else the mask is 0.
-unsafe fn taunt_frame(fighter: usize, accessor: usize, practice: bool) {
+unsafe fn taunt_frame(fighter: usize, accessor: usize, origin: crate::runtime::scene::Session, practice: bool) {
     let kind = if fighter == 0 { UNRESOLVED } else { ((fighter + FIGHTER_KIND_FIELD) as *const i32).read() };
     let flag = konst(C::KirbyFlagCopy);
     let hat = practice && kind == konst(C::KindKirby) && flag != UNRESOLVED && natives::is_flag(accessor, flag);
     let on = !practice || with(|cpu| cpu.settings.taunts).unwrap_or(true);
     let mask = crate::model::taunts::denied_mask(on, practice, hat);
     let slots = if accessor == 0 { 0..2 } else { let s = usize::from(kind == konst(C::KindNana)); s..s + 1 };
+    if crate::runtime::scene::receipt() != Some(origin) { return; }
     for slot in slots {
-        TAUNT_BODY[slot].store(accessor, Ordering::Release);
-        TAUNT_MASK[slot].store(mask, Ordering::Release);
+        TAUNTS[slot].publish(crate::model::taunts::Body { origin: origin.serial(), accessor, mask },
+            || crate::runtime::scene::PRACTICE.owns(origin));
         cpu_event_on_change!(ev::TAUNT, slot, Some(u64::from(mask)), "taunts entry=0 slot={slot} kind={kind} mask={mask} practice={practice}");
     }
 }
@@ -1174,12 +1302,15 @@ pub fn set_tech_on(on: bool) {
 pub unsafe fn cpu_motion_change_hook(accessor: usize, motion: u64, a: f32, b: f32, c: bool, d: f32, e: bool, f: bool) -> u64 {
     let _scope = HookScope::enter_hook(HookId::CpuMotionChange);
     bump(counts_index::MOTION_CHANGE);
-    let asked = motion;
-    let motion = role_of(accessor).and_then(|key| with(|cpu| cpu.substitute_motion(key, motion))).unwrap_or(motion);
-    if motion != asked {
-        cpu_event!("motion_substitute from={asked:#x} to={motion:#x} status={}", natives::status_kind(accessor));
-    }
-    call_original!(accessor, motion, a, b, c, d, e, f)
+    let replacement = FrameOwner::capture(accessor).and_then(|owner| {
+        let key = owner.role()?;
+        let replacement = owner.decide(|cpu| cpu.substitute_motion(key, motion))?;
+        if replacement == motion { return None; }
+        let accessor = owner.accessor()?;
+        cpu_event!("motion_substitute from={motion:#x} to={replacement:#x} status={}", natives::status_kind(accessor));
+        owner.accessor().map(|_| replacement)
+    });
+    call_original!(accessor, replacement.unwrap_or(motion), a, b, c, d, e, f)
 }
 
 /// `CameraModule::req_quake_pos(accessor, kind, pos)`: no shake for a CPU in the missed-tech status
@@ -1189,19 +1320,14 @@ pub unsafe fn cpu_quake_pos_hook(accessor: usize, kind: i32, pos: *const [f32; 3
     let _scope = HookScope::enter_hook(HookId::CpuQuakePos);
     bump(counts_index::QUAKE_POS);
     let none = konst(C::QuakeKindNone);
-    let kind = match role_of(accessor) {
-        Some(_) if none != UNRESOLVED => {
-            let status = natives::status_kind(accessor);
-            if with(|cpu| cpu.quake_suppressed(status)).unwrap_or(false) {
-                cpu_event!("quake_suppressed status={status} kind={kind}");
-                none
-            } else {
-                kind
-            }
-        }
-        _ => kind,
-    };
-    call_original!(accessor, kind, pos)
+    let replacement = FrameOwner::capture(accessor).filter(|_| none != UNRESOLVED).and_then(|owner| {
+        owner.role()?;
+        let status = natives::status_kind(owner.accessor()?);
+        if !owner.decide(|cpu| cpu.quake_suppressed(status))? { return None; }
+        cpu_event!("quake_suppressed status={status} kind={kind}");
+        owner.accessor().map(|_| none)
+    });
+    call_original!(accessor, replacement.unwrap_or(kind), pos)
 }
 
 // ---- SPEC-cpu-05 hooks ----------------------------------------------------------------------------------
@@ -1209,6 +1335,9 @@ pub unsafe fn cpu_quake_pos_hook(accessor: usize, kind: i32, pos: *const [f32; 3
 /// The game's `CommonParams` object, captured when the game fills it from its parameter file (0 until then).
 static COMMON_PARAMS: AtomicUsize = AtomicUsize::new(0);
 // Every loader fill invalidates the previous object before the game initializes the new one.
+static SHIELD_ACCESS: super::native_loan::BorrowAccess = super::native_loan::BorrowAccess::new();
+static COMMON_FILL: AtomicU64 = AtomicU64::new(0);
+static BORROW_FILL: AtomicU64 = AtomicU64::new(0);
 static SHIELD_ORIGINAL: super::native_loan::Word = super::native_loan::Word::new();
 
 /// Inline hook on the `mov x19, x0` of the function that fills `CommonParams`: x0 is the object.
@@ -1216,8 +1345,8 @@ static SHIELD_ORIGINAL: super::native_loan::Word = super::native_loan::Word::new
 pub unsafe fn cpu_common_params_hook(ctx: &mut skyline::hooks::InlineCtx) {
     let _scope = HookScope::enter();
     let params = ctx.registers[0].x() as usize;
-    SHIELD_ORIGINAL.restore(0, || 0, |_| {});
     COMMON_PARAMS.store(params, Ordering::Release);
+    COMMON_FILL.fetch_add(1, Ordering::AcqRel);
     cpu_event!("common_params object={params:#x}");
 }
 
@@ -1230,9 +1359,9 @@ unsafe fn stage_class_now() -> StageClass {
 }
 
 /// Write the fixed centre into the camera manager (`manager + 0xbd0`, three floats of the game's vector).
-unsafe fn write_camera_centre(manager: usize, centre: Option<[f32; 3]>) {
+unsafe fn write_camera_centre(owner: crate::runtime::scene::Session, manager: usize, centre: Option<[f32; 3]>) {
     if let (Some(centre), true) = (centre, manager != 0) {
-        super::btt_camera::write_centre(manager, centre);
+        super::btt_camera::write_centre(owner, manager, centre);
     }
 }
 
@@ -1242,6 +1371,7 @@ unsafe fn write_camera_centre(manager: usize, centre: Option<[f32; 3]>) {
 #[skyline::hook(offset = sites_pkg2::CAMERA_MODE_HOOK_OFFSET, inline)]
 pub unsafe fn cpu_camera_mode_hook(ctx: &mut skyline::hooks::InlineCtx) {
     let _scope = HookScope::enter();
+    let Some(owner) = crate::runtime::scene::receipt() else { return; };
     let mode = ctx.registers[1].w() as i32;
     if mode != tech::CAMERA_MODE_FIXED || crate::runtime::scene::current().is_none() {
         return;
@@ -1250,9 +1380,9 @@ pub unsafe fn cpu_camera_mode_hook(ctx: &mut skyline::hooks::InlineCtx) {
     let class = stage_class_now();
     // Break the Targets holds the Fixed camera: the game's own centre goes in, not Hide Tech's (an atomic, read before the lock).
     let held = super::btt_camera::holding();
-    let centre = with(|cpu| cpu.camera_mode(class, mode, held)).flatten();
+    let centre = with(|cpu| crate::runtime::scene::PRACTICE.owns(owner).then(|| cpu.camera_mode(class, mode, held)).flatten()).flatten();
     cpu_event!("camera_mode mode={mode} class={class:?} stage={} write={centre:?}", natives::stage_id());
-    write_camera_centre(manager, centre);
+    write_camera_centre(owner, manager, centre);
 }
 
 /// The Training fixed-camera setup (`values` first field: the centre the game uses). The centre is remembered as
@@ -1261,40 +1391,52 @@ pub unsafe fn cpu_camera_mode_hook(ctx: &mut skyline::hooks::InlineCtx) {
 #[skyline::hook(offset = sites_pkg2::FIXED_CAMERA_SETUP_HOOK_OFFSET)]
 pub unsafe fn cpu_camera_setup_hook(unused: usize, values: *const [f32; 3]) {
     let _scope = HookScope::enter();
+    let origin = crate::runtime::scene::receipt();
+    let camera = origin.map(|_| super::btt_camera::manager());
     call_original!(unused, values);
+    let Some(owner) = origin else { return; };
+    if crate::runtime::scene::receipt() != Some(owner) || camera != Some(super::btt_camera::manager()) { return; }
     if values.is_null() || crate::runtime::scene::current().is_none() {
         return;
     }
     let game = values.read();
     let class = stage_class_now();
     let held = super::btt_camera::holding();
-    let centre = with(|cpu| cpu.camera_setup(class, game, held)).flatten();
+    let centre = with(|cpu| crate::runtime::scene::PRACTICE.owns(owner).then(|| cpu.camera_setup(class, game, held)).flatten()).flatten();
     cpu_event!("camera_setup game={game:?} class={class:?} stage={} write={centre:?}", natives::stage_id());
-    let slot = (game::text_base() + sites_pkg2::CAMERA_MANAGER_SLOT_OFFSET) as *const *const usize;
-    let manager = if slot.read().is_null() { 0 } else { slot.read().read() };
-    write_camera_centre(manager, centre);
+    if let Some(manager) = camera { write_camera_centre(owner, manager, centre); }
 }
 
 /// Return only the value this session borrowed, while the native owner is current.
 unsafe fn release_shield_multiplier() {
     let params = COMMON_PARAMS.load(Ordering::Acquire);
     let field = (params + sites_pkg2::SHIELD_DAMAGE_MUL_FIELD) as *mut u32;
-    SHIELD_ORIGINAL.restore(if params == 0 { 0 } else { field as usize },
+    let current_fill = COMMON_FILL.load(Ordering::Acquire);
+    let same_owner = params != 0 && current_fill == BORROW_FILL.load(Ordering::Acquire);
+    SHIELD_ORIGINAL.restore(if same_owner { field as usize } else { 0 },
         || field.read_volatile(), |original| field.write_volatile(original));
 }
 
-unsafe fn damage_multiplier_frame(training: bool) {
+unsafe fn damage_multiplier_frame(origin: crate::runtime::scene::Session, training: bool) {
+    let Some(_borrow) = SHIELD_ACCESS.enter(|| release_shield_multiplier()) else { return };
+    let infinite = with(|cpu| cpu.settings.shield_state == crate::model::cpu::settings::ShieldMode::Infinite);
+    if !training || infinite == Some(false) {
+        release_shield_multiplier();
+        return;
+    }
+    if infinite != Some(true) || crate::runtime::scene::receipt() != Some(origin) { return; }
+    let fill = COMMON_FILL.load(Ordering::Acquire);
     let params = COMMON_PARAMS.load(Ordering::Acquire);
     if params == 0 { return; }
     let field = (params + sites_pkg2::SHIELD_DAMAGE_MUL_FIELD) as *mut f32;
     let current = field.read_volatile();
-    let infinite = with(|cpu| cpu.settings.shield_state == crate::model::cpu::settings::ShieldMode::Infinite);
-    if !training || infinite == Some(false) {
-        release_shield_multiplier();
-    } else if current != 0.0 && infinite == Some(true) {
-        SHIELD_ORIGINAL.remember(field as usize, current.to_bits(), 0);
-        field.write_volatile(0.0);
+    if current == 0.0 || COMMON_FILL.load(Ordering::Acquire) != fill
+        || COMMON_PARAMS.load(Ordering::Acquire) != params || crate::runtime::scene::receipt() != Some(origin) { return; }
+    if BORROW_FILL.swap(fill, Ordering::AcqRel) != fill {
+        SHIELD_ORIGINAL.restore(0, || 0, |_| {});
     }
+    SHIELD_ORIGINAL.remember(field as usize, current.to_bits(), 0);
+    field.write_volatile(0.0);
 }
 
 fn is_guard_button(button: i32) -> bool {
@@ -1306,14 +1448,14 @@ fn is_jump_button(button: i32) -> bool {
 }
 
 /// The shield's answer for the guard buttons, else the full hop's for the jump buttons.
-fn guard_button_answer(accessor: usize, button: i32, on_query: bool) -> Option<bool> {
+fn guard_button_answer(owner: FrameOwner, button: i32, on_query: bool) -> Option<bool> {
     let guard = is_guard_button(button);
     if !guard && !is_jump_button(button) {
         return None;
     }
-    let key = role_of(accessor)?;
+    let key = owner.role()?;
     if guard {
-        let answer = match with(|cpu| cpu.guard_button(key, on_query))? {
+        let answer = match owner.decide(|cpu| cpu.guard_button(key, on_query))? {
             ButtonAnswer::Held(value) => Some(value),
             ButtonAnswer::Original => None,
         };
@@ -1327,14 +1469,14 @@ fn guard_button_answer(accessor: usize, button: i32, on_query: bool) -> Option<b
             ),
             None => cpu_event_rearm!(if on_query { ev::GUARD_ON } else { ev::GUARD_OFF }, key.index()),
         }
-        answer
+        answer.filter(|_| owner.accessor().is_some())
     } else {
-        let answer = with(|cpu| cpu.full_hop_button(key, on_query)).flatten();
+        let answer = owner.decide(|cpu| cpu.full_hop_button(key, on_query)).flatten();
         match answer {
             Some(value) => cpu_event_on_change!(ev::FULL_HOP, key.index(), Some(u64::from(value)), "full_hop_button entry={} on_query={on_query} held={value}", key.entry),
             None => cpu_event_rearm!(ev::FULL_HOP, key.index()),
         }
-        answer
+        answer.filter(|_| owner.accessor().is_some())
     }
 }
 
@@ -1343,23 +1485,27 @@ fn guard_button_answer(accessor: usize, button: i32, on_query: bool) -> Option<b
 #[skyline::hook(offset = sites_pkg2::CHECK_BUTTON_ON_HOOK_OFFSET)]
 pub unsafe fn cpu_check_button_on_hook(accessor: usize, button: i32) -> bool {
     let _scope = HookScope::enter_hook(HookId::CpuCheckButtonOn);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor, button);
-    guard_button_answer(accessor, button, true).unwrap_or(original)
+    let Some(owner) = incoming else { return original };
+    guard_button_answer(owner, button, true).unwrap_or(original)
 }
 
 /// `ControlModule::check_button_off(accessor, button)`: the guard buttons do not read as released.
 #[skyline::hook(offset = sites_pkg2::CHECK_BUTTON_OFF_HOOK_OFFSET)]
 pub unsafe fn cpu_check_button_off_hook(accessor: usize, button: i32) -> bool {
     let _scope = HookScope::enter_hook(HookId::CpuCheckButtonOff);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor, button);
-    guard_button_answer(accessor, button, false).unwrap_or(original)
+    let Some(owner) = incoming else { return original };
+    guard_button_answer(owner, button, false).unwrap_or(original)
 }
 
-fn shield_tilt(accessor: usize) -> Option<(f32, f32)> {
-    let key = role_of(accessor)?;
+fn shield_tilt(owner: FrameOwner) -> Option<(f32, f32)> {
+    let key = owner.role()?;
     // SAFETY: `accessor` is a CPU body the frame wrapper registered; the native is a guarded site.
-    let cpu_x = unsafe { natives::pos_x(accessor) };
-    let tilt = with(|cpu| cpu.shield_tilt_stick(key, player_x(), cpu_x)).flatten();
+    let cpu_x = unsafe { natives::pos_x(owner.accessor()?) };
+    let tilt = owner.decide(|cpu| cpu.shield_tilt_stick(key, player_x(), cpu_x)).flatten();
     match tilt {
         Some((x, y)) => cpu_event_on_change!(
             ev::TILT,
@@ -1371,23 +1517,27 @@ fn shield_tilt(accessor: usize) -> Option<(f32, f32)> {
         ),
         None => cpu_event_rearm!(ev::TILT, key.index()),
     }
-    tilt
+    tilt.filter(|_| owner.accessor().is_some())
 }
 
 /// `ControlModule::get_stick_x_no_clamp(accessor)`: the shield tilt.
 #[skyline::hook(offset = sites_pkg2::STICK_X_NO_CLAMP_HOOK_OFFSET)]
 pub unsafe fn cpu_stick_x_no_clamp_hook(accessor: usize) -> f32 {
     let _scope = HookScope::enter_hook(HookId::CpuStickXNoClamp);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    shield_tilt(accessor).map_or(original, |(x, _)| x)
+    let Some(owner) = incoming else { return original };
+    shield_tilt(owner).map_or(original, |(x, _)| x)
 }
 
 /// `ControlModule::get_stick_y_no_clamp(accessor)`: the shield tilt.
 #[skyline::hook(offset = sites_pkg2::STICK_Y_NO_CLAMP_HOOK_OFFSET)]
 pub unsafe fn cpu_stick_y_no_clamp_hook(accessor: usize) -> f32 {
     let _scope = HookScope::enter_hook(HookId::CpuStickYNoClamp);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    shield_tilt(accessor).map_or(original, |(_, y)| y)
+    let Some(owner) = incoming else { return original };
+    shield_tilt(owner).map_or(original, |(_, y)| y)
 }
 
 /// `WorkModule::get_param_float(accessor, kind, name)`: shield decay and regeneration for a CPU body
@@ -1396,7 +1546,9 @@ pub unsafe fn cpu_stick_y_no_clamp_hook(accessor: usize) -> f32 {
 #[skyline::hook(offset = sites_pkg2::SHIELD_PARAM_HOOK_OFFSET)]
 pub unsafe fn cpu_shield_param_hook(accessor: usize, kind: u64, name: u64) -> f32 {
     let _scope = HookScope::enter_hook(HookId::CpuShieldParam);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor, kind, name);
+    let Some(owner) = incoming else { return original };
     if kind != PARAM_HASHES[0].load(Ordering::Acquire) {
         return original;
     }
@@ -1404,8 +1556,8 @@ pub unsafe fn cpu_shield_param_hook(accessor: usize, kind: u64, name: u64) -> f3
     if !decay && name != PARAM_HASHES[2].load(Ordering::Acquire) {
         return original;
     }
-    let Some(key) = role_of(accessor) else { return original };
-    let value = with(|cpu| cpu.shield_param(key, decay)).flatten();
+    let Some(key) = owner.role() else { return original };
+    let value = owner.decide(|cpu| cpu.shield_param(key, decay)).flatten();
     match value {
         Some(v) => cpu_event_on_change!(
             ev::SHIELD_PARAM,
@@ -1416,7 +1568,7 @@ pub unsafe fn cpu_shield_param_hook(accessor: usize, kind: u64, name: u64) -> f3
         ),
         None => cpu_event_rearm!(ev::SHIELD_PARAM, key.index()),
     }
-    value.unwrap_or(original)
+    value.filter(|_| owner.accessor().is_some()).unwrap_or(original)
 }
 
 // ---- the `common` script module's hooks (called from `cpu_common`) -------------------------------------
@@ -1434,16 +1586,20 @@ pub(crate) unsafe fn script_accessor(fighter: usize) -> usize {
 
 /// DI: before the game corrects a damage vector, write the DI stick floats for a CPU body.
 pub(crate) unsafe fn di_before(accessor: usize) {
+    let incoming = FrameOwner::capture(accessor);
     if super::tech_adapter::di_before(accessor) { return; }
     cpu_event_on_change!(ev::DI_CALL, 0, Some(accessor as u64), "di_before accessor={accessor:#x} role={}", role_of(accessor).is_some());
-    let Some(key) = role_of(accessor) else { return };
+    let Some(owner) = incoming else { return };
+    let Some(key) = owner.role() else { return };
     let (x, y) = (konst(C::WorkFloatVecorCorrectStickX), konst(C::WorkFloatVecorCorrectStickY));
     if x == UNRESOLVED || y == UNRESOLVED {
         return;
     }
     let cpu_x = natives::pos_x(accessor);
-    if let Some(Some((vx, vy))) = with(|cpu| cpu.di_correction(key, player_x(), cpu_x)) {
+    if let Some(Some((vx, vy))) = owner.decide(|cpu| cpu.di_correction(key, player_x(), cpu_x)) {
+        let Some(accessor) = owner.accessor() else { return };
         natives::set_float(accessor, vx, x);
+        let Some(accessor) = owner.accessor() else { return };
         natives::set_float(accessor, vy, y);
         cpu_event!("di entry={} x={vx:.3} y={vy:.3} player_x={:.1} cpu_x={cpu_x:.1}", key.entry, player_x());
     }
@@ -1451,22 +1607,23 @@ pub(crate) unsafe fn di_before(accessor: usize) {
 
 /// Tech: the status a CPU body's script is about to change to, or the one to request instead. `passive`
 /// asks the script's own "is passive enabled".
-pub(crate) unsafe fn tech_request(accessor: usize, requested: i32, passive: impl FnOnce() -> bool) -> Option<i32> {
+pub(super) unsafe fn tech_request(owner: FrameOwner, requested: i32, passive: impl FnOnce() -> bool) -> Option<i32> {
+    let accessor = owner.accessor()?;
     cpu_event_on_change!(ev::TECH_CALL, 0, Some((accessor as u64) ^ ((requested as u32 as u64) << 48)), "tech_call accessor={accessor:#x} requested={requested} role={}", role_of(accessor).is_some());
-    let key = role_of(accessor)?;
-    if !with(|cpu| is_tech_situation(&cpu.ids, requested))? {
+    let key = owner.role()?;
+    if !owner.decide(|cpu| is_tech_situation(&cpu.ids, requested))? {
         return None;
     }
-    let term = |c: C| term_on(accessor, c);
+    let term = |c: C| Some(term_on(owner.accessor()?, c));
     let request = TechRequest {
         requested,
-        second_prev: natives::prev_status_kind(accessor, 1),
-        passive: term(C::TermPassive),
-        passive_wall: term(C::TermPassiveWall),
-        passive_ceil: term(C::TermPassiveCeil),
-        script_passive_enabled: passive(),
+        second_prev: natives::prev_status_kind(owner.accessor()?, 1),
+        passive: term(C::TermPassive)?,
+        passive_wall: term(C::TermPassiveWall)?,
+        passive_ceil: term(C::TermPassiveCeil)?,
+        script_passive_enabled: { owner.accessor()?; passive() },
     };
-    match with(|cpu| cpu.tech_status_change(key, &request))? {
+    match owner.decide(|cpu| cpu.tech_status_change(key, &request))? {
         TechChange::Status(status) => {
             cpu_event!(
                 "tech requested={requested} answer={status} passive={} wall={} ceil={} script_passive={}",
@@ -1475,7 +1632,7 @@ pub(crate) unsafe fn tech_request(accessor: usize, requested: i32, passive: impl
                 request.passive_ceil,
                 request.script_passive_enabled
             );
-            Some(status)
+            owner.accessor().map(|_| status)
         }
         TechChange::Unchanged => {
             cpu_event_on_change!(
@@ -1494,16 +1651,17 @@ pub(crate) unsafe fn tech_request(accessor: usize, requested: i32, passive: impl
 }
 
 /// Out of shield: after the script continuation, the dodge or roll status to change to, if any.
-pub(crate) unsafe fn oos_after(accessor: usize) -> Option<i32> {
+pub(super) unsafe fn oos_after(owner: FrameOwner) -> Option<i32> {
+    let accessor = owner.accessor()?;
     cpu_event_on_change!(ev::OOS_CALL, 0, Some(accessor as u64), "oos_call accessor={accessor:#x} role={}", role_of(accessor).is_some());
-    let key = role_of(accessor)?;
-    let prev = natives::prev_status_kind(accessor, 0);
-    let status_now = natives::status_kind(accessor);
-    let motion = natives::motion_kind(accessor);
+    let key = owner.role()?;
+    let prev = natives::prev_status_kind(owner.accessor()?, 0);
+    let status_now = natives::status_kind(owner.accessor()?);
+    let motion = natives::motion_kind(owner.accessor()?);
     let term = konst(C::TermContEscape);
-    let cont_escape = term != UNRESOLVED && natives::is_enable_transition_term(accessor, term);
+    let cont_escape = term != UNRESOLVED && natives::is_enable_transition_term(owner.accessor()?, term);
     let parry = PARRY_MOTION.load(Ordering::Acquire);
-    let escape = with(|cpu| {
+    let escape = owner.decide(|cpu| {
         let facts = OosFacts {
             left_shieldstun: cpu.ids.is(C::StatusGuardDamage, prev),
             shielding: status::shielding(&cpu.ids, status_now),
@@ -1516,7 +1674,7 @@ pub(crate) unsafe fn oos_after(accessor: usize) -> Option<i32> {
     if let Some(status) = escape {
         cpu_event!("oos_escape entry={} status={status} from={status_now} prev={prev}", key.entry);
     }
-    escape
+    escape.filter(|_| owner.accessor().is_some())
 }
 
 // ---- SPEC-cpu-01 and SPEC-cpu-06 hooks ------------------------------------------------------------------
@@ -1536,37 +1694,37 @@ unsafe fn term_on(accessor: usize, c: C) -> bool {
 }
 
 /// Everything a command query reads from the game, with no lock held.
-unsafe fn command_facts(accessor: usize, key: FighterKey) -> CmdFacts {
+unsafe fn command_facts(owner: FrameOwner, key: FighterKey) -> Option<CmdFacts> {
     let (px, py, pz) = (player_pos().0, player_pos().1, player_pos().2);
-    let (cx, cy, cz) = (natives::pos_x(accessor), natives::pos_y(accessor), natives::pos_z(accessor));
+    let (cx, cy, cz) = (natives::pos_x(owner.accessor()?), natives::pos_y(owner.accessor()?), natives::pos_z(owner.accessor()?));
     let distance = if player_pos_valid() { ((cx - px).powi(2) + (cy - py).powi(2) + (cz - pz).powi(2)).sqrt() } else { f32::INFINITY };
     let invalid = konst(C::WorkIntInvalidCatchFrame);
     let gravity = konst(C::KineticGravity);
-    let motion = natives::motion_kind(accessor);
-    let situation = natives::situation_kind(accessor);
-    let status = natives::status_kind(accessor);
+    let motion = natives::motion_kind(owner.accessor()?);
+    let situation = natives::situation_kind(owner.accessor()?);
+    let status = natives::status_kind(owner.accessor()?);
     let mut facts = CmdFacts {
         status,
         situation: crate::model::cpu::status::Situation::Other,
-        motion_frame: natives::motion_frame(accessor) as i32,
+        motion_frame: natives::motion_frame(owner.accessor()?) as i32,
         motion_is_dash: motion == DASH_MOTION.load(Ordering::Acquire),
         in_parry: motion == PARRY_MOTION.load(Ordering::Acquire),
-        invalid_catch_frame: if invalid != UNRESOLVED { natives::get_int(accessor, invalid) } else { 0 },
-        cont_dash: term_on(accessor, C::TermContDash),
-        cont_catch_dash: term_on(accessor, C::TermContCatchDash),
-        cont_attack_air: term_on(accessor, C::TermContAttackAir),
-        cont_throw_hi: term_on(accessor, C::TermContThrowHi),
+        invalid_catch_frame: if invalid != UNRESOLVED { natives::get_int(owner.accessor()?, invalid) } else { 0 },
+        cont_dash: term_on(owner.accessor()?, C::TermContDash),
+        cont_catch_dash: term_on(owner.accessor()?, C::TermContCatchDash),
+        cont_attack_air: term_on(owner.accessor()?, C::TermContAttackAir),
+        cont_throw_hi: term_on(owner.accessor()?, C::TermContThrowHi),
         kind: UNRESOLVED,
-        falling: gravity != UNRESOLVED && natives::sum_speed_y(accessor, gravity) < 0.0,
+        falling: gravity != UNRESOLVED && natives::sum_speed_y(owner.accessor()?, gravity) < 0.0,
         distance,
-        prev_status: natives::prev_status_kind(accessor, 0),
+        prev_status: natives::prev_status_kind(owner.accessor()?, 0),
     };
     // The situation and the fighter kind are classified under the lock (they need the table).
-    with(|cpu| {
+    owner.decide(|cpu| {
         facts.situation = crate::model::cpu::status::Situation::of(&cpu.ids, situation);
         facts.kind = cpu.fighters[key.index()].kind;
-    });
-    facts
+    })?;
+    Some(facts)
 }
 
 /// `ControlModule::get_command_flag_cat(accessor, category)`: the mash's bits (category 1) or the throw
@@ -1575,28 +1733,32 @@ unsafe fn command_facts(accessor: usize, key: FighterKey) -> CmdFacts {
 pub unsafe fn cpu_command_flag_hook(accessor: usize, category: i32) -> u32 {
     let _scope = HookScope::enter();
     bump(counts_index::COMMAND_FLAG);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor, category);
     let cat2 = category == konst(C::CatCommand2);
     if category == UNRESOLVED || (!cat2 && category != konst(C::CatCommand1)) {
         return original;
     }
-    let Some(origin) = crate::runtime::scene::receipt() else { return original };
-    let Some(key) = role_of(accessor) else { return original };
-    if !with(|cpu| cpu.wants_commands(key, cat2)).unwrap_or(false) {
+    let Some(owner) = incoming else { return original };
+    let Some(key) = owner.role() else { return original };
+    if !owner.decide(|cpu| cpu.wants_commands(key, cat2)).unwrap_or(false) {
         return original;
     }
-    let facts = command_facts(accessor, key);
-    let Some(out) = with(|cpu| cpu.command_flags(key, cat2, &facts)) else { return original };
+    let Some(facts) = command_facts(owner, key) else { return original };
+    let Some(out) = owner.decide(|cpu| cpu.command_flags(key, cat2, &facts)) else { return original };
     if let Some(status) = out.request_status {
+        let Some(accessor) = owner.accessor() else { return original };
         cpu_event!("command_request_status entry={} status={status} from={}", key.entry, natives::status_kind(accessor));
+        let Some(accessor) = owner.accessor() else { return original };
         natives::change_status_request(accessor, status);
     }
     if out.stop_playback {
         cpu_event!("playback_stop entry={}", key.entry);
-        reaction::observed(origin, key);
+        reaction::observed(owner.session, key);
     }
     if crate::runtime::export::wanted() {
-        let (queued, latched) = with(|cpu| cpu.mash_debug(key)).unwrap_or((false, false));
+        let (queued, latched) = owner.decide(|cpu| cpu.mash_debug(key)).unwrap_or((false, false));
+        let Some(accessor) = owner.accessor() else { return original };
         let status = natives::status_kind(accessor);
         let state = (u64::from(status as u32) << 20) ^ (u64::from(out.bits) << 2) ^ (u64::from(queued) << 1) ^ u64::from(latched);
         cpu_event_on_change!(
@@ -1611,7 +1773,7 @@ pub unsafe fn cpu_command_flag_hook(accessor: usize, category: i32) -> u32 {
             facts.situation
         );
     }
-    original | out.bits
+    if owner.accessor().is_some() { original | out.bits } else { original }
 }
 
 /// `ControlModule::get_attack_air_kind(accessor)`: the queued aerial's kind for a CPU body.
@@ -1619,14 +1781,16 @@ pub unsafe fn cpu_command_flag_hook(accessor: usize, category: i32) -> u32 {
 pub unsafe fn cpu_attack_air_kind_hook(accessor: usize) -> i32 {
     let _scope = HookScope::enter();
     bump(counts_index::AIR_KIND);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    let Some(key) = role_of(accessor) else { return original };
-    let kind = with(|cpu| cpu.attack_air_kind(key)).flatten();
+    let Some(owner) = incoming else { return original };
+    let Some(key) = owner.role() else { return original };
+    let kind = owner.decide(|cpu| cpu.attack_air_kind(key)).flatten();
     match kind {
         Some(k) => cpu_event_on_change!(ev::AIR_KIND, key.index(), Some(k as u32 as u64), "attack_air_kind entry={} kind={k} original={original}", key.entry),
         None => cpu_event_rearm!(ev::AIR_KIND, key.index()),
     }
-    kind.unwrap_or(original)
+    kind.filter(|_| owner.accessor().is_some()).unwrap_or(original)
 }
 
 /// `ControlModule::get_stick_dir(accessor)`: the attack angle of a CPU body.
@@ -1634,14 +1798,16 @@ pub unsafe fn cpu_attack_air_kind_hook(accessor: usize) -> i32 {
 pub unsafe fn cpu_stick_dir_hook(accessor: usize) -> f32 {
     let _scope = HookScope::enter();
     bump(counts_index::STICK_DIR);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    let Some(key) = role_of(accessor) else { return original };
-    let angle = with(|cpu| cpu.attack_angle(key)).flatten();
+    let Some(owner) = incoming else { return original };
+    let Some(key) = owner.role() else { return original };
+    let angle = owner.decide(|cpu| cpu.attack_angle(key)).flatten();
     match angle {
         Some(a) => cpu_event_on_change!(ev::STICK_DIR, key.index(), Some(u64::from(a.to_bits())), "stick_dir entry={} angle={a:.3} original={original:.3}", key.entry),
         None => cpu_event_rearm!(ev::STICK_DIR, key.index()),
     }
-    angle.unwrap_or(original)
+    angle.filter(|_| owner.accessor().is_some()).unwrap_or(original)
 }
 
 /// The primary CPU's live accessor for the frame strip (SPEC-input-06 §5.1): resolved through the live manager and

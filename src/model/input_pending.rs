@@ -9,7 +9,7 @@
 pub use super::scalar_tls::Tls;
 use super::scalar_tls::Slots;
 
-/// One key for each word of (out, slot, holder), plus the separate controller.
+/// One key for each word of (out, slot, practice serial), plus the separate controller.
 /// Private keys cannot be observed until all four allocations succeed.
 pub struct Pending {
     slots: Slots<4>,
@@ -23,8 +23,8 @@ impl Pending {
     /// Boot rollback only, before any hook can use this set.
     pub fn release(self, tls: &impl Tls) { self.slots.release(tls); }
 
-    pub fn note(&self, tls: &impl Tls, out: usize, slot: i64, holder: usize) {
-        for (index, value) in [out, slot as usize, holder].into_iter().enumerate() {
+    pub fn note(&self, tls: &impl Tls, out: usize, slot: i64, practice: usize) {
+        for (index, value) in [out, slot as usize, practice].into_iter().enumerate() {
             self.slots.set(tls, index, value);
         }
     }

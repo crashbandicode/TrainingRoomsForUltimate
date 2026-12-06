@@ -298,7 +298,7 @@ fn n7_runtime_wiring_uses_whole_polls_raw_plus_and_confirmation_not_close() {
     assert!(worker.contains("if generation == session.input_generation"));
     assert!(state.contains("worker::push_reset()"));
     let note = delay.split("fn note(").nth(1).unwrap().split("/// Caller A").next().unwrap();
-    assert!(note.find("ui::input::on_p1_poll(state)").unwrap() < note.find("chords::on_poll(controller)").unwrap());
+    assert!(note.find("ui::input::on_p1_poll(origin, state)").unwrap() < note.find("chords::on_poll(controller, out, Some(origin))").unwrap());
     assert_eq!(delay.matches("ui::input::on_p1_poll(").count(), 1);
     let close = worker.split("fn close(").nth(1).unwrap();
     assert!(!close.contains("outbox.button_config"), "whole close must not own an immediate INI effect");

@@ -525,12 +525,23 @@ pub fn save_chord(
     cpu: SavedState,
     at: u64,
 ) -> Result<String, Error> {
-    let store = Store::<NamedSave>::new(root.join(SAVES_DIR));
     let bound = {
         let _guard = crate::model::store::recording_write_guard(root);
         RecordingIndex::load(root)?.bound().map(str::to_owned)
     };
-    if let Some(id) = bound.as_deref() {
+    save_captured_chord(root, player, cpu, at, bound.as_deref())
+}
+
+/// Use the destination the active slot held when this pair's capture began.
+pub(crate) fn save_captured_chord(
+    root: &Path,
+    player: SavedState,
+    cpu: SavedState,
+    at: u64,
+    bound: Option<&str>,
+) -> Result<String, Error> {
+    let store = Store::<NamedSave>::new(root.join(SAVES_DIR));
+    if let Some(id) = bound {
         if let Ok(mut existing) = store.load(id) {
             existing.player = player;
             existing.cpu = cpu;
@@ -551,7 +562,7 @@ pub fn save_chord(
     let save = NamedSave::new(unused_name("Save", &names), player, cpu)?;
     let id = store.save_new(&save)?;
     RecordingIndex::update(root, |index| {
-        if index.bound() == bound.as_deref() {
+        if index.bound() == bound {
             index.bind_save(Some(&id), at)?;
         } else {
             index.note_use(Kind::Save, &id, Use::Recorded, at)?;

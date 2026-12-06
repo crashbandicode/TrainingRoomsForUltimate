@@ -42,10 +42,9 @@ fn checks_recording_page_occupancy(graph: &Graph, entry: &str) {
         "{entry} can still admit a swap without checking Recording-page playback"
     );
     let rule = &graph.funcs[function(graph, "character_roster::recording_blocks")];
-    assert!(references(
-        rule,
-        "recording_blocks_swap(owner.owns_reload(), crate::engine::rr_host::roster_occupied())"
-    ));
+    assert!(references(rule, "rr_host::roster_occupied()"));
+    assert!(references(rule, "rr_host::taking()"));
+    assert!(references(rule, "recording_blocks_swap(owner.owns_reload(taking), occupied || taking)"));
 }
 
 fn reaches_user_admission(graph: &Graph, entry: &str) {
@@ -129,7 +128,7 @@ fn session_swap_admission_preserves_owned_request_provenance() {
         ),
         (
             "character_roster::request_saved_costume",
-            "queue_owned(role, Selection::Direct(pick), false, true, Requester::SavedCostume)",
+            "queue_admitted_with(role, Selection::Direct(pick), false, true, Requester::SavedCostume, || setting(&MENU), || scope(role).filter(|scope| scope.session == origin))",
         ),
         (
             "mii_ordinary_cpu::request_replay_intent",
@@ -141,4 +140,22 @@ fn session_swap_admission_preserves_owned_request_provenance() {
             "{function_key} loses {owned_call}"
         );
     }
+}
+
+#[test]
+fn session_swap_admission_combo_switch_is_a_user_request_from_the_asking_session() {
+    let graph = runtime();
+    let service = &graph.funcs[function(&graph, "roster_requests::service")];
+    assert!(references(service,
+        "PLAYER_REPLIED => { let queued = super::character_roster::request_player_kind(kind); REPLIES.push([stamp, u64::from(kind), u64::from(queued)]);"),
+        "Combo Switch must use ordinary player roster admission and retain its reply");
+    reaches_user_admission(&graph, "character_roster::request_player_kind");
+    checks_recording_page_occupancy(&graph, "character_roster::queue_admitted_with");
+    let after_close = &graph.funcs[function(&graph, "combos::after_close")];
+    assert!(references(after_close, "Some(origin) != super::worker::menu_session()"));
+    assert!(references(after_close, "generation != super::worker::input_generation()"));
+    assert!(references(after_close, "request_player_kind_replied(origin, wanted.kind())"));
+    let answered = &graph.funcs[function(&graph, "combos::answered")];
+    assert!(references(answered, "Some(asking.origin) != super::worker::menu_session()"));
+    assert!(references(answered, "self.switch_at_close = Some((asking.origin, asking.generation, asking.fighter))"));
 }

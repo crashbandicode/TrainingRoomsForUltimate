@@ -30,6 +30,13 @@ pub const fn is_training(facts: Facts) -> bool {
     !facts.busy && (facts.native_training || (facts.lobby_active && facts.waiting_room))
 }
 
+/// A recognized practice layout can establish readiness before its first player. Consume that
+/// pass before dispatching any drawing, so the first live callback owns the first visible frame.
+pub fn prepare_before_player(practice_layout: bool, origin: Option<session::Session>,
+    requested: impl FnOnce() -> bool, prepare: impl FnOnce()) -> bool {
+    if practice_layout && origin.is_none() && requested() { prepare(); true } else { false }
+}
+
 /// Where the practice behaviours are live (`None` while busy or outside practice). Native Training wins over a stale lobby flag.
 pub const fn scene(facts: Facts) -> Option<Scene> {
     if facts.busy {

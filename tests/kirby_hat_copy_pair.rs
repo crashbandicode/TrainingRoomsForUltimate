@@ -19,7 +19,7 @@ fn the_crash_state_waits() {
 #[test]
 fn the_hat_request_leases_before_the_pair_check_and_copies_only_when_ready() {
     let code = hats_source();
-    let prepare = code.find("match sources::prepare(role, pending.kind,").expect("prepare call");
+    let prepare = code.find("match sources::prepare(pending.origin, role, pending.kind,").expect("prepare call");
     let pair = code.find("PAIR_KINDS.contains(&kind).then(|| copy_pair(body, kind)).flatten()")
         .expect("on_frame does not read the native copy pair");
     let gate = code.find("if hat_step(kind, pending.lease.is_some(), pair) == HatStep::WaitPair")

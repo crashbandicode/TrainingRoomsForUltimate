@@ -551,15 +551,16 @@ pub(crate) unsafe fn publication(
     evidence: &mut Option<Publication>,
     allowed: ExpectedMutation,
 ) -> Result<PublicationGuard, &'static str> {
-    publication_in(target, selected, evidence, PublicationPhase::Reload, allowed)
+    publication_in(target, selected, evidence, PublicationPhase::Reload, allowed, None)
 }
 
-pub(crate) unsafe fn publication_in(
+pub(super) unsafe fn publication_in(
     target: PublicationTarget<'_>,
     selected: usize,
     evidence: &mut Option<Publication>,
     phase: PublicationPhase,
     allowed: ExpectedMutation,
+    warm_owner: Option<(super::ReloadOwner, super::InstallToken)>,
 ) -> Result<PublicationGuard, &'static str> {
     let PublicationTarget {
         before,
@@ -582,10 +583,13 @@ pub(crate) unsafe fn publication_in(
         helpers == before.helpers,
         "selector phase source provenance changed",
     )?;
+    let warm_live = || warm_owner.is_none_or(|(owned, install)| owned.bound_in_mode(install));
+    check(warm_live(), "selector bank publication issuing actor/mode retired before pool lock")?;
     let g = PoolLock::acquire(
         super::BASE.load(std::sync::atomic::Ordering::Acquire),
         b.manager,
     );
+    check(warm_live(), "selector bank publication issuing actor/mode retired at pool lock")?;
     // A bank switch publishes before any native write: the FE is still the
     // outgoing window and every mirror is the current one, so the full current
     // walk applies (no staged branch); the exact FE/header equality is below.

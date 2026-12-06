@@ -53,8 +53,11 @@ pub(super) enum Error {
 pub(super) unsafe fn launch(
     accessor: usize,
     plan: Plan,
+    live: impl Fn() -> bool,
     mut observe: impl FnMut(Moment) -> Option<()>,
 ) -> Result<Vec2, Error> {
+    let guard = || live().then_some(()).ok_or(Error::Guard);
+    guard()?;
     if !tech_native::launch_ready(accessor) {
         return Err(Error::Guard);
     }
@@ -89,7 +92,9 @@ pub(super) unsafe fn launch(
     {
         return Err(Error::Value);
     }
+    guard()?;
     state_natives::clear_speed_all(accessor);
+    guard()?;
     state_natives::init_pos(
         accessor,
         &Vector3f {
@@ -98,52 +103,68 @@ pub(super) unsafe fn launch(
             z: 0.0,
         },
     );
+    guard()?;
     state_natives::set_lr(accessor, plan.facing);
-    state_natives::heal(accessor, -natives::damage(accessor, 0));
+    guard()?;
+    let damage = natives::damage(accessor, 0);
+    guard()?;
+    state_natives::heal(accessor, -damage);
+    guard()?;
     state_natives::add_damage(accessor, plan.percent);
     if !plan.ground_to_air {
+        guard()?;
         state_natives::set_situation_kind(accessor, air);
     }
     #[cfg(feature = "diag")]
     observe(Moment::Placed).ok_or(Error::Observation)?;
+    guard()?;
     natives::tech_overwrite_reaction(accessor, plan.reaction).ok_or(Error::Guard)?;
     #[cfg(feature = "diag")]
     observe(Moment::Reaction).ok_or(Error::Observation)?;
     if let Some(lr) = plan.reserve_lr {
+        guard()?;
         natives::set_float(accessor, lr, reserve);
     }
     #[cfg(feature = "diag")]
     observe(Moment::Reserve).ok_or(Error::Observation)?;
+    guard()?;
     let _before = tech_native::damage_info(accessor).ok_or(Error::Guard)?;
     #[cfg(feature = "diag")]
     observe(Moment::InfoBefore(_before)).ok_or(Error::Observation)?;
+    guard()?;
     let module = ((accessor + 0xa8) as *const usize).read();
+    if module == 0 { return Err(Error::Guard); }
     if !plan
         .seed
         .write((module + 0x80) as *mut u8, heights, plan.frames)
     {
         return Err(Error::Value);
     }
+    guard()?;
     let _after = tech_native::damage_info(accessor).ok_or(Error::Guard)?;
     #[cfg(feature = "diag")]
     observe(Moment::InfoAfter(_after)).ok_or(Error::Observation)?;
     // V8: init must observe the damage stop and choose the native deferred-motion path.
+    guard()?;
     natives::set_hit_stop_frame(accessor, plan.frames, true).ok_or(Error::Guard)?;
     let (stopped, damage) = (
         natives::is_stop(accessor),
-        natives::tech_is_damage(accessor).ok_or(Error::Guard)?,
+        { guard()?; natives::tech_is_damage(accessor).ok_or(Error::Guard)? },
     );
     observe(Moment::Stop { stopped, damage }).ok_or(Error::Observation)?;
     if !stopped || !damage {
         return Err(Error::DamageStop { stopped, damage });
     }
+    guard()?;
     natives::change_status_force(accessor, fly, false);
+    guard()?;
     if natives::status_kind(accessor) != fly {
         return Err(Error::Status);
     }
     #[cfg(feature = "diag")]
     observe(Moment::Initialized).ok_or(Error::Observation)?;
     // Native grounded damage init owns the release action; never seed the work value.
+    guard()?;
     let readback = natives::get_int(accessor, action);
     #[cfg(feature = "diag")]
     observe(Moment::Action {
@@ -159,6 +180,7 @@ pub(super) unsafe fn launch(
     if plan.ground_to_air && readback != ground_to_air {
         return Err(Error::Status);
     }
+    guard()?;
     let speed = tech_native::damage_velocity(accessor).ok_or(Error::Value)?;
     #[cfg(feature = "diag")]
     observe(Moment::Speed(speed)).ok_or(Error::Observation)?;

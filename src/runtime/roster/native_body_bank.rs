@@ -174,6 +174,7 @@
 use super::{aligned, read, BASE};
 use crate::engine::seams::native_fields as fields;
 use skyline::hooks::InlineCtx;
+use crate::runtime::scene;
 use std::convert::TryInto;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use hos_lock::Mutex;
@@ -2275,10 +2276,11 @@ fn group_identity_matches(owner: u32, kind: u32, descriptor: &[u8; 0x70]) -> boo
 /// Same current native callback as preflight, INSTALL owned, no intervening
 /// scene transition. The caller publishes its exact receipt before this call.
 pub(super) unsafe fn submit(entry: *mut u8, owner: u32, plan: Plan,
-    pose: super::native_reload_pose::ReloadPose) -> bool {
+    pose: super::OwnedReloadPose, install: super::InstallToken) -> bool {
+    let owned = pose.owned;
+    if owned.entry != entry || owned.owner != owner || !owned.permits(install) { return false; }
     if plan.reuse {
-        pose.stage();
-        return switch(entry, owner, plan.target, plan.forms);
+        return switch(entry, owner, plan.target, plan.forms, pose, install);
     }
     // A Reload replaces the window; every detached group goes first (§6.5 iii), except, at a target-first Reload, the
     // Built groups it does not displace (rc.12 (a′), `body_bank::kept_across_reload`).
@@ -2290,16 +2292,27 @@ pub(super) unsafe fn submit(entry: *mut u8, owner: u32, plan: Plan,
     let outgoing = if keeping == u32::MAX { None } else { outgoing_window(entry, owner, role, keeping) };
     // rc.14 a-full-2 (probe a0, p4): a native window's holder before the Reload and after its start (diag build only).
     native_window_probe(entry, owner, "before reload");
-    before_reload(entry);
+    if !super::prepare_visible_reload(owned, install, false) {
+        KEEPING[role].store(u32::MAX, Ordering::Release);
+        return false;
+    }
     if let Some(members) = plan.members {
-        if !build(entry, owner, members) {
+        if !build(entry, owner, members, owned, install) {
             KEEPING[role].store(u32::MAX, Ordering::Release);
             return false;
         }
     }
     let descriptor = super::native_fighter_install::Descriptor::from_bytes(&plan.descriptor);
     // Planning excludes a changed FE palette from the bank path.
-    super::reload_at_pose(BASE.load(Ordering::Acquire), entry, &descriptor, pose, None);
+    if !super::reload_at_pose(BASE.load(Ordering::Acquire), &descriptor, pose, None, install) {
+        KEEPING[role].store(u32::MAX, Ordering::Release);
+        return false;
+    }
+    // Stock owns completion once Reload has been issued.
+    if !owned.live() {
+        KEEPING[role].store(u32::MAX, Ordering::Release);
+        return true;
+    }
     native_window_probe(entry, owner, "after reload start");
     // Loader state 0 runs as soon as this pre-service poll returns (`native_service`): the window leaves first.
     if let Some(outgoing) = outgoing { keep_window(entry, owner, role, keeping, outgoing); }
@@ -3087,13 +3100,14 @@ pub(super) fn failed(entry: *const u8, owner: u32) -> bool {
 
 /// Native resource/entry hooks share this token. Publish before Reload, but
 /// never hold the bank mutex while calling any native function.
-pub(super) unsafe fn build(entry: *const u8, owner: u32, members: Members) -> bool {
+pub(super) unsafe fn build(entry: *const u8, owner: u32, members: Members, owned: super::ReloadOwner, install: super::InstallToken) -> bool {
     let Some(role) = role(owner) else { return false; };
     if !ENABLED.load(Ordering::Acquire) || !super::INSTALL.active()
         || super::ready_forms(entry, owner).is_none() { return false; }
     // The incoming Reload destroys only the window; detached groups go first.
-    before_reload(entry);
+    if !super::prepare_visible_reload(owned, install, false) { return false; }
     let mut state = BANKS[role].lock();
+    if !crate::runtime::scene::PRACTICE.owns(owned.origin) || !super::INSTALL.owns(install) { return false; }
     // Reload is asynchronous. Even if the outgoing canonical descriptor still
     // looks ready, do not replace storage borrowed by an in-flight constructor.
     if state.as_ref().is_some_and(|bank| matches!(bank.phase, Phase::Building | Phase::Changing)) {
@@ -3278,11 +3292,15 @@ unsafe fn bind_pending(entry: *mut u8, role: usize) {
 /// the current body; the group exchange happens at the acknowledgement seam.
 /// `forms` is the requested form of `kind` (`Plan::forms`): a group serves it only
 /// in that form (`group_serves`), the same rule `plan()` reached it by (WP-I).
-pub(super) unsafe fn switch(entry: *mut u8, owner: u32, kind: u32, forms: Forms) -> bool {
+unsafe fn switch(entry: *mut u8, owner: u32, kind: u32, forms: Forms,
+    pose: super::OwnedReloadPose, install: super::InstallToken) -> bool {
+    let owned = pose.owned;
+    let live = || owned.permits(install);
+    if !live() { return false; }
     let Some(role) = role(owner) else { return false; };
     let Some(members) = ready_members(entry, owner) else { return false; };
     let Some(from) = members.ready_index(snapshot(entry)) else { return false; };
-    if !super::INSTALL.active() { return false; }
+    if !live() { return false; }
     // Same gates as preflight, re-proven now (no lock held across the status reads).
     // The pair parks for its extra and for a group swap alike; never for itself.
     if members.is_pair() && from == 0 && members.index_of(kind) != Some(0) {
@@ -3291,6 +3309,7 @@ pub(super) unsafe fn switch(entry: *mut u8, owner: u32, kind: u32, forms: Forms)
             return false;
         }
     }
+    if !live() { return false; }
     if kind != KIRBY {
         if let Err(reason) = kirby_departure_gate(entry, owner, members, from, kind) {
             trace!("[KirbyPark] fallback owner={} target={:#x} reason={}; switch refused", owner, kind, reason);
@@ -3303,7 +3322,9 @@ pub(super) unsafe fn switch(entry: *mut u8, owner: u32, kind: u32, forms: Forms)
     // row suspends prefetch while live (Kirby: no debt may be on R when it becomes live) or when the
     // target group's build takes the pair rule (its tails reset the whole R). An in-flight prefetch
     // refuses a group request below, as before; the window's own live member decides the copy.
+    if !live() { return false; }
     let copy = live_kirby_copy_kind(entry, owner, members);
+    if !live() { return false; }
     let drain = {
         let state = BANKS[role].lock();
         let Some(bank) = state.as_ref() else { return false; };
@@ -3325,9 +3346,13 @@ pub(super) unsafe fn switch(entry: *mut u8, owner: u32, kind: u32, forms: Forms)
         let base = BASE.load(Ordering::Acquire);
         if resource(base, owner) == Some(alias) && resource_ready(alias) {
             for group in holders.iter().copied() {
+                if !live() { return false; }
                 let (released, kept) = release_group_keys_of(base, role, alias, group, &occupancy, owner, why);
+                if !live() { return false; }
                 let mut state = BANKS[role].lock();
-                let Some(bank) = state.as_mut() else { return false; };
+                if !owned.bound() || !super::INSTALL.owns(install) { return false; }
+                let Some(bank) = state.as_mut().filter(|bank| bank.entry == entry as usize && bank.alias == alias)
+                    else { return false; };
                 let Some(g) = bank.groups.get_mut(group) else { continue; };
                 g.state = GroupState::Planned;
                 g.busy_logged = false;
@@ -3361,11 +3386,14 @@ pub(super) unsafe fn switch(entry: *mut u8, owner: u32, kind: u32, forms: Forms)
     if let Some((held, why)) = held {
         let base = BASE.load(Ordering::Acquire);
         for group in held.iter().copied() {
+            if !live() { return false; }
             return_object_key(base, role, owner, group, why);
         }
     }
+    if !live() { return false; }
     let mut state = BANKS[role].lock();
-    let Some(bank) = state.as_mut() else { return false; };
+    if !owned.bound() || !super::INSTALL.owns(install) { return false; }
+    let Some(bank) = state.as_mut().filter(|bank| bank.entry == entry as usize) else { return false; };
     if bank.departed || bank.phase != Phase::Ready || !descriptor(entry, bank) { return false; }
     let (target, swap) = match group_serves(members, kind, forms) {
         Some(target) => {
@@ -3390,6 +3418,7 @@ pub(super) unsafe fn switch(entry: *mut u8, owner: u32, kind: u32, forms: Forms)
     bank.acknowledged = false; bank.failed = false; bank.swap = swap;
     bank.tick = TickGap::arm(now_us());
     split::arm(role, now_us());
+    pose.pose.stage();
     fields::write_unchecked(entry as usize, 0x5932, 0u8);
     fields::write_unchecked(entry as usize, 0x591a, target);
     match swap {
@@ -3414,7 +3443,7 @@ enum Action { None, Swap, Lifecycle, Construct, SyncCopies, Background }
 
 /// Called before all normal roster/source/HUD work, never instead of that work.
 /// INSTALL completion remains owned by the original roster/Mii transaction.
-pub(super) unsafe fn service(entry: *mut u8, owner: u32) {
+pub(super) unsafe fn service(entry: *mut u8, owner: u32, origin: Option<scene::Session>) {
     // Operator option C (primary 19:47Z): the release watch's purge runs here, at the top of this hook, under no lock.
     if let Some(ticket) = res_unload::owed_purge() { purge_on_main_thread(ticket); }
     let Some(role) = role(owner) else { return; };
@@ -3464,7 +3493,7 @@ pub(super) unsafe fn service(entry: *mut u8, owner: u32) {
     let step = match action {
         Action::None => return,
         Action::Swap => { perform_swap(entry, owner, role); "swap" }
-        Action::Lifecycle => { group_lifecycle(entry, owner, role); "lifecycle" }
+        Action::Lifecycle => { group_lifecycle(entry, owner, role, origin); "lifecycle" }
         Action::SyncCopies => { sync_copy_packages(entry, owner, role); "copies" }
         Action::Construct => { settle_construction(entry, owner, role); "construct" }
         Action::Background => { settle_background(entry, owner, role); "background settle" }
@@ -6538,7 +6567,7 @@ unsafe fn serving_group(base: usize, bank: &Bank, target: crate::runtime::roster
         .then_some((group, serving))
 }
 
-unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize) {
+unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize, origin: Option<scene::Session>) {
     let base = BASE.load(Ordering::Acquire);
     let settings = crate::runtime::roster::cycle_preload_config::snapshot();
     let now = now_us();
@@ -6699,6 +6728,7 @@ unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize) {
             let Some(r) = resource(base, owner).filter(|r| *r == alias && alias != 0) else { return; };
             if !resource_ready(r) { return; }
             if !crate::runtime::roster::scope_gate::admitted("native_body_bank::group_prefetch") { return; }
+            let Some(origin) = origin.filter(|issued| scene::receipt() == Some(*issued)) else { return; };
             let Some(token) = super::INSTALL.try_begin(false) else { return; };
             let lrole = ledger_role(role);
             r_handle::bind(lrole, owner, r, crate::runtime::roster::observe::owner_flags(r));
@@ -6707,7 +6737,7 @@ unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize) {
             // X6: beside a live Mii window with the group's own (ordinary) words, as its prefetch requested them.
             let mut acquired = Ok(());
             with_words(r, group_words_of(role, group, r), || {
-                acquired = r_handle::acquire(base, lrole, group, kind, Holder::Prefetch(GroupId(group as u8)), member_recipe(members, kind), &occupancy);
+                acquired = r_handle::acquire(base, lrole, group, kind, Holder::Prefetch(GroupId(group as u8)), member_recipe(members, kind), &occupancy, Some(origin));
             });
             if let Err(why) = acquired {
                 super::finish_install(token, "object kind re-acquire declined by the ledger");
@@ -6907,6 +6937,7 @@ unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize) {
             // outside Training and waiting rooms it does not start and the group stays Planned, as for
             // every deferral above (nothing acquired yet, no INSTALL taken).
             if !crate::runtime::roster::scope_gate::admitted("native_body_bank::group_prefetch") { return; }
+            let Some(origin) = origin.filter(|issued| scene::receipt() == Some(*issued)) else { return; };
             let Some(token) = super::INSTALL.try_begin(false) else { return; };
             // Every acquisition goes through the ledger (WP4): a token per kind, the pair rule or
             // the construction tail as its recipe, the object kind owned; a refusal (a live consumer,
@@ -6929,7 +6960,7 @@ unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize) {
             with_words(r, words, || {
                 for kind in &kinds[..count] {
                     if let Err(why) = r_handle::acquire(base, lrole, group, *kind, Holder::Prefetch(GroupId(group as u8)),
-                        member_recipe(members, *kind), &occupancy) {
+                        member_recipe(members, *kind), &occupancy, Some(origin)) {
                         refused = Some((*kind, why));
                         break;
                     }
@@ -7518,17 +7549,19 @@ unsafe fn leave_group(entry: *const u8, owner: u32, role: usize, group: usize) {
 /// pair flags, then the attached window's routes (D-PTA1c: states 1-3 free the
 /// window contexts and only activation re-points the route, which a refused
 /// prequeue never reaches), then every detached group — groups on or off.
-pub(super) unsafe fn before_reload(entry: *const u8) {
-    before_reload_with_groups(entry, "mod reload", true);
+pub(super) unsafe fn before_reload(entry: *const u8, live: &dyn Fn() -> bool) {
+    before_reload_with_groups(entry, "mod reload", true, live);
 }
 
-unsafe fn before_reload_with_groups(entry: *const u8, reason: &str, keep_groups: bool) {
-    if !aligned(entry) { return; }
+unsafe fn before_reload_with_groups(entry: *const u8, reason: &str, keep_groups: bool, live: &dyn Fn() -> bool) {
+    if !live() || !aligned(entry) { return; }
     let owner = read::<u32>(entry, 0xe0);
     if PAIR_ENABLED.load(Ordering::Acquire) { pair_teardown(entry, reason); }
+    if !live() { return; }
     retire_window(entry, owner, reason, true);
-    if !GROUPS_ENABLED.load(Ordering::Acquire) { return; }
+    if !live() || !GROUPS_ENABLED.load(Ordering::Acquire) { return; }
     retire_groups(entry, owner, reason, keep_groups);
+    if !live() { return; }
     // WP4: state 6 of the Reload needs `R+0x18 == 0` (`0x17e4700`); after the teardown the ledger
     // must hold nothing. A key left here names the quirk the recipes miss (diagnostic, no cleanup;
     // it replaces WP2's `before reload` observation, U13).
@@ -7541,11 +7574,12 @@ unsafe fn before_reload_with_groups(entry: *const u8, reason: &str, keep_groups:
 /// bank's detached groups through their acquisition owner, then retire the bank
 /// even if its native kind and shape match the new descriptor. Native destroys
 /// the attached body and selects and configures a free owner in the normal Reload.
-pub(super) unsafe fn before_costume_reload(entry: *const u8) {
-    if !aligned(entry) { return; }
+pub(super) unsafe fn before_costume_reload(entry: *const u8, live: &dyn Fn() -> bool) {
+    if !live() || !aligned(entry) { return; }
     let owner = read::<u32>(entry, 0xe0);
     let Some(role) = role(owner) else { return; };
-    before_reload_with_groups(entry, "costume reload", false);
+    before_reload_with_groups(entry, "costume reload", false, live);
+    if !live() { return; }
     {
         let mut state = BANKS[role].lock();
         let Some(bank) = state.as_mut().filter(|bank| bank.entry == entry as usize && bank.owner == owner) else { return; };
@@ -7556,6 +7590,7 @@ pub(super) unsafe fn before_costume_reload(entry: *const u8) {
         GROUP_BODIES[role].store(0, Ordering::Release);
     }
     module_pins::settle(role, None);
+    if !live() { return; }
     // The outgoing map, not its Rust ledger, is authoritative. Preserve any
     // unexpected retained obligations while native checks for a free owner.
     let r = resource(BASE.load(Ordering::Acquire), owner).filter(|r| fields::read::<u32>(*r, 0x54) == Some(owner));
@@ -7899,7 +7934,7 @@ unsafe fn prepare_resources(resource: *mut u8) {
     let mut supplemental = FixedList::<u32, NATIVE_MEMBERS>::new(0);
     for kind in members.kinds().iter().take(members.count()) {
         match r_handle::acquire(base, lrole, r_handle::WINDOW, *kind, Holder::Build(GroupId(u8::MAX)),
-            member_recipe(members, *kind), &occupancy) {
+            member_recipe(members, *kind), &occupancy, None) {
             Ok(()) => { supplemental.push(*kind); }
             Err(LedgerRefusal::AlreadyHeld { .. }) => {}
             Err(other) => trace!("[Ledger] window acquisition refused owner={} kind={:#x} reason={:?}", owner, kind, other),

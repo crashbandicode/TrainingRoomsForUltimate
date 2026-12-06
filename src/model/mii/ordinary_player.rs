@@ -288,7 +288,7 @@ pub enum Requester {
 }
 
 impl Requester {
-    pub fn owns_reload(self) -> bool { matches!(self, Self::SavedCostume | Self::RecordingSwitch | Self::Clip) }
+    pub fn owns_reload(self, taking: bool) -> bool { self == Self::SavedCostume || !taking && matches!(self, Self::RecordingSwitch | Self::Clip) }
     pub fn user_choice(self) -> bool { matches!(self, Self::User | Self::RecordingSwitch | Self::Clip) }
 }
 

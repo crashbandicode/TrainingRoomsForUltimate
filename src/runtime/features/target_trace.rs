@@ -1,6 +1,6 @@
 //! Session-only practice-game trace. The menu worker owns allocation and transport.
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::AcqRel, Ordering::Acquire, Ordering::Release};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::AcqRel, Ordering::Acquire, Ordering::Release};
 
 use crate::engine::macro_ui::scrub_track::{self, Ask, Block, Spot, SLOT};
 use crate::engine::macros::{MAX_FRAMES, PackedPose};
@@ -78,7 +78,7 @@ pub(crate) fn service_egg_edits(mut apply: impl FnMut(CourseEdit)) {
 static SESSION: hos_lock::Mutex<Option<Session>> = hos_lock::Mutex::new(None);
 static STATUS: AtomicU32 = AtomicU32::new(IDLE);
 static CAPTURED: AtomicU32 = AtomicU32::new(0);
-static GAPS: AtomicU32 = AtomicU32::new(0);
+static GAPS: AtomicU64 = AtomicU64::new(0);
 static FULL: AtomicBool = AtomicBool::new(false);
 static BACK: AtomicU32 = AtomicU32::new(NONE);
 static SCRUB_EPOCH: AtomicU32 = AtomicU32::new(NONE);
@@ -94,6 +94,7 @@ pub(super) struct CameraFrame {
     pub request: u32,
     #[cfg(feature = "diag")]
     pub cursor: usize,
+    pub origin: scene::Session,
     pub scene: Scene,
     pub stage: i32,
     pub accessor: usize,
@@ -102,8 +103,14 @@ pub(super) struct CameraFrame {
     pub bounds: PreviewBounds,
 }
 
+fn camera_request_current(frame: &CameraFrame) -> bool {
+    status() == frame.status && visible() && CAMERA_REQUEST.load(Acquire) == frame.request && scene::PRACTICE.owns(frame.origin)
+}
+
 pub(super) fn camera_frame_current(frame: &CameraFrame) -> bool {
-    status() == frame.status && visible() && CAMERA_REQUEST.load(Acquire) == frame.request
+    if !super::record_place::installed() { return false; }
+    let actor = super::placement::Actor { origin: frame.origin, object: frame.body, accessor: frame.accessor };
+    unsafe { camera_request_current(frame) && held_source(actor, frame.stage) && camera_request_current(frame) }
 }
 
 pub(super) fn camera_frame() -> Option<CameraFrame> {
@@ -140,9 +147,10 @@ pub(crate) fn arm(owner: Game) -> bool {
     let mut stored = SESSION.lock();
     let session = worker_session(&mut stored, current);
     session.pending = Some(take);
+    let next = (GAPS.load(Acquire) & !u64::from(u32::MAX)).wrapping_add(1 << 32);
+    GAPS.store(next, Release);
     session.bind(owner);
     CAPTURED.store(0, Release);
-    GAPS.store(0, Release);
     FULL.store(false, Release);
     transition(current, ARMED)
 }
@@ -151,10 +159,15 @@ pub(crate) fn armed() -> bool { phase() == ARMED && facts::fact_practice_enabled
 pub(crate) fn busy() -> bool { phase() != IDLE }
 pub(crate) fn record_chord_owned() -> bool { matches!(phase(), ARMED | RECORDING | FINISH) }
 pub(super) fn wants_sample() -> bool { phase() == RECORDING }
-
-pub(super) fn record_chord() {
+pub(super) fn sample_status() -> Option<(u32, u32)> {
+    let serial = (GAPS.load(Acquire) >> 32) as u32;
     let current = status();
-    if !practice::enabled() || !practice::owned() { return; }
+    (current & PHASE == RECORDING && GAPS.load(Acquire) >> 32 == u64::from(serial)).then_some((current, serial))
+}
+
+pub(super) fn record_chord(origin: scene::Session) {
+    let current = status();
+    if !practice::enabled() || !practice::owned() || scene::receipt() != Some(origin) { return; }
     match current & PHASE {
         ARMED if transition(current, RECORDING) => {
             super::hitbox::expire_trace_receipts();
@@ -173,7 +186,8 @@ pub(crate) fn captured_frames() -> Option<usize> {
 }
 
 fn push_gaps(take: &mut TraceTake) -> bool {
-    (0..GAPS.swap(0, AcqRel)).all(|_| take.push(None, 0, 0.0, &[]))
+    let gaps = GAPS.fetch_and(!u64::from(u32::MAX), AcqRel) as u32;
+    (0..gaps).all(|_| take.push(None, 0, 0.0, &[]))
 }
 
 fn depth_granted() -> bool {
@@ -186,37 +200,36 @@ unsafe fn root_z(accessor: usize) -> Option<f32> {
     Some(natives::pos_z(accessor))
 }
 
-/// Called by the installed post-simulation observer once per P1 update.
-/// A zero accessor denotes an unavailable observation for this tick.
-pub(super) unsafe fn sample(accessor: usize, hits: &[TraceHit]) {
+/// An unavailable observation in this recording is a gap. A retired recording has no successor frame.
+pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, (current, serial): (u32, u32), hits: Option<&[TraceHit]>) {
     use smash::app::BattleObjectModuleAccessor;
-    let current = status();
-    // RECORDING is entered only with a live entry lease, and its retirement
-    // clears this epoch. The post-simulation producer separately checks the
-    // current native scene before calling this nonblocking observer.
-    if current & PHASE != RECORDING || !facts::fact_practice_enabled() { return; }
+    let owned = || fighter.trace_owned() && status() == current && GAPS.load(Acquire) >> 32 == u64::from(serial);
+    if !owned() || !facts::fact_practice_enabled() { return; }
+    let live = || owned() && fighter.trace_player_live();
+    let pose = hits.and_then(|_| {
+        if !live() { return None; }
+        let z = root_z(fighter.accessor)?;
+        if !live() { return None; }
+        let state = replay_capture::state_if_current(&mut *(fighter.accessor as *mut BattleObjectModuleAccessor), &live)?;
+        let valid = state.pose.get().is_some()
+            && [state.x, state.y, z, state.start.facing].iter().all(|value| value.is_finite());
+        let pose = TracePose { at: [state.x, state.y], kind: state.start.fighter_kind,
+            facing: state.start.facing, motion: state.pose.0 };
+        Some((valid.then_some(pose), fighter.life.id, z))
+    });
+    // Only model/atomic operations from here through the commit. No game getter runs under SESSION.
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(fighter.origin) else { return; };
+    if !owned() { return; }
     let Some(mut stored) = SESSION.try_lock() else {
-        GAPS.fetch_add(1, AcqRel);
+        let _ = GAPS.fetch_update(AcqRel, Acquire, |word| (word >> 32 == u64::from(serial))
+            .then(|| (word & !u64::from(u32::MAX)) | u64::from((word as u32).saturating_add(1))));
         return;
     };
     let Some(take) = stored.as_mut().filter(|s| s.epoch == current & !PHASE)
         .and_then(|s| s.pending.as_mut()) else { return };
-    if current != status() { return; }
-    let z = if accessor != 0 && natives::module_accessor(0) == Some(accessor) { root_z(accessor) } else { None };
-    let (pose, body, z) = if let Some(z) = z {
-        let state = replay_capture::state(&mut *(accessor as *mut BattleObjectModuleAccessor));
-        let valid = state.pose.get().is_some()
-            && [state.x, state.y, z, state.start.facing].iter().all(|value| value.is_finite());
-        let pose = TracePose {
-            at: [state.x, state.y],
-            kind: state.start.fighter_kind,
-            facing: state.start.facing,
-            motion: state.pose.0,
-        };
-        (valid.then_some(pose), natives::battle_object_id(accessor), z)
-    } else {
-        (None, 0, 0.0)
-    };
+    if !owned() { return; }
+    let (pose, body, z) = pose.unwrap_or((None, 0, 0.0));
+    let hits = hits.unwrap_or_default();
     let remaining = push_gaps(take);
     #[cfg(feature = "diag")]
     let index = take.len();
@@ -317,6 +330,7 @@ pub(crate) fn scrub_priority() -> bool {
 /// Share the regular Clip Editor's position and pose hold from the periodic worker.
 #[inline(never)]
 pub(crate) fn service() -> bool {
+    let origin = crate::runtime::scene::PRACTICE.current();
     let current = status();
     if current & PHASE == IDLE {
         if let Some(mut stored) = SESSION.try_lock() {
@@ -350,9 +364,14 @@ pub(crate) fn service() -> bool {
     }
     let epoch = current & !PHASE;
     if status() != (epoch | REVIEW) { return false; }
+    let clock = &crate::runtime::scene::PRACTICE;
+    let Some(origin) = origin.filter(|&owner| clock.owns(owner)) else { return false; };
     SCRUB_EPOCH.store(epoch, Release);
-    if SLOT.empty() {
-        let _ = SLOT.publish(Block::new());
+    if !SLOT.empty() && SLOT.with(|block| !block.owned_by(origin)) == Some(true) {
+        SLOT.withdraw();
+    }
+    if SLOT.reap() && clock.owns(origin) {
+        let _ = SLOT.publish(Block::new_for(origin));
     }
     if let Some(take) = session.take.as_ref() {
         let frame = session.cursor.frame;
@@ -361,47 +380,88 @@ pub(crate) fn service() -> bool {
             let spot = Spot { at, facing: pose.facing, kind: pose.kind, pose: PackedPose(pose.motion) };
             Ask::Group { target: 0, deltas: [Some(spot), None] }
         });
-        SLOT.with(|block| block.ask_at(Some(frame as u32), ask));
+        SLOT.with(|block| {
+            if block.owned_by(origin) && clock.owns(origin) { block.ask_at(Some(frame as u32), ask); }
+        });
     }
     true
 }
 
-/// Called from the regular scrub hold after it reports what the game accepted.
-pub(super) unsafe fn hold_result(block: &Block, generation: u32, accessor: usize) {
+#[derive(Clone, Copy)]
+pub(super) struct HoldVisit {
+    actor: super::placement::Actor,
+    stage: i32,
+    generation: u32,
+    status: u32,
+    request: u32,
+}
+
+unsafe fn held_source(actor: super::placement::Actor, stage: i32) -> bool {
+    actor.live() && natives::module_accessor(0) == Some(actor.accessor) && actor.live()
+        && natives::stage_id() == stage && actor.live()
+}
+
+impl HoldVisit {
+    pub(super) unsafe fn capture(block: &Block, actor: super::placement::Actor) -> Option<Self> {
+        if !visible() || !block.owned_by(actor.origin) || !actor.live() { return None; }
+        let (generation, status, request) = (block.generation(), status(), CAMERA_REQUEST.load(Acquire));
+        let stage = crate::model::state::read_while_current(&|| actor.live(), || natives::stage_id())?;
+        let visit = Self { actor, stage, generation, status, request };
+        visit.model_current(block).then_some(visit)
+    }
+
+    fn model_current(self, block: &Block) -> bool {
+        scene::PRACTICE.owns(self.actor.origin) && block.owned_by(self.actor.origin) && self.generation == block.generation()
+            && self.status == status() && self.status & PHASE == REVIEW && self.request == CAMERA_REQUEST.load(Acquire)
+    }
+}
+
+unsafe fn held_root(accessor: usize, live: &dyn Fn() -> bool) -> Option<[f32; 3]> {
+    use crate::model::state::read_while_current;
+    let z = read_while_current(live, || root_z(accessor))??;
+    let x = read_while_current(live, || natives::pos_x(accessor))?;
+    let y = read_while_current(live, || natives::pos_y(accessor))?;
+    let root = [x, y, z];
+    root.iter().all(|point| point.is_finite()).then_some(root)
+}
+
+/// The P1 pass acknowledges its original review, stage and body after the hold.
+pub(super) unsafe fn hold_result(block: &Block, visit: HoldVisit) {
     use scrub_track::{POSE_SHOWN, SEEN_HELD};
-    if !visible() { return; }
-    // Retire an earlier acknowledgement even when this hold cannot be read now.
-    hos_lock::TripleBuffer::write(&CAMERA_FRAME, None);
-    if !practice::owned() || generation != block.generation() { return; }
+    if !visit.model_current(block) || !practice::owned() { return; }
+    {
+        let Some(_dispatch) = scene::PRACTICE.reset_dispatch(visit.actor.origin) else { return; };
+        if !visit.model_current(block) { return; }
+        hos_lock::TripleBuffer::write(&CAMERA_FRAME, None);
+    }
     let Some(frame) = block.shown() else { return };
-    let Some(mut stored) = SESSION.try_lock() else { return };
-    if generation != block.generation() { return; }
-    let current = status();
-    let Some(session) = stored.as_mut().filter(|s| s.epoch == current & !PHASE
-        && s.cursor.frame == frame as usize && current & PHASE == REVIEW) else { return };
     let held = block.seen(0) == SEEN_HELD && block.pose(0).0 == POSE_SHOWN
         && !matches!(block.ask(), Ask::None);
+    let live = || visit.model_current(block) && held_source(visit.actor, visit.stage) && visit.model_current(block);
+    if !live() { return; }
+    let root = held.then(|| held_root(visit.actor.accessor, &live)).flatten();
+    if !live() { return; }
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(visit.actor.origin) else { return; };
+    let Some(mut stored) = SESSION.try_lock() else { return };
+    if !visit.model_current(block) { return; }
+    let Some(session) = stored.as_mut().filter(|s| s.epoch == visit.status & !PHASE && s.cursor.frame == frame as usize) else { return };
     #[cfg(feature = "diag")]
     let first = session.held.is_none();
-    session.held = held.then(|| root_z(accessor)).flatten()
-        .map(|z| (frame as usize, [natives::pos_x(accessor), natives::pos_y(accessor), z]))
-        .filter(|(_, root)| root.iter().all(|point| point.is_finite()));
+    session.held = root.map(|root| (frame as usize, root));
     session.refused = !matches!(block.ask(), Ask::None) && session.held.is_none();
-    if let (Some((cursor, root)), Some(take), Some(scene)) =
-        (session.held, session.take.as_ref(), scene::current())
-    {
+    if let (Some((cursor, root)), Some(take)) = (session.held, session.take.as_ref()) {
         let mut bounds = PreviewBounds::new(root);
         for (_, _, pill) in take.hitboxes(cursor) {
             let Hit(a, b, radius, _) = translate(pill, root);
             bounds.include_capsule(a, b, radius);
         }
         let snapshot = CameraFrame {
-            status: current, request: CAMERA_REQUEST.load(Acquire), scene, accessor,
+            status: visit.status, request: visit.request, origin: visit.actor.origin, scene: visit.actor.origin.scene(),
+            accessor: visit.actor.accessor, body: visit.actor.object, stage: visit.stage, root, bounds,
             #[cfg(feature = "diag")]
             cursor,
-            stage: natives::stage_id(), body: natives::battle_object_id(accessor), root, bounds,
         };
-        if camera_frame_current(&snapshot) {
+        if camera_request_current(&snapshot) {
             hos_lock::TripleBuffer::write(&CAMERA_FRAME, Some(snapshot));
         }
     }

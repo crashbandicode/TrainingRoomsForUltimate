@@ -50,7 +50,8 @@ mod copy_packages {
 /// The roster as the ticket sees it: a role takes its own fighter (6 for Player 1, 7 for the CPU) while nothing waits.
 mod character_roster {
     use crate::engine::mii::ordinary_player::Requester;
-    use std::sync::Mutex;
+    use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
+    pub static RECORDING: AtomicBool = AtomicBool::new(false);
     pub mod mii_saved_alpha {
         use std::sync::atomic::{AtomicU64,Ordering};
         pub static EPOCH: [AtomicU64;2] = [const { AtomicU64::new(0) };2];
@@ -65,6 +66,9 @@ mod character_roster {
         if kind != takes || pending[role].is_some() { return false; }
         pending[role] = Some(kind);
         true
+    }
+    pub fn request_player_kind(kind: u32) -> bool {
+        !RECORDING.load(Ordering::Acquire) && ask(0, kind, 6)
     }
     pub fn request_recording_kind(player: bool, kind: u32, owner: Requester) -> bool {
         assert!(matches!(owner, Requester::RecordingSwitch | Requester::Clip));
@@ -248,7 +252,7 @@ fn main() {
     for (role, refused, accepted) in [(0, 7, 6), (1, 6, 7)] {
         character_roster::reset();
         ask(role, refused);
-        roster_requests::request_player_kind_replied(6);
+        roster_requests::request_player_kind_replied(clock.current().unwrap(), 6);
         roster_requests::service();
         service_wanted_fighter();
         {
@@ -278,4 +282,29 @@ fn main() {
     let mut failed = Vec::new();
     for (role, kind) in [(0, 6), (1, 7)] { toggle_cases(role, kind, &mut failed); }
     assert!(failed.is_empty(), "toggle cases failed:\n{}", failed.join("\n"));
+
+    let owner = clock.current().unwrap();
+    character_roster::RECORDING.store(true, Ordering::Release);
+    roster_requests::request_player_kind_replied(owner, 6);
+    assert_eq!(roster_requests::take_reply(), None, "no reply before the game frame");
+    roster_requests::service();
+    assert_eq!(roster_requests::take_reply(), Some((6, false)), "Combo Switch obeys the recording refusal");
+    assert_eq!(pending(0), None);
+
+    character_roster::RECORDING.store(false, Ordering::Release);
+    roster_requests::request_player_kind_replied(owner, 6);
+    let retired = clock.player_destroyed().unwrap();
+    clock.finish(retired);
+    assert!(clock.sample(clock.observe(), Some(practice::Scene::Training), true, true).is_none());
+    let current = clock.current().unwrap();
+    assert_ne!(owner, current);
+    roster_requests::service();
+    assert_eq!(roster_requests::take_reply(), None, "old Combo Switch must not reach the new session");
+    assert_eq!(pending(0), None);
+
+    roster_requests::request_player_kind_replied(current, 6);
+    roster_requests::service();
+    assert_eq!(roster_requests::take_reply(), Some((6, true)), "current Combo Switch gets one success receipt");
+    assert_eq!(pending(0), Some(6));
+    assert_eq!(roster_requests::take_reply(), None);
 }

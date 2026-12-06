@@ -3,16 +3,18 @@
 //! the player's held item with the turnip face override, and the Pikmin autonomy gate. No allocation, no
 //! lock held across a game call. NOT YET SWITCH-RUN.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 
 use crate::model::sites_pkg3 as s;
 pub use crate::model::state::charge::Line;
-use crate::model::state::{charge, items, steve as steve_layout};
+use crate::model::state::{charge, steve as steve_layout};
 use crate::model::state::ids::{Table, C, UNRESOLVED};
 use crate::model::state::record::Steve;
 use crate::runtime::alloc::HookScope;
-use crate::runtime::game::{self, natives};
-use crate::runtime::state_natives as n;
+use crate::runtime::game::natives;
+use crate::runtime::{scene, state_natives as n};
+
+mod turnip;
 
 fn id(ids: &Table, c: C) -> Option<i32> {
     ids.resolved(c).then(|| ids.get(c))
@@ -29,12 +31,14 @@ unsafe fn steve_buffer(accessor: usize, ids: &Table) -> Option<usize> {
 ///
 /// # Safety
 /// The restore sites passed their guards; `accessor` is Steve's.
-pub unsafe fn steve_read(accessor: usize, ids: &Table) -> Option<Steve> {
-    let buffer = steve_buffer(accessor, ids)?;
+pub unsafe fn steve_read(accessor: usize, ids: &Table, live: &dyn Fn() -> bool) -> Option<Steve> {
+    use crate::model::state::read_while_current;
     let mut counts = [0i32; 7];
     for (slot, c) in counts.iter_mut().zip(steve_layout::COUNT_IDS) {
-        *slot = natives::get_int(accessor, id(ids, c)?);
+        let field = id(ids, c)?;
+        *slot = read_while_current(live, || natives::get_int(accessor, field))?;
     }
+    let buffer = read_while_current(live, || steve_buffer(accessor, ids))??;
     let mut tools = [(0u8, 0.0f32); steve_layout::TOOLS];
     for (i, tool) in tools.iter_mut().enumerate() {
         let at = buffer + steve_layout::tool_offset(i);
@@ -50,27 +54,31 @@ pub unsafe fn steve_read(accessor: usize, ids: &Table) -> Option<Steve> {
 ///
 /// # Safety
 /// As `steve_read`.
-pub unsafe fn steve_write(accessor: usize, ids: &Table, steve: &Steve) {
+pub unsafe fn steve_write(origin: crate::runtime::scene::Session, accessor: usize, ids: &Table, steve: &Steve) {
     let mut parts = steve_layout::parts(steve);
     steve_layout::cap_counts(&mut parts.counts, [true; 7]);
-    steve_write_parts(accessor, ids, &parts, None);
+    steve_write_parts(origin, accessor, ids, &parts, None);
 }
 
 /// `cells` limits a buff to the selected fields. A numbered restore writes the whole record.
-unsafe fn steve_write_parts(accessor: usize, ids: &Table, parts: &steve_layout::Parts, cells: Option<&[u8; 11]>) {
+unsafe fn steve_write_parts(origin: crate::runtime::scene::Session, accessor: usize, ids: &Table, parts: &steve_layout::Parts, cells: Option<&[u8; 11]>) {
+    if !super::states::origin_live(origin) { return; }
     for (i, (value, c)) in parts.counts.iter().zip(steve_layout::COUNT_IDS).enumerate() {
         if cells.is_none_or(|cells| cells[steve_layout::COUNT_CELLS[i]] != 0) {
             if let Some(slot) = id(ids, c) {
+                if !super::states::origin_live(origin) { return; }
                 natives::set_int(accessor, *value, slot);
             }
         }
     }
 
     // A direct buff can run mid-attack, while the displayed article still uses the old tool data.
+    if !super::states::origin_live(origin) { return; }
     let tools_ready = cells.is_none_or(|cells| cells[7..] != [0; 4]
         && id(ids, C::SteveHeldTool).is_some_and(|held| natives::get_int(accessor, held) == -1));
     if let Some(buffer) = tools_ready.then(|| steve_buffer(accessor, ids)).flatten() {
         for (i, (material, durability)) in parts.tools.iter().enumerate() {
+            if !super::states::origin_live(origin) { return; }
             let at = buffer + steve_layout::tool_offset(i);
             if cells.is_none_or(|cells| steve_layout::TOOL_CELLS.get(i).is_some_and(|&cell| cells[cell] != 0)) {
                 ((at + steve_layout::TOOL_MATERIAL_OFFSET) as *mut u8).write(*material);
@@ -82,6 +90,7 @@ unsafe fn steve_write_parts(accessor: usize, ids: &Table, parts: &steve_layout::
         }
     }
     for material in 0..7 {
+        if !super::states::origin_live(origin) { return; }
         n::sub_material_num(accessor, material);
     }
 }
@@ -90,11 +99,12 @@ unsafe fn steve_write_parts(accessor: usize, ids: &Table, parts: &steve_layout::
 ///
 /// # Safety
 /// As `steve_read`.
-pub unsafe fn steve_patch(accessor: usize, ids: &Table, cells: &[u8; 11]) {
-    if let Some(live) = steve_read(accessor, ids) {
+pub unsafe fn steve_patch(origin: crate::runtime::scene::Session, accessor: usize, ids: &Table, cells: &[u8; 11]) {
+    if !super::states::origin_live(origin) { return; }
+    if let Some(live) = steve_read(accessor, ids, &|| super::states::origin_live(origin)) {
         let mut parts = steve_layout::parts(&live);
         steve_layout::patch(&mut parts, cells);
-        steve_write_parts(accessor, ids, &parts, Some(cells));
+        steve_write_parts(origin, accessor, ids, &parts, Some(cells));
     }
 }
 
@@ -132,36 +142,42 @@ pub(super) unsafe fn olimar_pikmin_count(accessor: usize) -> Option<u8> {
 
 /// Resolve troop manager entries to live, owned Pikmin. Follower addresses are opaque identity keys:
 /// no possibly retired follower pointer is dereferenced to obtain an ID.
-unsafe fn olimar_troops(accessor: usize, ids: &Table) -> Option<[Option<usize>; 3]> {
-    let manager = n::work_get_int64(accessor, TROOPS_MANAGER_ID) as usize;
+unsafe fn olimar_troops(accessor: usize, ids: &Table, live: &dyn Fn() -> bool) -> Option<[Option<(u32, usize)>; 3]> {
+    use crate::model::state::read_while_current;
+    let manager = read_while_current(live, || n::work_get_int64(accessor, TROOPS_MANAGER_ID))? as usize;
     let article = id(ids, C::ArticleOlimarPikmin)?;
     if manager == 0 {
         return None;
     }
-    if !n::article_is_exist(accessor, article) {
+    if !read_while_current(live, || n::article_is_exist(accessor, article))? {
         return Some([None; 3]);
     }
     // The live owned Pikmin `hit` names: the article's matching-kind ring is read until its first null (the active
     // count has another predicate, docs/TECHNICAL.md "Indexed article seam").
     let owned = |hit: &dyn Fn(usize, u32) -> bool| {
-        (0..)
-            .map(|no| n::article_get_from_no(accessor, article, no))
-            .take_while(|child| *child != 0)
-            .map(|child| n::article_object_id(child))
-            .filter(|object| *object >> 28 == 1 && n::object_is_active(*object))
-            .find_map(|object| {
-                let (body, module) = (n::object_by_id(object), n::object_accessor(object));
-                (body != 0 && module != 0 && hit(body, object)).then_some(module)
-            })
+        for no in 0.. {
+            let child = read_while_current(live, || n::article_get_from_no(accessor, article, no))?;
+            if child == 0 { return None; }
+            let object = read_while_current(live, || n::article_object_id(child))?;
+            if object >> 28 != 1 || !read_while_current(live, || n::object_is_active(object))? { continue; }
+            let body = read_while_current(live, || n::object_by_id(object))?;
+            let module = read_while_current(live, || n::object_accessor(object))?;
+            if body != 0 && module != 0 && hit(body, object) { return Some((object, module)); }
+        }
+        None
     };
+    let manager_live = || live() && n::work_get_int64(accessor, TROOPS_MANAGER_ID) as usize == manager && live();
+    if !manager_live() { return None; }
     let count = |at: usize| (((manager + at) as *const u32).read() as usize).min(3);
     let (held, follow) = (count(TROOPS_HELD_COUNT), count(TROOPS_FOLLOW_COUNT));
     let mut troops = [None; 3];
     for (slot, c) in troops.iter_mut().zip(HOLDS).take(held) {
-        let object = natives::get_int(accessor, id(ids, c)?) as u32;
+        let field = id(ids, c)?;
+        let object = read_while_current(live, || natives::get_int(accessor, field))? as u32;
         *slot = Some(owned(&|_, found| found == object)?);
     }
     for (i, slot) in troops[held..].iter_mut().enumerate().take(follow) {
+        if !manager_live() { return None; }
         let body = ((manager + TROOPS_FOLLOWERS + 8 * i) as *const usize).read();
         *slot = Some(owned(&|found, _| body != 0 && found == body)?);
     }
@@ -169,27 +185,37 @@ unsafe fn olimar_troops(accessor: usize, ids: &Table) -> Option<[Option<usize>; 
 }
 
 /// The live attack order is held first, followed by the remaining troops; the last pluck even when they are unreadable.
-pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> Line {
-    let troops = olimar_troops(accessor, ids).unwrap_or_default();
-    let read = |c| troops.map(|pikmin| pikmin.zip(id(ids, c)).map(|(body, slot)| natives::get_int(body, slot)));
+pub unsafe fn olimar_line(accessor: usize, ids: &Table, live: &dyn Fn() -> bool) -> Line {
+    let troops = olimar_troops(accessor, ids, live).unwrap_or_default();
+    let read = |c| troops.map(|pikmin| {
+        let (object, body) = pikmin?;
+        let slot = id(ids, c)?;
+        (live() && n::object_is_active(object) && live() && n::object_accessor(object) == body && live())
+            .then(|| natives::get_int(body, slot))
+    });
     Line {
         colour: read(C::PikminVariation), bloom: read(C::PikminBloomCount),
-        pre: id(ids, C::OlimarPreVariation).map(|slot| natives::get_int(accessor, slot)),
+        pre: id(ids, C::OlimarPreVariation).filter(|_| live()).map(|slot| natives::get_int(accessor, slot)),
     }
 }
 
 /// An in-place edit of the selected maturities of the live troops, the stock growth callback's way (count, the leaf
 /// group's mesh, BLOOM_STATE, a visibility refresh): a count alone cannot demote a flower.
-pub unsafe fn olimar_bloom(olimar: usize, ids: &Table, bloom: [Option<i32>; 3]) {
+pub unsafe fn olimar_bloom(origin: crate::runtime::scene::Session, olimar: usize, ids: &Table, bloom: [Option<i32>; 3]) {
+    if !super::states::origin_live(origin) { return; }
     let (Some(count), Some(state)) = (id(ids, C::PikminBloomCount), id(ids, C::PikminBloomState)) else { return };
-    let troops = olimar_troops(olimar, ids).unwrap_or_default();
+    let troops = olimar_troops(olimar, ids, &|| super::states::origin_live(origin)).unwrap_or_default();
     for (pikmin, bloom) in troops.into_iter().zip(bloom) {
-        if let (Some(pikmin), Some(frames)) = (pikmin, bloom) {
+        if let (Some((_object, pikmin)), Some(frames)) = (pikmin, bloom) {
             let maturity = (frames / 1200).clamp(0, 2);
             let mesh = [0x0fe69f6e64, 0x0ec36ededb, 0x111d73660d][maturity as usize];
+            if !super::states::origin_live(origin) { return; }
             natives::set_int(pikmin, frames, count);
+            if !super::states::origin_live(origin) { return; }
             n::visibility_set_status_default(pikmin, 0x082aef2fed, mesh);
+            if !super::states::origin_live(origin) { return; }
             natives::set_int(pikmin, maturity, state);
+            if !super::states::origin_live(origin) { return; }
             n::visibility_set_default_all(pikmin);
         }
     }
@@ -200,26 +226,33 @@ pub unsafe fn olimar_bloom(olimar: usize, ids: &Table, bloom: [Option<i32>; 3]) 
 ///
 /// # Safety
 /// As `olimar_line`.
-pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &Line) {
+pub unsafe fn olimar_respawn(origin: crate::runtime::scene::Session, accessor: usize, ids: &Table, line: &Line) {
+    if !super::states::origin_live(origin) { return; }
     let (Some(article), Some(target), Some(pre)) = (
         id(ids, C::ArticleOlimarPikmin), id(ids, C::ArticleAllTarget), id(ids, C::OlimarPreVariation),
     ) else { return };
     n::article_remove_exist(accessor, article, target);
     for (i, colour) in line.colour.iter().copied().map_while(|c| c).enumerate() {
+        if !super::states::origin_live(origin) { return; }
         if n::article_active_num(accessor, article) != i as i32 {
             break;
         }
         natives::set_int(accessor, charge::prev_colour(colour), pre);
+        if !super::states::origin_live(origin) { return; }
         n::article_generate(accessor, article, -1);
     }
     if let Some(last) = line.pre {
+        if !super::states::origin_live(origin) { return; }
         natives::set_int(accessor, last, pre);
     }
-    let (Some(troops), Some(follow)) = (olimar_troops(accessor, ids), id(ids, C::PikminStatusAirFollow)) else { return };
+    if !super::states::origin_live(origin) { return; }
+    let (Some(troops), Some(follow)) = (olimar_troops(accessor, ids, &|| super::states::origin_live(origin)), id(ids, C::PikminStatusAirFollow)) else { return };
     for (pikmin, bloom) in troops.into_iter().zip(line.bloom) {
-        if let Some(pikmin) = pikmin {
+        if let Some((_object, pikmin)) = pikmin {
+            if !super::states::origin_live(origin) { return; }
             n::status_request(pikmin, follow);
             if let (Some(frames), Some(count)) = (bloom, id(ids, C::PikminBloomCount)) {
+                if !super::states::origin_live(origin) { return; }
                 natives::set_int(pikmin, frames, count);
             }
         }
@@ -233,34 +266,25 @@ pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &Line) {
 ///
 /// # Safety
 /// As `steve_read`; `fighter` is Sora's fighter object.
-pub unsafe fn sora_spell(accessor: usize, fighter: usize, ids: &Table, saved: i32) {
+pub unsafe fn sora_spell(origin: crate::runtime::scene::Session, accessor: usize, fighter: usize, ids: &Table, saved: i32) {
+    if !super::states::origin_live(origin) { return; }
     if let (Some(kind), Some(flag)) = (id(ids, C::SoraMagicKind), id(ids, C::SoraChangeMagicFlag)) {
         natives::set_int(accessor, charge::sora_written_kind(saved), kind);
+        if !super::states::origin_live(origin) { return; }
         natives::set_flag(accessor, true, flag);
+        if !super::states::origin_live(origin) { return; }
         n::sora_change_magic(fighter);
     }
 }
 
 // ---- the held item ----------------------------------------------------------------------------------
 
-/// The turnip face override (`0` none, else the face 1..=8), read by the sixteen probability hooks.
-static TURNIP_CHOSEN: AtomicU32 = AtomicU32::new(0);
+static TURNIP_CHOSEN: turnip::Override = turnip::Override::new();
 
-/// The turnip face override now (package 6's character items read it around their own grant).
-pub fn chosen_face() -> Option<u32> {
-    face()
-}
-
-/// Set (or clear) the turnip face override (package 6's character items, around their own grant).
-pub fn set_chosen_face(face: Option<u32>) {
-    TURNIP_CHOSEN.store(face.unwrap_or(0), Ordering::Release);
-}
-
-fn face() -> Option<u32> {
-    match TURNIP_CHOSEN.load(Ordering::Acquire) {
-        0 => None,
-        face => Some(face),
-    }
+/// The face applies only inside the stock grant and initial item action.
+pub(in crate::runtime) fn with_chosen_face<R>(origin: scene::Session, face: Option<u8>, grant: impl FnOnce() -> R) -> R {
+    let _selected = face.and_then(|face| TURNIP_CHOSEN.enter(&scene::PRACTICE, origin, face));
+    grant()
 }
 
 macro_rules! prob_hooks {
@@ -269,10 +293,8 @@ macro_rules! prob_hooks {
             #[skyline::hook(offset = s::$offset)]
             pub unsafe fn $name() -> f32 {
                 let _scope = HookScope::enter();
-                match items::face_probability($n, face()) {
-                    Some(probability) => probability,
-                    None => call_original!(),
-                }
+                let origin = scene::receipt().filter(|&owner| super::states::origin_live(owner));
+                TURNIP_CHOSEN.probability(&scene::PRACTICE, origin, $n, || call_original!())
             }
         )*
 
@@ -319,11 +341,12 @@ pub fn set_pikmin_statuses(first: i32, last: i32) {
 pub unsafe fn state_pikmin_autonomy_hook(weapon: usize, work: usize) -> u64 {
     let _scope = HookScope::enter();
     let (first, last) = (PIKMIN_FIRST.load(Ordering::Acquire), PIKMIN_LAST.load(Ordering::Acquire));
-    if first != UNRESOLVED && last != UNRESOLVED && work != 0 && game::is_training_mode() {
+    let session = crate::runtime::scene::receipt().filter(|s| s.scene() == crate::model::scene::Scene::Training);
+    if let Some(origin) = session.filter(|_| first != UNRESOLVED && last != UNRESOLVED && work != 0) {
         let accessor = ((work + 8) as *const usize).read();
         if accessor != 0 {
             let status = natives::status_kind(accessor);
-            if status < first || status > last {
+            if (status < first || status > last) && crate::runtime::scene::receipt() == Some(origin) {
                 return 0;
             }
         }
@@ -350,19 +373,10 @@ pub struct PtIds {
 ///
 /// # Safety
 /// The restore sites passed their guards; `accessor` is a live fighter's.
-pub unsafe fn trainer_of(accessor: usize, link: i32) -> usize {
-    if link == UNRESOLVED {
-        return 0;
-    }
-    let id = n::link_parent_object_id(accessor, link);
-    if id < 0 {
-        return 0;
-    }
-    let id = id as u32;
-    if !n::object_is_active(id) {
-        return 0;
-    }
-    n::object_accessor(id)
+pub(super) unsafe fn trainer_of(actor: super::placement::Actor, link: i32) -> Option<super::placement::Actor> {
+    if link == UNRESOLVED { return None; }
+    let id = crate::model::state::read_while_current(&|| actor.live(), || n::link_parent_object_id(actor.accessor, link))?;
+    actor.related(u32::try_from(id).ok()?)
 }
 
 /// The pre-death rule (KillPlayer and every WaitForAlive frame): the trainer may not switch, its animation
@@ -370,18 +384,21 @@ pub unsafe fn trainer_of(accessor: usize, link: i32) -> usize {
 ///
 /// # Safety
 /// As `trainer_of`.
-pub unsafe fn pt_predeath(accessor: usize, ids: &PtIds) {
-    let trainer = trainer_of(accessor, ids.link);
-    if trainer == 0 {
-        return;
-    }
+pub(super) unsafe fn pt_predeath(owner: super::placement::Actor, ids: &PtIds) {
+    let Some(actor) = trainer_of(owner, ids.link) else { return; };
+    let trainer = actor.accessor;
     if ids.enable_flag != UNRESOLVED {
+        if !actor.live() { return; }
         n::work_off_flag(trainer, ids.enable_flag);
     }
+    if !actor.live() { return; }
     n::motion_set_rate(trainer, 1000.0);
+    if !actor.live() { return; }
     if ids.mball != UNRESOLVED && n::article_is_exist(trainer, ids.mball) {
+        if !actor.live() { return; }
         n::article_set_rate(trainer, ids.mball, 1000.0);
         if ids.all_target != UNRESOLVED {
+            if !actor.live() { return; }
             n::article_hide_whole(trainer, ids.mball, ids.all_target);
         }
     }
@@ -391,9 +408,11 @@ pub unsafe fn pt_predeath(accessor: usize, ids: &PtIds) {
 ///
 /// # Safety
 /// As `trainer_of`.
-pub unsafe fn pt_raise_switch(accessor: usize, ids: &PtIds) {
-    let trainer = trainer_of(accessor, ids.link);
-    if trainer != 0 && ids.enable_flag != UNRESOLVED {
+pub(super) unsafe fn pt_raise_switch(owner: super::placement::Actor, ids: &PtIds) {
+    let Some(actor) = trainer_of(owner, ids.link) else { return; };
+    let trainer = actor.accessor;
+    if ids.enable_flag != UNRESOLVED {
+        if !actor.live() { return; }
         n::work_on_flag(trainer, ids.enable_flag);
     }
 }
@@ -402,12 +421,16 @@ pub unsafe fn pt_raise_switch(accessor: usize, ids: &PtIds) {
 ///
 /// # Safety
 /// `trainer` is a live trainer weapon's accessor.
-pub unsafe fn pt_apply(trainer: usize, ids: &PtIds, out: &crate::model::state::pokemon::PtOut) {
+pub(super) unsafe fn pt_apply(actor: super::placement::Actor, ids: &PtIds, out: &crate::model::state::pokemon::PtOut) {
+    let trainer = actor.accessor;
+    if !actor.live() { return; }
     if out.rate_one {
         n::motion_set_rate(trainer, 1.0);
     }
     if out.ground_and_run && ids.ground != UNRESOLVED && ids.run != UNRESOLVED {
+        if !actor.live() { return; }
         n::set_situation_kind(trainer, ids.ground);
+        if !actor.live() { return; }
         natives::change_status_force(trainer, ids.run, false);
     }
 }

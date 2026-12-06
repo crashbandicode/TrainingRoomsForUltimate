@@ -15,6 +15,7 @@ pub const fn suppress(waiting: bool, on: bool) -> bool {
 /// One removal per Off edge: the row turned Off in a waiting scene, or a waiting scene began with it Off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Removal {
+    visit: u64,
     /// The row as last seen in this waiting scene; `None` outside one.
     last_on: Option<bool>,
     owed: bool,
@@ -22,16 +23,15 @@ pub struct Removal {
 
 impl Removal {
     pub const fn new() -> Self {
-        Self { last_on: None, owed: false }
+        Self { visit: 0, last_on: None, owed: false }
     }
 
     /// True exactly when the caller removes the existing items now (and once). `allowed` (the native item gate and an idle
     /// roster) is asked only while a removal is owed; a refusal keeps it owed for a later frame. Turning On cancels it; leaving
     /// the waiting scene forgets it.
-    pub fn step(&mut self, waiting: bool, on: bool, allowed: impl FnOnce() -> bool) -> bool {
-        if !waiting {
-            *self = Self::new();
-            return false;
+    pub fn step(&mut self, visit: crate::model::scene::session::Session, on: bool, allowed: impl FnOnce() -> bool) -> bool {
+        if self.visit != visit.serial() {
+            *self = Self { visit: visit.serial(), ..Self::new() };
         }
         if on {
             self.owed = false;
@@ -68,18 +68,64 @@ pub fn collect<const N: usize>(count: usize, mut id_at: impl FnMut(usize) -> u32
     (ids, n)
 }
 
+/// Read all ids before the first removal shifts the list. A native read or removal can retire the visit.
+pub fn remove_present<const N: usize>(count: usize, live: impl Fn() -> bool, mut active: impl FnMut(usize) -> usize,
+    mut object_id: impl FnMut(usize) -> u32, mut remove: impl FnMut(u32)) -> usize {
+    let (ids, found) = collect::<N>(count, |index| {
+        if !live() { return 0; }
+        let item = active(index);
+        if item != 0 && live() { object_id(item) } else { 0 }
+    });
+    let mut removed = 0;
+    for id in &ids[..found] {
+        if !live() { break; }
+        remove(*id);
+        removed += 1;
+    }
+    removed
+}
+
 #[cfg(test)]
 mod tests {
     lib_unit_tests! {
     use super::*;
 
     fn leaving_the_waiting_scene_forgets_everything() {
+        use crate::model::scene::{session::PracticeClock, Scene};
+        let clock = PracticeClock::new();
+        let enter = || {
+            clock.sample(clock.observe(), Some(Scene::Lobby), true, true);
+            clock.current().unwrap()
+        };
         let mut r = Removal::new();
-        assert!(!r.step(true, false, || false));
-        assert!(!r.step(false, false, || panic!("no gate read outside a waiting scene")));
-        assert!(!r.owed());
-        assert_eq!(r, Removal::default());
-        assert!(r.step(true, false, || true), "the next waiting scene, entered Off, removes once");
+        let a = enter();
+        assert!(r.step(a, false, || true));
+        assert!(!r.step(a, false, || panic!("the first removal was paid")));
+        clock.finish(clock.player_destroyed().unwrap());
+        // The frame hook admits no intervening CSS or real-match call to Removal.
+        let b = enter();
+        assert_ne!(a, b);
+        assert!(!r.step(b, false, || false));
+        assert!(r.owed());
+        assert!(r.step(b, false, || true));
+        assert!(!r.step(b, false, || panic!("one opening removal per room")));
+        assert!(!r.step(b, true, || false));
+        assert!(r.step(b, false, || true));
+    }
+
+    fn only_the_same_manager_and_visit_can_remove_collected_items() {
+        use core::cell::Cell;
+        for retire in ["active", "object", "remove", "never"] {
+            let live = Cell::new(true);
+            let mut removed = Vec::new();
+            let n = remove_present::<4>(3, || live.get(),
+                |index| { if retire == "active" { live.set(false); } index + 1 },
+                |item| { if retire == "object" { live.set(false); } item as u32 },
+                |id| { removed.push(id); if retire == "remove" { live.set(false); } });
+            let want: &[u32] = match retire { "remove" => &[1], "never" => &[1, 2, 3], _ => &[] };
+            assert_eq!(removed, want);
+            assert_eq!(n, want.len());
+        }
     }
 
     fn collect_takes_the_ids_first_skips_empty_slots_and_caps() {
@@ -94,6 +140,7 @@ mod tests {
     #[test]
     fn case_table() {
         crate::test_table::run(&[
+            ("only_the_same_manager_and_visit_can_remove_collected_items", only_the_same_manager_and_visit_can_remove_collected_items as fn()),
             ("leaving_the_waiting_scene_forgets_everything", leaving_the_waiting_scene_forgets_everything as fn()),
             ("collect_takes_the_ids_first_skips_empty_slots_and_caps", collect_takes_the_ids_first_skips_empty_slots_and_caps as fn()),
         ]);

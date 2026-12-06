@@ -182,7 +182,7 @@ struct Flipped { slot: i32, mode: u8, bound_flag: u8, index: u32 }
 /// Pane/quad addresses are comparison identities only. Every write rederives the
 /// live waiting card. Scene departure drops this value without touching old memory.
 #[derive(Clone, Copy)]
-struct WaitingCrop { pane: usize, coordinates: usize, original: [f32; 8], applied: [f32; 8] }
+struct WaitingCrop { origin: Session, pane: usize, coordinates: usize, original: [f32; 8], applied: [f32; 8] }
 /// The other owner's bust is bound on this helper row; see `policy::row_free_for`.
 const ROW_SHARED: &str = "helper row already shows the other owner's bust; one bust row per owner";
 
@@ -196,6 +196,7 @@ static RETIRE_PIPELINE: AtomicBool = AtomicBool::new(false);
 static TICK_BIND: AtomicBool = AtomicBool::new(false);
 /// Jobs plus in-flight renders. Zero means `service` returns after one atomic load.
 static PENDING: AtomicUsize = AtomicUsize::new(0);
+static ARMED_ORIGIN: AtomicU64 = AtomicU64::new(0);
 static ARMED_REQUEST: AtomicUsize = AtomicUsize::new(0);
 static ARMED_ENTRY: AtomicUsize = AtomicUsize::new(0);
 static ARMED_ROW_SUB: AtomicU64 = AtomicU64::new(0);
@@ -222,6 +223,7 @@ enum PipelinePhase { Live, Departed, Resetting }
 /// pipelines are never marked here. The exact waiting P1 entry is the departure authority.
 #[derive(Clone, Copy)]
 struct Bootstrap {
+    origin: Session,
     source: usize, batch: usize, thread: usize, player_entry: usize,
     layout: Layout, kind: u32, phase: PipelinePhase, retirement_ticks: u16,
     thread_deferred: bool,
@@ -236,12 +238,14 @@ enum Stage { Requested, Leased, Issued }
 
 #[derive(Clone, Copy)]
 struct Pending {
+    origin: crate::runtime::scene::Session,
     entry: usize, kind: u32, generation: u64, logical: u32, physical: u32, layout: Layout, intent: Intent,
     defer_hud: bool,
 }
 
 #[derive(Clone, Copy)]
 struct Job {
+    origin: crate::runtime::scene::Session,
     entry: usize, kind: u32, generation: u64, logical: u32, intent: Intent, stage: Stage,
     /// Physical owner (Training 0/1, waiting 0/4) and the layout the request was made in.
     physical: u32, layout: Layout,
@@ -276,6 +280,7 @@ struct Job {
 /// stays on the same native source tick and thread as the original render bind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ResetRebind {
+    origin: Session,
     wait: policy::RebindWait,
     source: usize,
     batch: usize,
@@ -297,7 +302,7 @@ struct State {
     waiting_crop: Option<WaitingCrop>,
     /// The exact Training portrait each logical owner's pane was bound to, for native
     /// reset. Any later publication, entry destruction or scene exit forgets it.
-    shown: [Option<policy::Shown>; policy::VISIBLE_OWNERS],
+    shown: [Option<(Session, policy::Shown)>; policy::VISIBLE_OWNERS],
     /// A rebind of `shown` armed after native reset, waiting for its event's assets.
     rebinds: [Option<ResetRebind>; policy::VISIBLE_OWNERS],
 }
@@ -326,7 +331,7 @@ fn refuse_once(state: &mut State, owner: usize, bit: u32, reason: &str) {
 
 fn new_job(p: Pending, owner: usize) -> Job {
     Job {
-        entry: p.entry, kind: p.kind, generation: p.generation, logical: p.logical, intent: p.intent,
+        origin: p.origin, entry: p.entry, kind: p.kind, generation: p.generation, logical: p.logical, intent: p.intent,
         physical: p.physical, layout: p.layout,
         stage: Stage::Requested,
         holder: Holder { category: HOLDER_CATEGORY, id: owner as u64 | (p.generation << 8) },
@@ -341,7 +346,19 @@ fn new_job(p: Pending, owner: usize) -> Job {
     }
 }
 
-fn arm(request: usize, entry: usize, row: u32, sub: u32) {
+use crate::runtime::scene::{self, Session};
+
+fn owned(origin: Session) -> Result<(), &'static str> {
+    require(scene::receipt() == Some(origin), "portrait practice ended")
+}
+
+fn armed_owner() -> Option<Session> {
+    let stamp = ARMED_ORIGIN.load(Ordering::Acquire);
+    scene::receipt().filter(|owner| owner.serial() == stamp)
+}
+
+fn arm(origin: Session, request: usize, entry: usize, row: u32, sub: u32) {
+    ARMED_ORIGIN.store(origin.serial(), Ordering::Release);
     ARMED_ROW_SUB.store((u64::from(row) << 32) | u64::from(sub), Ordering::Release);
     ARMED_ENTRY.store(entry, Ordering::Release);
     ARMED_REQUEST.store(request, Ordering::Release);
@@ -349,15 +366,16 @@ fn arm(request: usize, entry: usize, row: u32, sub: u32) {
 
 fn disarm() {
     ARMED_REQUEST.store(0, Ordering::Release);
+    ARMED_ORIGIN.store(0, Ordering::Release);
     ARMED_ENTRY.store(0, Ordering::Release);
     ARMED_ROW_SUB.store(0, Ordering::Release);
 }
 
-unsafe fn move_body_offstage(body: usize) {
+unsafe fn move_body_offstage(origin: Session, body: usize) {
     if body == 0 { return; }
     let body = body as *mut BattleObjectModuleAccessor;
     let position = PostureModule::pos(body);
-    if !position.is_null() {
+    if !position.is_null() && scene::receipt() == Some(origin) {
         PostureModule::set_pos(body, &Vector3f { z: policy::PORTRAIT_BODY_Z, ..*position });
     }
 }
@@ -365,9 +383,10 @@ unsafe fn move_body_offstage(body: usize) {
 pub(crate) unsafe fn hold_portrait_body(fighter: usize) {
     let armed = ARMED_ENTRY.load(Ordering::Acquire);
     if armed == 0 || fighter == 0 { return; }
+    let Some(origin) = armed_owner() else { return; };
     let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
     if policy::portrait_body_offstage(armed, natives::fighter_entry(entry)) {
-        move_body_offstage(natives::fighter_accessor(fighter));
+        move_body_offstage(origin, natives::fighter_accessor(fighter));
     }
 }
 
@@ -484,6 +503,12 @@ pub(super) unsafe fn request(
     if !ACTIVE.load(Ordering::Acquire) {
         return false;
     }
+    let Some(origin) = scene::receipt() else { return false; };
+    request_in(origin, entry, owner, generation, kind, intent, defer_hud)
+}
+
+unsafe fn request_in(origin: Session, entry: *const u8, owner: u32, generation: u64, kind: u32, intent: PortraitIntent, defer_hud: bool) -> bool {
+    if scene::receipt() != Some(origin) { return false; }
     // Every publication for this owner, Mii or not, supersedes the exact portrait
     // retained for native reset: a same-class Mii can carry another configuration.
     forget_shown(owner);
@@ -505,13 +530,13 @@ pub(super) unsafe fn request(
     let Some(logical) = logical_owner(layout, owner) else { return false; };
     let in_scope = practice_scope(owner);
     let pending = Pending {
-        entry: entry as usize, kind, generation, logical: logical as u32, physical: owner, layout, intent, defer_hud,
+        origin, entry: entry as usize, kind, generation, logical: logical as u32, physical: owner, layout, intent, defer_hud,
     };
     let o = logical;
     let mut released = None;
     let accepted = {
         let mut s = STATE.lock();
-        if s.bootstrap.is_some_and(|p| p.phase != PipelinePhase::Live) { return false; }
+        if !crate::runtime::scene::PRACTICE.owns(origin) || s.bootstrap.is_some_and(|p| p.phase != PipelinePhase::Live) { return false; }
         if !in_scope {
             refuse_once(&mut s, o, REFUSE_SCOPE, "portrait scope is native Training or a qualified waiting room (local wireless, Quickplay); other scenes are unsupported");
             return false;
@@ -638,7 +663,7 @@ pub(super) unsafe fn on_destroy(entry: *const u8, owner: u32) {
         }
         // A destroyed visible owner never takes a reset rebind; its pane record stays above.
         for o in 0..policy::VISIBLE_OWNERS {
-            if s.shown[o].is_some_and(|shown| shown.entry == entry as usize) {
+            if s.shown[o].is_some_and(|(_, shown)| shown.entry == entry as usize) {
                 s.shown[o] = None;
             }
             if s.rebinds[o].is_some_and(|arm| arm.wait.shown.entry == entry as usize) {
@@ -772,7 +797,7 @@ unsafe fn job_tick(base: usize, owner: usize, entry: usize, svc: Option<ServiceC
             }
             // Ordinary-origin scenes never request the game's portrait setup. Start only
             // its unused portrait path, and let native callbacks report completion.
-            match ensure_pipeline(base, job.layout, job.kind) {
+            match ensure_pipeline(job.origin, base, job.layout, job.kind) {
                 Ok(true) => {}
                 Ok(false) if job.pipeline_waits < 1200 => {
                     if let Some(current) = STATE.lock().jobs[owner].as_mut() {
@@ -795,7 +820,7 @@ unsafe fn job_tick(base: usize, owner: usize, entry: usize, svc: Option<ServiceC
                 }
             }
             let avoid = STATE.lock().own.source_exclusions(owner, job.layout == Layout::Training);
-            match sources::prepare_portrait(CHANNEL_BASE + owner, job.kind, c, job.holder, avoid) {
+            match sources::prepare_portrait(job.origin, CHANNEL_BASE + owner, job.kind, c, job.holder, avoid) {
                 Ok(Some(lease)) => {
                     let Some(helper_entry) = native_source::entry(lease.slot) else {
                         sources::release(lease);
@@ -804,7 +829,7 @@ unsafe fn job_tick(base: usize, owner: usize, entry: usize, svc: Option<ServiceC
                     sources::retain_portrait(lease);
                     let mut s = STATE.lock();
                     if let Some(current) = s.jobs[owner].as_mut() {
-                        if current.generation == job.generation && current.stage == Stage::Requested {
+                        if crate::runtime::scene::PRACTICE.owns(job.origin) && current.origin == job.origin && current.generation == job.generation && current.stage == Stage::Requested {
                             current.stage = Stage::Leased;
                             current.lease = Some(lease);
                             current.helper = lease.slot;
@@ -878,7 +903,7 @@ unsafe fn job_tick(base: usize, owner: usize, entry: usize, svc: Option<ServiceC
 }
 
 unsafe fn owner_valid(job: &Job) -> bool {
-    owner_current(job.logical, job.layout, job.physical, job.entry, job.kind, job.generation)
+    crate::runtime::scene::receipt() == Some(job.origin) && owner_current(job.logical, job.layout, job.physical, job.entry, job.kind, job.generation)
 }
 
 /// The publication is still this owner's live body in its layout and generation.
@@ -902,13 +927,14 @@ unsafe fn owner_current(logical: u32, layout: Layout, physical: u32, entry: usiz
 /// native objects. Training destroys its source normally; a waiting bootstrap
 /// carries a retirement duty because native LDN reuses the source across a match.
 /// All stores run on the service/dispatcher thread, without a native PoolLock.
-unsafe fn ensure_pipeline(base: usize, layout: Layout, kind: u32) -> Result<bool, &'static str> {
+unsafe fn ensure_pipeline(origin: Session, base: usize, layout: Layout, kind: u32) -> Result<bool, &'static str> {
     let root = base as *const u8;
     let source = pointer_chain(root, &SOURCE).ok_or("native portrait source unavailable")?;
     let batch = pointer_chain(root, &BATCH);
     let ready = read::<u8>(source, 0x328);
     let mut state = STATE.lock();
     if let Some(expected) = state.bootstrap.as_mut() {
+        if expected.origin != origin { return Err("portrait pipeline belongs to an earlier practice"); }
         if expected.source != source as usize { return Err("native portrait source changed during setup"); }
         if expected.phase != PipelinePhase::Live { return Err("owned portrait pipeline is retiring"); }
         if let Some(batch) = batch.filter(|_| ready == 1) {
@@ -939,10 +965,12 @@ unsafe fn ensure_pipeline(base: usize, layout: Layout, kind: u32) -> Result<bool
         return Err("native portrait pipeline is neither ready nor the unused ordinary pipeline");
     }
     let player_entry = native_source::entry(0).ok_or("practice P1 entry unavailable")? as usize;
-    state.bootstrap = Some(Bootstrap { source: source as usize, batch: 0,
+    owned(origin)?;
+    state.bootstrap = Some(Bootstrap { origin, source: source as usize, batch: 0,
         thread: skyline::nn::os::GetCurrentThread() as usize, player_entry,
         layout, kind, phase: PipelinePhase::Live, retirement_ticks: 0, thread_deferred: false });
     let source = source as *mut u8;
+    if scene::receipt() != Some(origin) { state.bootstrap = None; return Err("portrait practice ended"); }
     store(source, 0x2d1, 1u8);
     store(source, 0x2d4, 0u8);
     store(source, 0xe8, 3u32); // Native ready/idle after construction.
@@ -1061,7 +1089,7 @@ unsafe fn begin_pipeline_retirement(base: usize, source: *const u8) -> bool {
         // render is draining. It can no longer bind. A nulled HUD singleton is
         // authoritative absence; a failed lookup under a live root is not.
         let hud_gone = read::<usize>(base as *const u8, HUD_ROOT[0]) == 0;
-        if !hud_gone && !super::restore_waiting_kind_icon(base, p.kind) {
+        if !hud_gone && !super::restore_waiting_kind_icon(p.origin, base, p.kind) {
             retirement_failed("waiting pane could not return to its kind icon before teardown");
             return false;
         }
@@ -1215,9 +1243,9 @@ unsafe fn tick_bind(base: usize, ticked_source: usize) {
             if recorded {
                 let binding = policy::Binding { request: flight.request, descriptor };
                 s.own.bound(owner, binding);
-                s.shown[owner] = Some(policy::Shown {
+                s.shown[owner] = Some((job.origin, policy::Shown {
                     entry: job.entry, physical: job.physical, kind: job.kind, generation: job.generation, binding,
-                });
+                }));
             }
             s.sync_pending();
             trace!("[MiiPortrait] owner={} bound on the source tick after HUD assets settled index=0x{:x} slot={} request=({},{}) descriptor=0x{:x} recorded={}",
@@ -1297,7 +1325,12 @@ unsafe fn try_issue(base: usize, owner: usize, job: &Job, c: Configuration) -> R
     let req = request_at(batch, h, request.sub).ok_or("request unavailable")?;
     let before_table = table_at(base, policy::table_index(h)).unwrap_or(0);
     let mirrors = mirrors_of(job.helper_entry);
+    owned(job.origin)?;
     s.own.issue(policy::Job::new(owner, request, job.generation, before_table))?;
+    if !issue(job.origin, base, source as *mut u8, h, request.sub) {
+        let _ = s.own.abandon_in_flight();
+        return Err("portrait practice ended");
+    }
     if let Some(current) = s.jobs[owner].as_mut() {
         current.stage = Stage::Issued;
         current.request = Some(request);
@@ -1310,18 +1343,15 @@ unsafe fn try_issue(base: usize, owner: usize, job: &Job, c: Configuration) -> R
         current.draw = DRAW_OVERRIDES.load(Ordering::Acquire);
         current.hides = HIDE_SKIPS.load(Ordering::Acquire);
     }
-    arm(req as usize, job.helper_entry, h, request.sub);
-    issue(base, source as *mut u8, h, request.sub);
+    arm(job.origin, req as usize, job.helper_entry, h, request.sub);
     s.sync_pending();
     Ok((request, mirrors))
 }
 
 /// `13437b0`'s single-item stores in native order. Count is published before the command
 /// word, so this is sound only on the thread that runs `13437b0` (the service thread, run38).
-unsafe fn issue(base: usize, source: *mut u8, row: u32, sub: u32) {
-    if !scene_writable() {
-        return;
-    }
+unsafe fn issue(origin: Session, base: usize, source: *mut u8, row: u32, sub: u32) -> bool {
+    if !scene_writable() || scene::receipt() != Some(origin) { return false; }
     store(source, 0x2e4, sub);
     store(source, 0x2e0, row);
     let placement = read::<[u64; 2]>(base as *const u8, PLACEMENT);
@@ -1331,6 +1361,7 @@ unsafe fn issue(base: usize, source: *mut u8, row: u32, sub: u32) {
         store(source, 0x134, count);
         store(source, 0xe8 + count as usize * 4, command);
     }
+    true
 }
 
 unsafe fn drain_tick(base: usize, svc: Option<ServiceCallback>) {
@@ -1378,7 +1409,7 @@ unsafe fn drain_tick(base: usize, svc: Option<ServiceCallback>) {
             );
             if step == policy::HudStep::RefreshFallback {
                 trace!("[MiiPortrait] owner={} HUD refresh fallback on portrait retirement kind=0x{:x}", current.physical, current.kind);
-                paint_hud(current.entry, current.physical, current.kind);
+                paint_hud(current.origin, current.entry, current.physical, current.kind);
             }
         }
         return;
@@ -1518,10 +1549,10 @@ unsafe fn drain_tick(base: usize, svc: Option<ServiceCallback>) {
                                 let mut s = STATE.lock();
                                 s.own.bound(owner, binding);
                                 if current.layout == Layout::Training {
-                                    s.shown[owner] = Some(policy::Shown {
+                                    s.shown[owner] = Some((current.origin, policy::Shown {
                                         entry: current.entry, physical: current.physical, kind: current.kind,
                                         generation: current.generation, binding,
-                                    });
+                                    }));
                                 }
                                 drop(s);
                                 trace!("[MiiPortrait] owner={} bound index=0x{:x} slot={} layout={:?} request=({},{}) descriptor=0x{:x}", current.physical, index, slot, current.layout, job.request.row, job.request.sub, descriptor);
@@ -1559,9 +1590,9 @@ unsafe fn finish_job(base: usize, svc: Option<ServiceCallback>, owner: usize, te
         job
     };
     let Some(job) = job else { return; };
-    if fallback {
+    if fallback && crate::runtime::scene::receipt() == Some(job.origin) {
         trace!("[MiiPortrait] owner={} HUD refresh fallback kind=0x{:x} reason=\"{}\"", job.physical, job.kind, reason);
-        paint_hud(job.entry, job.physical, job.kind);
+        paint_hud(job.origin, job.entry, job.physical, job.kind);
     }
     if job.stage == Stage::Issued {
         // Read the helper only while this callback proves it alive: valid lease and the same
@@ -1600,12 +1631,12 @@ unsafe fn finish_job(base: usize, svc: Option<ServiceCallback>, owner: usize, te
     }
     sources::cancel(CHANNEL_BASE + owner);
     let _ = base;
-    if let Some(next) = job.next {
+    if let Some(next) = job.next.filter(|next| scene::receipt() == Some(next.origin)) {
         let intent = match next.intent {
             Intent::Exact(c) => PortraitIntent::Exact(c),
             Intent::Original { original_kind } => PortraitIntent::Original { original_kind },
         };
-        let accepted = request(next.entry as *const u8, next.physical, next.generation, next.kind, intent, next.defer_hud);
+        let accepted = request_in(next.origin, next.entry as *const u8, next.physical, next.generation, next.kind, intent, next.defer_hud);
         let owner_current = if next.layout == Layout::Training && matches!(next.physical, 2 | 3) {
             owner_current(next.logical, next.layout, next.physical, next.entry, next.kind, next.generation)
         } else {
@@ -1617,7 +1648,7 @@ unsafe fn finish_job(base: usize, svc: Option<ServiceCallback>, owner: usize, te
             == policy::HudStep::RefreshFallback
         {
             trace!("[MiiPortrait] owner={} deferred HUD request was not accepted; refreshing kind=0x{:x}", next.physical, next.kind);
-            paint_hud(next.entry, next.physical, next.kind);
+            paint_hud(next.origin, next.entry, next.physical, next.kind);
         }
     }
 }
@@ -1663,10 +1694,11 @@ unsafe fn deliver_exact_hud(base: usize, job: &Job, svc: Option<ServiceCallback>
         return false;
     }
     trace!("[MiiPortrait] owner={} HUD refresh after exact portrait kind=0x{:x} generation={}", job.physical, job.kind, job.generation);
-    paint_hud(job.entry, job.physical, job.kind);
+    paint_hud(job.origin, job.entry, job.physical, job.kind);
     if let Some(current) = STATE.lock().jobs[job.logical as usize].as_mut() {
         current.hud = next;
     }
+    if scene::receipt() != Some(job.origin) { return false; }
     if job.layout == Layout::Training {
         let key = slot_of_owner(base, job.physical).ok().map(|(_, slot)| read::<u64>(slot, 0x120))
             .filter(|key| key >> 56 == 0xc1 && key & 0xffffffffff != 0);
@@ -1691,10 +1723,11 @@ unsafe fn deliver_exact_hud(base: usize, job: &Job, svc: Option<ServiceCallback>
     admit
 }
 
-unsafe fn paint_hud(entry: usize, physical: u32, kind: u32) {
+unsafe fn paint_hud(origin: Session, entry: usize, physical: u32, kind: u32) {
+    if scene::receipt() != Some(origin) { return; }
     let entry = entry as *const u8;
     before_refresh(entry, physical, kind);
-    super::refresh_hud(entry, physical, kind);
+    super::refresh_hud_in(origin, entry, physical, kind);
 }
 
 /// Forget the exact portrait retained for native reset, and any rebind armed for it.
@@ -1716,19 +1749,20 @@ fn forget_shown(physical: u32) {
 /// rebind it after the event's native assets settle (the hud151 barrier). No helper, lease or
 /// render is used, and ownership and both owners' rows stay as they are.
 pub(super) unsafe fn represent(entry: *const u8, physical: u32, kind: u32) {
+    let Some(origin) = scene::receipt() else { return; };
     let base = BASE.load(Ordering::Acquire);
     let logical = mii_backend::current()
         .filter(|layout| *layout == Layout::Training)
         .and_then(|layout| logical_owner(layout, physical));
     let Some(o) = logical.filter(|_| ACTIVE.load(Ordering::Acquire) && base != 0) else {
-        paint_hud(entry as usize, physical, kind);
+        paint_hud(origin, entry as usize, physical, kind);
         trace!("[MiiPortrait] owner={} native reset: kind 0x{:x} republished; exact portrait inactive", physical, kind);
         return;
     };
     // A batch replaced while nothing was pending is observed before `bound` is trusted.
     scene_tick(base);
     let Some(generation) = publication_generation(o as u32, physical) else {
-        paint_hud(entry as usize, physical, kind);
+        paint_hud(origin, entry as usize, physical, kind);
         return;
     };
     let live = policy::Live {
@@ -1736,7 +1770,7 @@ pub(super) unsafe fn represent(entry: *const u8, physical: u32, kind: u32) {
     };
     let (pending, shown, halted) = {
         let s = STATE.lock();
-        (s.jobs[o].map(|job| job.hud.is_withheld()), s.shown[o], s.halted)
+        (s.jobs[o].map(|job| job.hud.is_withheld()), s.shown[o].filter(|(session, _)| *session == origin).map(|(_, shown)| shown), s.halted)
     };
     let retained = shown.is_some_and(|shown| retained_texture(base, o, shown.binding));
     // What native reset left in the slot: bust mode, bound flag and table index.
@@ -1747,12 +1781,12 @@ pub(super) unsafe fn represent(entry: *const u8, physical: u32, kind: u32) {
             trace!("[MiiPortrait] owner={} native reset: pending exact job publishes kind=0x{:x}; slot={:?}", physical, kind, words);
         }
         policy::Represent::Paint => {
-            paint_hud(entry as usize, physical, kind);
+            paint_hud(origin, entry as usize, physical, kind);
             trace!("[MiiPortrait] owner={} native reset: kind 0x{:x} republished, no retained exact texture (shown={} retained={}); slot={:?}",
                 physical, kind, shown.is_some(), retained, words);
         }
         policy::Represent::Rebind(shown) => {
-            paint_hud(entry as usize, physical, kind);
+            paint_hud(origin, entry as usize, physical, kind);
             let key = slot_of_owner(base, physical).ok().map(|(_, slot)| read::<u64>(slot, 0x120))
                 .filter(|key| key >> 56 == 0xc1 && key & 0xffffffffff != 0);
             let source = pointer_chain(base as *const u8, &SOURCE).map(|p| p as usize);
@@ -1761,9 +1795,10 @@ pub(super) unsafe fn represent(entry: *const u8, physical: u32, kind: u32) {
             let armed = {
                 let mut s = STATE.lock();
                 let armed = key.filter(|_| source.is_some() && batch.is_some()
-                    && s.shown[o] == Some(shown) && s.jobs[o].is_none());
+                    && s.shown[o] == Some((origin, shown)) && s.jobs[o].is_none());
                 if let Some(key) = armed {
                     s.rebinds[o] = Some(ResetRebind {
+                        origin,
                         wait: policy::RebindWait { shown, key, waits: 0 },
                         source: source.unwrap(), batch: batch.unwrap(), thread,
                     });
@@ -1849,7 +1884,7 @@ unsafe fn tick_rebind(base: usize, ticked_source: usize) {
         let mut wait = armed.wait;
         if !matches!(wait.step(live, settled, retained), policy::RebindStep::Bind(_)) { continue; }
         let index = policy::table_index(shown.binding.request.row);
-        let result = bind_training_slot(base, shown.physical, owner, index);
+        let result = bind_training_slot(armed.origin, base, shown.physical, owner, index);
         let mut s = STATE.lock();
         if s.rebinds[owner] != Some(armed) { continue; }
         if result.is_ok() { s.own.bound(owner, shown.binding); }
@@ -1921,7 +1956,7 @@ unsafe fn restore_original(base: usize, owner: usize, job: &Job) -> Result<bool,
     if read::<u32>(slot_ptr, 0x1ac) == index && read::<u8>(slot_ptr, 0x1a9) == 1 {
         return Ok(false);
     }
-    rebind(base, job.physical, index)?;
+    rebind(job.origin, base, job.physical, index)?;
     Ok(true)
 }
 
@@ -1940,7 +1975,7 @@ unsafe fn presentation_ready(base: usize, job: &Job) -> Result<(), &'static str>
         }
         Layout::Ldn | Layout::Quickplay => {
             require(pipeline_present(base), NO_PIPELINE)?;
-            waiting_uv(base, job.physical).map(|_| ())
+            waiting_uv(base, job.physical, || owned(job.origin).is_ok()).map(|_| ())
         }
     }
 }
@@ -1998,20 +2033,28 @@ unsafe fn pane_state(base: usize, job: &Job) -> Result<(u32, bool), &'static str
 unsafe fn bind_target(base: usize, job: &Job, index: u32, descriptor: usize) -> Result<i32, &'static str> {
     require(scene_writable(), "scene does not allow portrait writes")?;
     match job.layout {
-        Layout::Training => bind_training_slot(base, job.physical, job.logical as usize, index),
+        Layout::Training => bind_training_slot(job.origin, base, job.physical, job.logical as usize, index),
         Layout::Ldn | Layout::Quickplay => {
-            let (pane, coordinates) = waiting_uv(base, job.physical)?;
+            let live = || owned(job.origin).is_ok();
+            let (pane, coordinates) = waiting_uv(base, job.physical, live)?;
             let current = read::<[f32; 8]>(coordinates, 0);
             let saved = STATE.lock().waiting_crop;
-            let original = saved.filter(|s| s.pane == pane as usize && s.coordinates == coordinates as usize
-                && s.applied == current).map_or(current, |s| s.original);
+            let original = saved.filter(|s| s.origin == job.origin && s.pane == pane as usize
+                && s.coordinates == coordinates as usize && s.applied == current).map_or(current, |s| s.original);
             let applied = policy::waiting_portrait_uv(original).ok_or("waiting UV coordinates invalid")?;
             let overlay: unsafe extern "C" fn(*const u8, usize, i32) = std::mem::transmute(base + PANE_OVERRIDE);
+            owned(job.origin)?;
             overlay(pane, descriptor, 0);
+            owned(job.origin)?;
+            require(waiting_uv(base, job.physical, live)? == (pane, coordinates), "waiting portrait pane changed")?;
+            owned(job.origin)?;
             set_waiting_uv(base, pane, &applied);
-            STATE.lock().waiting_crop = Some(WaitingCrop { pane: pane as usize,
+            owned(job.origin)?;
+            let mut state = STATE.lock();
+            require(scene::PRACTICE.owns(job.origin), "portrait practice ended")?;
+            state.waiting_crop = Some(WaitingCrop { origin: job.origin, pane: pane as usize,
                 coordinates: coordinates as usize, original, applied });
-            if let Some(p) = STATE.lock().bootstrap.as_mut() { p.kind = job.kind; }
+            if let Some(p) = state.bootstrap.as_mut().filter(|p| p.origin == job.origin) { p.kind = job.kind; }
             Ok(-1)
         }
     }
@@ -2019,7 +2062,7 @@ unsafe fn bind_target(base: usize, job: &Job, index: u32, descriptor: usize) -> 
 
 /// Training bind of `table[index]` into the owner's slot, shared by a render's bind and a
 /// native-reset rebind of the retained texture.
-unsafe fn bind_training_slot(base: usize, physical: u32, logical: usize, index: u32) -> Result<i32, &'static str> {
+unsafe fn bind_training_slot(origin: Session, base: usize, physical: u32, logical: usize, index: u32) -> Result<i32, &'static str> {
     require(scene_writable(), "scene does not allow portrait writes")?;
     let (slot, slot_ptr) = slot_of_owner(base, physical)?;
     require(table_at(base, index).unwrap_or(0) != 0, "table slot is empty")?;
@@ -2031,11 +2074,14 @@ unsafe fn bind_training_slot(base: usize, physical: u32, logical: usize, index: 
         index: read(slot_ptr, 0x1ac),
     };
     let first_bind = original.mode == 0 || original.bound_flag != 1;
+    owned(origin)?;
     if original.mode == 0 {
         store(slot_ptr as *mut u8, 0x1a8, 1u8);
     }
-    if let Err(reason) = rebind_slot(base, slot, slot_ptr, index) {
-        store(slot_ptr as *mut u8, 0x1a8, original.mode);
+    if let Err(reason) = rebind_slot(origin, base, slot, slot_ptr, index) {
+        if scene::can_return_in_mode(origin) && slot_of_owner(base, physical).ok() == Some((slot, slot_ptr)) {
+            store(slot_ptr as *mut u8, 0x1a8, original.mode);
+        }
         return Err(reason);
     }
     if first_bind {
@@ -2052,8 +2098,9 @@ unsafe fn bind_training_slot(base: usize, physical: u32, logical: usize, index: 
 /// `5e640..5e688` establish capacity/count, quad pointer and setter ABI. The
 /// fresh generation-checked card and exact Picture vtable qualify this borrow.
 /// No UV allocation, resize, material replacement or reference-count operation.
-unsafe fn waiting_uv(base: usize, physical: u32) -> Result<(*const u8, *const u8), &'static str> {
+unsafe fn waiting_uv(base: usize, physical: u32, permitted: impl FnOnce() -> bool) -> Result<(*const u8, *const u8), &'static str> {
     let card = super::waiting_icon_pane(base, physical).ok_or("waiting card unavailable")?;
+    require(permitted(), "waiting portrait pane retired")?;
     let pane = pointer_chain(card, &[8]).ok_or("waiting inner pane unavailable")?;
     if read::<usize>(pane, 0) != base + 0x5240748 {
         return Err("waiting Picture type changed");
@@ -2076,10 +2123,10 @@ unsafe fn set_waiting_uv(base: usize, pane: *const u8, quad: &[f32; 8]) {
 
 unsafe fn restore_waiting_uv(base: usize, physical: u32) {
     let Some(saved) = STATE.lock().waiting_crop.take() else { return; };
-    let Ok((pane, coordinates)) = waiting_uv(base, physical) else { return; };
+    let Ok((pane, coordinates)) = waiting_uv(base, physical, || scene::can_return_to(saved.origin)) else { return; };
     // Do not overwrite a different pane, a resized quad, or a later native/other
     // owner's edit. Stored addresses are never dereferenced to perform the undo.
-    if saved.pane == pane as usize && saved.coordinates == coordinates as usize
+    if scene::can_return_to(saved.origin) && saved.pane == pane as usize && saved.coordinates == coordinates as usize
         && read::<[f32; 8]>(coordinates, 0) == saved.applied {
         set_waiting_uv(base, pane, &saved.original);
     }
@@ -2101,13 +2148,15 @@ unsafe fn part_ready(slot_ptr: *const u8) -> bool {
         && pointer_chain(slot_ptr, &[0xe0, 0]).is_some()
 }
 
-unsafe fn rebind_slot(base: usize, slot: i32, slot_ptr: *const u8, index: u32) -> Result<(), &'static str> {
+unsafe fn rebind_slot(origin: Session, base: usize, slot: i32, slot_ptr: *const u8, index: u32) -> Result<(), &'static str> {
     require(scene_writable(), "scene does not allow portrait writes")?;
     require(part_ready(slot_ptr), NO_PART)?;
     let hud = pointer_chain(base as *const u8, &HUD_ROOT).ok_or("HUD root unavailable")?;
     let slots = pointer_chain(hud, &[0xb0, 0x1790]).ok_or("HUD slots unavailable")?;
     let rebind: unsafe extern "C" fn(*const u8, i32, i32) = std::mem::transmute(base + REBIND);
+    owned(origin)?;
     rebind(slots, slot, index as i32);
+    owned(origin)?;
     if read::<u32>(slot_ptr, 0x1ac) != index || read::<u8>(slot_ptr, 0x1a9) != 1 {
         return Err("pane did not take the new index");
     }
@@ -2202,10 +2251,10 @@ unsafe fn log_slot_words(base: usize, owner: usize, slot: i32, slot_ptr: *const 
         index, table_at(base, index).unwrap_or(0));
 }
 
-unsafe fn rebind(base: usize, owner: u32, index: u32) -> Result<i32, &'static str> {
+unsafe fn rebind(origin: Session, base: usize, owner: u32, index: u32) -> Result<i32, &'static str> {
     let (slot, slot_ptr) = visible_slot(base, owner)?;
     require(table_at(base, index).unwrap_or(0) != 0, "table slot is empty")?;
-    rebind_slot(base, slot, slot_ptr, index)?;
+    rebind_slot(origin, base, slot, slot_ptr, index)?;
     Ok(slot)
 }
 
@@ -2246,7 +2295,7 @@ unsafe fn mirrors_of(entry: usize) -> Option<Mirrors> {
 /// callee-saved registers still contain the helper (w23 becomes the kind at 32c5ff8).
 /// All addresses are rederived before reads; the stored request identity is never changed.
 /// No allocation, blocking lock, native call, field mutation or per-frame polling.
-unsafe fn owned_render_preset(request: usize, observed_sub: u32, helper_hint: Option<usize>) -> Option<u32> {
+unsafe fn owned_render_preset(request: usize, observed_sub: u32, helper_hint: Option<usize>) -> Option<(Session, u32)> {
     let armed = ARMED_REQUEST.load(Ordering::Acquire);
     if armed == 0 || request != armed || !scene_writable() { return None; }
     let packed = ARMED_ROW_SUB.load(Ordering::Acquire);
@@ -2269,7 +2318,7 @@ unsafe fn owned_render_preset(request: usize, observed_sub: u32, helper_hint: Op
     if job.stage != Stage::Issued || job.helper_entry != entry as usize
         || job.batch != batch as usize || job.lease.is_none()
         || read::<u32>(entry, 0x18) != job.kind { return None; }
-    policy::render_preset(key, observed_sub, job.kind, Some(flight))
+    policy::render_preset(key, observed_sub, job.kind, Some(flight)).map(|preset| (job.origin, preset))
 }
 
 /// 32c5cc0 loads request.sub into x24. Only its register copy selects the native
@@ -2277,8 +2326,9 @@ unsafe fn owned_render_preset(request: usize, observed_sub: u32, helper_hint: Op
 /// construction chooses Brawler4/Gunner5/Sword6 at 13438e4; subs7/8/9 remain storage.
 #[skyline::hook(offset = 0x32c5cc4, inline)]
 unsafe fn portrait_camera(ctx: &mut InlineCtx) {
-    if let Some(preset) = owned_render_preset(ctx.registers[20].x() as usize,
+    if let Some((origin, preset)) = owned_render_preset(ctx.registers[20].x() as usize,
         ctx.registers[24].x() as u32, Some(ctx.registers[23].x() as usize)) {
+        if scene::receipt() != Some(origin) { return; }
         ctx.registers[24].set_x(u64::from(preset));
         CAMERA_OVERRIDES.fetch_add(1, Ordering::Relaxed);
     }
@@ -2289,8 +2339,9 @@ unsafe fn portrait_camera(ctx: &mut InlineCtx) {
 /// otherwise the same correctly framed model still takes a different draw path.
 #[skyline::hook(offset = 0x32c6a00, inline)]
 unsafe fn portrait_draw(ctx: &mut InlineCtx) {
-    if let Some(preset) = owned_render_preset(ctx.registers[20].x() as usize,
+    if let Some((origin, preset)) = owned_render_preset(ctx.registers[20].x() as usize,
         ctx.registers[10].x() as u32, None) {
+        if scene::receipt() != Some(origin) { return; }
         ctx.registers[10].set_x(u64::from(preset));
         DRAW_OVERRIDES.fetch_add(1, Ordering::Relaxed);
     }
@@ -2339,9 +2390,10 @@ unsafe fn template_skip(ctx: &mut InlineCtx) {
         policy::skip_template(view, state.own.in_flight)
     };
     if skip {
+        let Some(origin) = armed_owner() else { return; };
         ctx.registers[9].set_x(0);
         HOOK_SKIPS.fetch_add(1, Ordering::Relaxed);
-        move_body_offstage(natives::fighter_accessor(natives::entry_active_body(x19)));
+        move_body_offstage(origin, natives::fighter_accessor(natives::entry_active_body(x19)));
     }
 }
 
@@ -2401,7 +2453,7 @@ unsafe fn stage_hide_skip(ctx: &mut InlineCtx) {
         activity.note(slot, owned_slot, request, active);
     }
     let view = policy::StageHideView { batch, fresh_batch, issued_batch, latch, armed_request: armed, activity };
-    if policy::bypass_stage_hide(view, Some(flight)) {
+    if policy::bypass_stage_hide(view, Some(flight)) && armed_owner().is_some() {
         ctx.registers[9].set_x(1);
         HIDE_SKIPS.fetch_add(1, Ordering::Relaxed);
     }

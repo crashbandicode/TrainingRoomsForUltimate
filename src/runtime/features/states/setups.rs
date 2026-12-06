@@ -23,8 +23,9 @@ static FACTS: hos_lock::TripleBuffer<Option<Facts<Configuration>>> = hos_lock::T
 static FACTS_WRITER: hos_lock::Mutex<()> = hos_lock::Mutex::new(());
 
 /// Game threads: replace the facts the worker reads.
-fn write_facts(facts: Option<Facts<Configuration>>) {
+fn write_facts(origin: Option<crate::runtime::scene::Session>, facts: Option<Facts<Configuration>>) {
     let _turn = FACTS_WRITER.lock();
+    if origin.is_some_and(|s| !super::PRACTICE.owns(s)) { return; }
     FACTS.write(facts);
 }
 static JOBS: Exchange<Job> = Exchange::new();
@@ -90,7 +91,7 @@ pub(super) fn retire_session() {
 }
 
 pub(super) fn clear_facts() {
-    write_facts(None);
+    write_facts(None, None);
 }
 
 /// The menu worker (the one reader of `FACTS`): the facts the game wrote last.
@@ -197,7 +198,7 @@ pub(crate) fn poll(ticket: Ticket) -> Option<Result<Outcome, &'static str>> {
 pub(super) fn cancel_held_restore() {
     let held = HELD_RESTORE.lock().take();
     if let Some((ticket, mut job)) = held {
-        costume_restore::cancel(Load::Setup(ticket));
+        costume_restore::cancel(None, Load::Setup(ticket));
         job.result = Err(Refusal::Ownership.message());
         JOBS.finish_game(ticket, job, false);
         crate::runtime::ui::worker::wake();
@@ -226,12 +227,13 @@ fn finish_restore_refusal(ticket: Ticket, mut job: Box<Job>, reason: &'static st
 }
 
 /// P1 game callback, before the ordinary enable gate (Y also works when disabled).
-pub(super) unsafe fn service() {
+pub(super) unsafe fn service(origin: crate::runtime::scene::Session) {
+    if !super::origin_live(origin) { return; }
     let session = SESSION.load(Ordering::Acquire);
     let observed = super::preview::observe().ok();
-    let numbered_pending = costume_restore::numbered().is_some();
+    let numbered_pending = costume_restore::numbered(origin).is_some();
     let current = observed.as_ref().and_then(|(identity, _)| {
-        super::with(|state| Facts {
+        super::with_origin(origin, |state| Facts {
             session,
             owned: true,
             busy: numbered_pending || state.machine.setup_busy(),
@@ -242,8 +244,12 @@ pub(super) unsafe fn service() {
             situations: state.ids.situations(),
         })
     });
-    write_facts(current);
-    let held = HELD_RESTORE.lock().take();
+    write_facts(Some(origin), current);
+    let held = {
+        let mut held = HELD_RESTORE.lock();
+        if !super::PRACTICE.owns(origin) { return; }
+        held.take()
+    };
     let resumed = held.is_some();
     let Some((ticket, mut job)) = held.or_else(|| JOBS.take_game()) else { return; };
     let load = Load::Setup(ticket);
@@ -252,9 +258,9 @@ pub(super) unsafe fn service() {
         if saved.iter().any(|(_, costume)| costume.is_some()) {
             let eligible = current.as_ref().is_some_and(|facts| prepared.validate(job.target, facts, true).is_ok());
             let progress = if resumed {
-                costume_restore::service(load, eligible)
+                costume_restore::service(origin, load, eligible)
             } else if eligible {
-                costume_restore::begin(load, saved)
+                costume_restore::begin(origin, load, saved)
             } else {
                 // The ordinary transaction below reports the specific eligibility failure.
                 Progress::Ready
@@ -262,7 +268,7 @@ pub(super) unsafe fn service() {
             match progress {
                 Progress::Waiting => {
                     let mut held = HELD_RESTORE.lock();
-                    if costume_restore::holds(load) {
+                    if super::PRACTICE.owns(origin) && costume_restore::holds(origin, load) {
                         *held = Some((ticket, job));
                     } else {
                         drop(held);
@@ -290,7 +296,7 @@ pub(super) unsafe fn service() {
         }
         // Native observations are complete; both records and typed saved-Mii
         // values are now read/committed under one game-owner lock.
-        super::with(|state| {
+        super::with_origin(origin, |state| {
             if job.target.session != SESSION.load(Ordering::Acquire) {
                 return Err(Refusal::Session.message());
             }
@@ -333,7 +339,7 @@ pub(super) unsafe fn service() {
                     writing = true;
                     loading = *restore;
                     if loading {
-                        super::cover_buff_requests(state);
+                        super::cover_buff_requests(origin, state);
                         super::LOADING.store(true, Ordering::Release);
                         super::KILLING.store(true, Ordering::Release);
                     }
@@ -345,24 +351,23 @@ pub(super) unsafe fn service() {
         // Save setup here: both running bodies, read with Save's own reader and kept only if the same fighters (stage,
         // exact Miis) are still there after the read. No slot is written.
         if let (Action::Snapshot { pair, miis, here: true }, Some((identity, raws))) = (&mut job.action, &observed) {
-            *pair = [super::read_record(&raws[0]), super::read_record(&raws[1])];
+            if !super::origin_live(origin) { return Err(Refusal::Ownership.message()); }
+            let player = super::read_record(origin, &raws[0]).ok_or(Refusal::Ownership.message())?;
+            if !super::origin_live(origin) { return Err(Refusal::Ownership.message()); }
+            *pair = [player, super::read_record(origin, &raws[1]).ok_or(Refusal::Ownership.message())?];
             *miis = identity.miis;
-            if super::preview::observe().ok().map(|v| v.0) != Some(*identity) {
+            if super::preview::observe().ok().map(|v| v.0) != Some(*identity) || !super::origin_live(origin) {
                 return Err(Refusal::Ownership.message());
             }
         }
         Ok(())
     })();
-    costume_restore::cancel(load);
+    costume_restore::cancel(Some(origin), load);
     JOBS.finish_game(ticket, job, writing);
     if writing {
         super::DIRTY.store(true, Ordering::Release);
     }
-    if loading {
-        crate::runtime::features::recorder::on_load_request();
-        super::hud_load(0, true);
-        super::hud_load(1, true);
-    }
+    super::announce_load(origin, loading, || crate::runtime::features::recorder::on_load_request(origin));
     crate::runtime::ui::worker::wake();
 }
 

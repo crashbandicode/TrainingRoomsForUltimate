@@ -220,11 +220,12 @@ unsafe fn resources_ready(current: *const u8, slot: u32, kind: u32) -> Option<Re
 
 /// Invoke only from this entry's native loader callback, after the caller has
 /// acquired the shared install gate and proven this source is not leased.
-pub unsafe fn install(current: *mut u8, kind: u32) {
-    install_with(current, kind, native_fighter_install::Flags::Parked);
+pub unsafe fn install(origin: crate::runtime::scene::Session, current: *mut u8, kind: u32) -> bool {
+    install_with(origin, current, kind, native_fighter_install::Flags::Parked)
 }
 
-unsafe fn install_with(current: *mut u8, kind: u32, flags: native_fighter_install::Flags) {
+unsafe fn install_with(origin: crate::runtime::scene::Session, current: *mut u8, kind: u32, flags: native_fighter_install::Flags) -> bool {
+    if crate::runtime::scene::receipt() != Some(origin) { return false; }
     let forms = Forms::starting(kind);
     let mut descriptor = native_fighter_install::Descriptor::copy_from(current);
     descriptor.request_group(native_fighter_install::Group {
@@ -232,10 +233,12 @@ unsafe fn install_with(current: *mut u8, kind: u32, flags: native_fighter_instal
         kinds: forms.kinds,
         actor_count: forms.actor_count,
     });
+    if crate::runtime::scene::receipt() != Some(origin) { return false; }
     native_fighter_install::install(
         BASE.load(Ordering::Acquire),
         current,
         &descriptor,
         flags,
     );
+    true
 }

@@ -769,7 +769,7 @@ fn the_runtime_reads_the_angle_and_the_travel_behind_their_gates() {
     assert!(boot.contains("set_angle_read(display_on && capabilities::unit_usable(Feature::CpuMash, &usable))"));
     assert!(boot.contains("set_aim_read(display_on && capabilities::unit_usable(Feature::Recording, &usable))"));
     let hud = include_str!("../runtime/features/hud_draw.rs");
-    assert!(hud.contains("bridge_state::note_strip_aims(aims)") && hud.contains("bridge_state::note_strip_aims([None; 2])"));
+    assert!(hud.contains("bridge_state::note_strip_aims(origin, aims)") && hud.contains("bridge_state::note_strip_aims(origin, [None; 2])"));
     assert!(hud.contains("let labels = [strip[iv::at::RUN_LABEL] != 0, strip[iv::at::RUN_LABEL + 1] != 0];"));
     assert!(input.contains("aims_drawn(&tracker, labels)") && !input.contains("aims_shown("));
 }

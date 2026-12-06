@@ -92,7 +92,7 @@ pub fn start(game: Game, how: How, origin: crate::model::scene::session::Session
     }
     // A running game's settings apply at its next Start: each game latches its own here or when the Start reaches it.
     super::btt::COURSE.cancel();
-    super::states::cancel_buffs();
+    super::states::cancel_buffs(origin);
     super::hitbox::practice_started();
     if game != Game::Parry {
         super::parry::stopped();
@@ -104,7 +104,7 @@ pub fn start(game: Game, how: How, origin: crate::model::scene::session::Session
         Game::Tech if direct_tech => super::states::PLAYER,
         _ => 0,
     };
-    super::states::request_buffs(roles);
+    super::states::request_buffs_for(origin, roles);
     let Ok(before) = ACTIVE.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
         (crate::runtime::scene::PRACTICE.owns(origin) && btt_scene_of(word) == start_scene).then(|| next_activation(word, game))
     }) else { return; };
@@ -112,10 +112,10 @@ pub fn start(game: Game, how: How, origin: crate::model::scene::session::Session
     match game {
         Game::Eggs => super::hitbox::eggs_start(),
         Game::Btt => super::btt::start(how.place_targets, next & !STARTING, how.btt_path_entry),
-        Game::Mashout => super::mashout::start(),
+        Game::Mashout => super::mashout::start(origin),
         Game::Parry => super::parry::start(how.resume_parry),
-        Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(how.edge_juggle_setup),
-        Game::Tech => super::tech::start(how.tech_point, how.tech_wizard, !direct_tech),
+        Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(origin, game, how.edge_juggle_setup),
+        Game::Tech => super::tech::start(origin, how.tech_point, how.tech_wizard, !direct_tech),
     }
     if ACTIVE.compare_exchange(next, next & !STARTING, Ordering::AcqRel, Ordering::Acquire).is_err() {
         return;
@@ -129,11 +129,12 @@ pub(super) fn sets_damage(cpu: bool) -> bool {
 }
 
 /// Stop the running game (the menu worker, Stop with the menu open).
-pub fn stop() {
+pub fn stop(origin: crate::model::scene::session::Session) {
+    if !crate::runtime::scene::PRACTICE.owns(origin) { return; }
     super::btt::COURSE.cancel();
     let was = Game::from_code(ACTIVE.fetch_and(!GAME_MASK, Ordering::AcqRel) as u8);
-    super::states::cancel_buffs();
-    super::edge_juggle::stopped();
+    super::states::cancel_buffs(origin);
+    super::edge_juggle::stopped(origin);
     super::parry::stopped();
     diagnostic(format_args!("[Practice] stop game={was:?}"));
 }
@@ -143,6 +144,13 @@ pub fn finish(game: Game) {
     let word = ACTIVE.load(Ordering::Acquire);
     if word as u8 == game.code() {
         let _ = ACTIVE.compare_exchange(word, word & !GAME_MASK, Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
+/// Refuse only the activation that entered its native setup.
+pub(super) fn finish_activation(origin: crate::runtime::scene::Session, activation: u64) {
+    if crate::runtime::scene::PRACTICE.owns(origin) {
+        let _ = ACTIVE.compare_exchange(activation, activation & !GAME_MASK, Ordering::AcqRel, Ordering::Acquire);
     }
 }
 

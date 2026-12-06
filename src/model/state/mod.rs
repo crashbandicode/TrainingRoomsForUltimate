@@ -47,3 +47,10 @@ pub mod steve;
 /// `.bss`), checked in `tests/state_sites.rs` against the guarded `adrp` / `ldr` pair of the
 /// `state_item_manager_ref` row.
 pub const ITEM_MANAGER_SLOT_OFFSET: usize = 0x52c_4070;
+
+/// A native read may synchronously retire its source. Validate both the visit and its result.
+pub fn read_while_current<T>(current: &dyn Fn() -> bool, read: impl FnOnce() -> T) -> Option<T> {
+    if !current() { return None; }
+    let value = read();
+    current().then_some(value)
+}

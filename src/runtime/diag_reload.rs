@@ -37,8 +37,10 @@ fn request(name: &str) -> Option<String> {
 }
 
 fn poll_item_request() {
+    let origin = crate::runtime::scene::PRACTICE.current();
     let Some(text) = request(ITEM_NAME) else { return };
-    crate::runtime::export::queue_item(text.trim().parse::<i32>().unwrap_or(-1));
+    let Some(origin) = origin else { return };
+    crate::runtime::export::queue_item(origin, text.trim().parse::<i32>().unwrap_or(-1));
 }
 
 /// `diag-egg.req`: two numbers, `dx dy`. The game thread moves the current Eggs-ercise egg to Player 1's position plus

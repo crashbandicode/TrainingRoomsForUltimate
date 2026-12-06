@@ -1589,10 +1589,10 @@ mod tests {
         assert_eq!(chords::modal_plus(0, [chords::bit::PLUS, 0, chords::bit::PLUS, 0]),
                    (chords::bit::PLUS, [0, chords::bit::PLUS, 0, 0]));
         let hook = include_str!("../../runtime/features/input_delay.rs");
-        assert!(hook.find("ui::input::on_p1_poll(state)").unwrap() < hook.find("chords::on_poll(controller)").unwrap());
+        assert!(hook.find("ui::input::on_p1_poll(origin, state)").unwrap() < hook.find("chords::on_poll(controller, out, Some(origin))").unwrap());
         let input = include_str!("../../runtime/ui/input.rs");
         assert!(input.contains("step.pressed == 1 << crate::model::chords::logical::PLUS"));
-        assert!(input.contains("post_editor_press(buttons, style.is_gamecube(), bit::PLUS)"));
+        assert!(input.contains("post_editor_press(origin, buttons, style.is_gamecube(), bit::PLUS)"));
         let editor = include_str!("../../runtime/macros/replay_capture.rs");
         assert!(editor.contains("p.plus() { Some(ClipAction::StepMark { forward: true }) }"));
         assert!(editor.contains("p.minus() { Some(ClipAction::StepMark { forward: false }) }"));

@@ -14,6 +14,7 @@ use crate::runtime::{published, scene};
 static FLAG: AtomicUsize = AtomicUsize::new(0);
 
 // The two low bytes are the game's original and the value this loader wrote.
+static RULE_ACCESS: super::native_loan::BorrowAccess = super::native_loan::BorrowAccess::new();
 static RULE_LOAN: AtomicU32 = AtomicU32::new(0);
 
 fn owner(scene: Option<Scene>) -> u32 {
@@ -27,8 +28,14 @@ pub(crate) fn poll(scene: Option<Scene>) {
 /// Also called on mode loss before P1 admission, when a stage load was abandoned.
 pub(crate) fn observe_mode(scene: Option<Scene>) {
     let expected = RULE_LOAN.load(Ordering::Acquire);
-    if expected == 0 || expected >> 16 == owner(scene) { return; }
-    if RULE_LOAN.compare_exchange(expected, 0, Ordering::AcqRel, Ordering::Acquire).is_err() { return; }
+    if scene.is_none() || (expected != 0 && expected >> 16 != owner(scene)) {
+        RULE_ACCESS.return_loan(release_rule);
+    }
+}
+
+fn release_rule() {
+    let expected = RULE_LOAN.swap(0, Ordering::AcqRel);
+    if expected == 0 { return; }
     let flag = FLAG.load(Ordering::Acquire) as *mut u8;
     // The byte resides in main's guarded static rule storage for the lifetime of the title.
     unsafe {
@@ -53,10 +60,12 @@ pub unsafe fn hazard_rule(_ctx: &mut InlineCtx) {
     if let Some(byte) = stage_hazards::rule_byte(published::stage_hazards(), scene.is_some()) {
         // SAFETY: `flag` was derived from the 64-byte-guarded `adrp`/`add` pair and equals the
         // pinned 13.0.5 address (`boot` checks both) inside the game's `.bss`.
+        let Some(_borrow) = RULE_ACCESS.enter(release_rule) else { return };
         let current = (flag as *const u8).read_volatile();
         let previous = RULE_LOAN.load(Ordering::Acquire);
         let original = if previous != 0 && current == (previous >> 8) as u8 { previous as u8 } else { current };
         RULE_LOAN.store((owner(scene) << 16) | (u32::from(byte) << 8) | u32::from(original), Ordering::Release);
+        if scene::stage_eligible() != scene { release_rule(); return; }
         (flag as *mut u8).write_volatile(byte);
     }
 }

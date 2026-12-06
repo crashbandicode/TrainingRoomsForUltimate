@@ -224,3 +224,40 @@ fn native_match_and_vault_archives_keep_samples_while_practice_is_closed() {
     assert!(!vault.session.truncated);
     assert_eq!(clock.current(), None);
 }
+
+
+#[test]
+fn waiting_task_keeps_its_step_only_within_the_session_that_armed_it() {
+    let clock = PracticeClock::new();
+    let hold = Request::new();
+    let lobby = Some(crate::model::scene::Scene::Lobby);
+    clock.sample(clock.observe(), lobby, true, true);
+    let first = clock.current().unwrap();
+    hold.post(&clock, first, 0);
+    assert_eq!(hold.update(&clock, first, |_| 1), Some(0));
+    let end = clock.sample(clock.observe(), None, false, false).unwrap();
+    assert_eq!(hold.update(&clock, first, |_| 0), None);
+    clock.finish(end);
+    clock.sample(clock.observe(), lobby, true, true);
+    let second = clock.current().unwrap();
+    assert_ne!(first, second);
+    hold.post(&clock, second, 0);
+    assert_eq!(hold.update(&clock, first, |_| 1), None);
+    assert_eq!(hold.update(&clock, second, |b| b), Some(0));
+}
+
+#[test]
+fn an_old_item_poll_cannot_consume_a_reused_players_new_item_choice() {
+    let clock = PracticeClock::new();
+    let queued = Request::new();
+    clock.sample(clock.observe(), Some(scene::Scene::Training), true, true);
+    let old = clock.current().unwrap();
+    queued.post(&clock, old, 8);
+    let departed = clock.sample(clock.observe(), None, false, false).unwrap();
+    clock.finish(departed);
+    clock.sample(clock.observe(), Some(scene::Scene::Training), true, true);
+    let new = clock.current().unwrap();
+    queued.post(&clock, new, 22);
+    assert_eq!(queued.take_for(&clock, old), None);
+    assert_eq!(queued.take_for(&clock, new), Some(22));
+}

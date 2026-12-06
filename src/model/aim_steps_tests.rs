@@ -171,7 +171,7 @@ fn a_one_zip_drill_fails_a_two_zip_attempt_with_no_later_input() {
     assert_eq!(target.len(), 1);
     let mut helper = Helper::new();
     helper.set_target(Some(target));
-    helper.settings = Settings { load_after: true, ..Settings::factory() };
+    helper.hud.settings = Settings { load_after: true, ..Settings::factory() };
     for frame in 0..=35 {
         let mut out = Out::default();
         helper.step_inputs(script(frame, Some(4), Some(0), true, false), &mut out);
@@ -193,7 +193,7 @@ fn a_one_zip_drill_is_clean_only_after_the_special_ends() {
     assert_eq!(target.len(), 1);
     let mut helper = Helper::new();
     helper.set_target(Some(target));
-    helper.settings = Settings { load_after: true, ..Settings::factory() };
+    helper.hud.settings = Settings { load_after: true, ..Settings::factory() };
     for frame in 0..=35 {
         let mut out = Out::default();
         helper.step_inputs(script(frame, Some(4), None, true, false), &mut out);

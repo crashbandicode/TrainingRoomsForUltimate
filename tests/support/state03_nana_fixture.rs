@@ -51,19 +51,33 @@ mod natives {
     }
 }
 
+mod model { pub mod state { // READ_WHILE_CURRENT
+} }
+
+#[derive(Clone, Copy)]
+struct Actor { accessor: usize }
+impl Actor {
+    fn live(self) -> bool { self.accessor != 0 }
+    fn related(self, id: u32) -> Option<Actor> {
+        if !self.live() || !n::object_is_active(id) { return None; }
+        let accessor = n::object_accessor(id);
+        (accessor != 0).then_some(Actor { accessor })
+    }
+}
+
 // NANA_LOOKUP
 
 #[test]
 fn accepts_the_same_entry_partner() {
-    assert_eq!(unsafe { nana(1, &Table) }, 101);
+    assert_eq!(unsafe { nana(Actor { accessor: 1 }, &Table).map_or(0, |a| a.accessor) }, 101);
 }
 
 #[test]
 fn never_reads_a_missing_accessor() {
-    assert_eq!(unsafe { nana(2, &Table) }, 0);
+    assert_eq!(unsafe { nana(Actor { accessor: 2 }, &Table).map_or(0, |a| a.accessor) }, 0);
 }
 
 #[test]
 fn rejects_a_partner_on_another_entry() {
-    assert_eq!(unsafe { nana(3, &Table) }, 0);
+    assert_eq!(unsafe { nana(Actor { accessor: 3 }, &Table).map_or(0, |a| a.accessor) }, 0);
 }
