@@ -22,7 +22,7 @@ use model::sites::Feature;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Gate {
     Flag(&'static str),
-    StateNative(&'static str),
+    DamageLockPair,
 }
 
 /// A function the call graph stops at. `owner`: the unit whose closure contains what the boundary reaches
@@ -82,8 +82,8 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "cpu_level::poll_drill", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("DRILL_BEHAVIOR") },
     // The save-state step of the per-fighter frame wrapper: a no-op until boot activates package 3.
     Boundary { function: "states::frame", owner: Some(Feature::StateCore), gate: Gate::Flag("ACTIVE") },
-    // Absolute restoration uses the same verified resolver as the other state natives.
-    Boundary { function: "state_natives::init_damage", owner: None, gate: Gate::StateNative("STATE_INIT_DAMAGE_OFFSET") },
+    // The two scoped lock controls resolve together before any native can be called.
+    Boundary { function: "state_natives::second_damage_lock", owner: None, gate: Gate::DamageLockPair },
     // The frame wrapper's per-feature facts and appliers: each checks its feature's install flag first.
     Boundary { function: "cpu::frame_advantage", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
     Boundary { function: "cpu::mash_facts", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
@@ -680,10 +680,13 @@ fn every_boundary_checks_its_gate_first() {
                 let flag_at = f.body.iter().position(|t| matches!(t, Tok::Ident(s) if s == token)).unwrap_or_else(|| panic!("{} never reads {token}", b.function));
                 assert!(first_if < flag_at && flag_at < first_call, "{}: {token} must be read by the first condition, before any call", b.function);
             }
-            Gate::StateNative(offset) => {
-                assert_eq!(f.body, callgraph::lex(&format!(
-                    "let Some(write) = at::<extern \"C\" fn(usize, f32)>(s::{offset}) else {{ return false }}; write(accessor, target); true"
-                )));
+            Gate::DamageLockPair => {
+                assert_eq!(f.body, callgraph::lex(r#"
+                    let read = at::<extern "C" fn(usize) -> u8>(s::STATE_READ_DAMAGE_LOCK_2ND_OFFSET)?;
+                    let set = at::<extern "C" fn(usize, bool)>(s::STATE_SET_DAMAGE_LOCK_2ND_OFFSET)?;
+                    let module = *((accessor + 0xa8) as *const usize);
+                    Some((move || read(module) != 0, move |locked| set(accessor, locked)))
+                "#));
                 let resolve = &a.graph.funcs[a.graph.find("state_natives::at")[0]];
                 let reject = callgraph::lex("if !granted(offset) { return None; }");
                 let resolve_at = resolve.body.windows(reject.len()).position(|tokens| tokens == reject).expect("resolver must reject an ungranted address");
