@@ -240,6 +240,28 @@ fn idle_pikmin_passthrough_needs_a_live_native_training_session() {
 }
 
 #[test]
+fn interrupted_numbered_save_preserves_the_previous_pair_for_the_writer() {
+    use crate::model::state::machine::{PairCapture, Role};
+    let mut capture = PairCapture::new();
+    for first in [Role::Player, Role::Cpu] {
+        let mut committed = [11, 12];
+        capture.begin();
+        let old = capture.serial();
+        assert!(capture.give(old, first, 99).is_none());
+        capture.begin();
+        assert!(capture.give(old, Role::Cpu, 100).is_none());
+        assert_eq!(committed, [11, 12]);
+        let next = capture.serial();
+        assert!(capture.give(next, Role::Cpu, 22).is_none());
+        if let Some(pair) = capture.give(next, Role::Player, 21) { committed = pair; }
+        assert_eq!(committed, [21, 22]);
+    }
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "states::capture"), &["PRACTICE.owns(origin)", "s.captures[slot].give",
+        "hand_to_writer(slot, &pair)", "s.machine.capture(role, slot, record)"]);
+}
+
+#[test]
 fn native_word_restores_the_original_after_a_series_of_changes_and_can_reborrow() {
     let loan = Word::new();
     let native = Cell::new(7);

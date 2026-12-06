@@ -58,6 +58,7 @@ pub(crate) use preview::request_home as request_preview_home;
 /// Everything the per-frame step owns, behind one lock.
 struct State {
     machine: Machine,
+    captures: [crate::model::state::machine::PairCapture<(SavedState, Option<Configuration>)>; SLOTS],
     saved_miis: [[Option<crate::engine::mii::lifetime::Configuration>; 5]; 2],
     settings: StateSettings,
     rng: Rng,
@@ -267,6 +268,7 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     let mut guard = STATE.lock();
     let state = guard.as_mut()?;
     if DEPARTED.swap(false, Ordering::AcqRel) {
+        for capture in &mut state.captures { capture.begin(); }
         state.machine.cancel_all();
         drop_buffs(state);
         state.pt_wait.iter_mut().for_each(PtWait::clear);
@@ -299,6 +301,7 @@ pub fn init(settings: StateSettings, file: SaveFile, seed: u64) {
     let file = file.into_game_records();
     *STATE.lock() = Some(State {
         machine: Machine::new(file),
+        captures: [const { crate::model::state::machine::PairCapture::new() }; SLOTS],
         saved_miis,
         settings,
         rng: Rng::new(seed),
@@ -535,6 +538,7 @@ fn apply_bound_post() {
 pub fn cancel_pending() {
     with(|state| {
         BUFF_REQUEST.store(0, Ordering::Release);
+        for capture in &mut state.captures { capture.begin(); }
         state.machine.cancel_all();
         drop_buffs(state);
         state.pt_wait.iter_mut().for_each(PtWait::clear);
@@ -793,6 +797,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         }
         return;
     }
+    let Some(origin) = scene::receipt() else { return };
     let Some(role) = role_of_entry(entry) else { return };
     SESSION_ACTIVE.store(true, Ordering::Release);
     #[cfg(feature = "diag")]
@@ -1098,14 +1103,16 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         KILLING.store(state.machine.is_killing(), Ordering::Release);
         TEMPORARY.store(state.machine.temporary_active(), Ordering::Release);
         publish_buff_hold(state.machine.buff_hold());
-        (out, input.situation.classify(raw.situation))
+        if let Some(slot) = out.saved_notice { state.captures[slot].begin(); }
+        let capture = out.capture.map(|slot| state.captures[slot].serial());
+        (out, capture)
     });
-    if let Some((out, _)) = out {
+    if let Some((out, capture)) = out {
         if let Some(slot) = out.costume_slot {
             begin_numbered_costume_load(slot, if course_load { ticket + 1 } else { 0 });
         }
         let finish = out.restored.is_some() || course_load && out.refused.is_some();
-        apply(&raw, nana, out);
+        apply(origin, &raw, nana, out, capture);
         let course = if course_load { ticket + 1 } else { ticket };
         if finish && course & CourseStart::MASK == CourseStart::RESTORING { super::btt::COURSE.finish(course); }
     } else if course_load { super::btt::COURSE.finish(ticket + 1); }
@@ -1152,7 +1159,7 @@ unsafe fn hud_load(role: usize, started: bool) {
 
 
 /// Do what the frame asked, with no lock held.
-unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
+unsafe fn apply(origin: scene::Session, raw: &Raw, nana: bool, out: Out, capture_ticket: Option<u64>) {
     if !nana {
         unwind_buff_actor(raw);
     }
@@ -1202,8 +1209,8 @@ unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
     if let Some(start) = out.start {
         super::record_place::load_target(raw.role.index(), start);
     }
-    if let Some(slot) = out.capture {
-        capture(raw, nana, slot);
+    if let Some((slot, ticket)) = out.capture.zip(capture_ticket) {
+        capture(origin, raw, nana, slot, ticket);
     }
     if let Some((action, why)) = out.refused {
         crate::runtime::features::notices::save_state_refused(action, why);
@@ -1656,8 +1663,8 @@ unsafe fn read_record(raw: &Raw) -> SavedState {
 }
 
 /// The Save step (§5.5 step 2): read the values, store them, write the file when both are done.
-unsafe fn capture(raw: &Raw, nana: bool, slot: usize) {
-    if nana { return; }
+unsafe fn capture(origin: scene::Session, raw: &Raw, nana: bool, slot: usize, ticket: u64) {
+    if nana || scene::receipt() != Some(origin) { return; }
     let role = raw.role;
     let accessor = raw.accessor;
     let state = read_record(raw);
@@ -1668,10 +1675,18 @@ unsafe fn capture(raw: &Raw, nana: bool, slot: usize) {
         .then(|| crate::runtime::roster::character_roster::current_mii_configuration(role.index()))
         .flatten()
         .filter(|value| value.canonical().class as i32 == raw.kind);
-    hand_to_writer(role, slot, state.clone(), mii);
+    if scene::receipt() != Some(origin) { return; }
     let write = with(|s| {
-        s.saved_miis[role.index()][slot.min(4)] = mii;
-        s.machine.capture(role, slot, state)
+        if !PRACTICE.owns(origin) { return false; }
+        let Some(pair) = s.captures[slot].give(ticket, role, (state, mii)) else { return false };
+        // Queue the complete pair as one publication. A full writer mailbox
+        // leaves both the live slot and its last saved file intact.
+        if !hand_to_writer(slot, &pair) { return false; }
+        for (role, (record, identity)) in [Role::Player, Role::Cpu].into_iter().zip(pair) {
+            s.saved_miis[role.index()][slot] = identity;
+            s.machine.capture(role, slot, record);
+        }
+        true
     }).unwrap_or(false);
     // The save flash.
     let attributes = with(|s| {
@@ -1680,7 +1695,7 @@ unsafe fn capture(raw: &Raw, nana: bool, slot: usize) {
             .fold(0u32, |mask, c| mask | s.ids.get(*c) as u32)
     })
     .unwrap_or(0);
-    natives::req_on_joint(accessor, hash40("sys_deku_flash"), hash40("top"), 0.25, attributes);
+    if scene::receipt() == Some(origin) { natives::req_on_joint(accessor, hash40("sys_deku_flash"), hash40("top"), 0.25, attributes); }
     if write {
         DIRTY.store(true, Ordering::Release);
         state_diag!("[TrainingRooms] state saved slot={} entry={} (file queued)", slot + 1, raw.entry);
@@ -2150,19 +2165,17 @@ fn adopt_reload() {
     }
 }
 
-const HANDOFF_SLOTS: usize = 8;
+const HANDOFF_SLOTS: usize = 4; // Eight fighter records, published two at a time.
 const SLOT_EMPTY: u8 = 0;
 const SLOT_WRITING: u8 = 1;
 const SLOT_FULL: u8 = 2;
 const SLOT_READING: u8 = 3;
-struct CapturedRecord {
+struct CapturedPair {
     sequence: u64,
-    role: Role,
     slot: usize,
-    state: SavedState,
-    mii: Option<crate::engine::mii::lifetime::Configuration>,
+    pair: [(SavedState, Option<Configuration>); 2],
 }
-type Captured = Option<CapturedRecord>;
+type Captured = Option<CapturedPair>;
 struct HandoffSlot(std::cell::UnsafeCell<Captured>);
 // SAFETY: a slot's cell is touched only by the one thread that moved its state to SLOT_WRITING or SLOT_READING.
 unsafe impl Sync for HandoffSlot {}
@@ -2174,17 +2187,18 @@ static HANDOFF_SEQ: AtomicU64 = AtomicU64::new(0);
 static HANDOFF_DROPPED: AtomicU32 = AtomicU32::new(0);
 
 /// A Save captured `state` for `role` in `slot` (game thread): the writer's copy follows. Never waits, no heap.
-fn hand_to_writer(role: Role, slot: usize, state: SavedState, mii: Option<Configuration>) {
+fn hand_to_writer(slot: usize, pair: &[(SavedState, Option<Configuration>); 2]) -> bool {
     let seq = HANDOFF_SEQ.fetch_add(1, Ordering::AcqRel);
     for (i, cell) in HANDOFF_STATE.iter().enumerate() {
         if cell.compare_exchange(SLOT_EMPTY, SLOT_WRITING, Ordering::Acquire, Ordering::Relaxed).is_ok() {
             // SAFETY: the slot is ours between SLOT_WRITING and SLOT_FULL.
-            unsafe { *HANDOFF[i].0.get() = Some(CapturedRecord { sequence: seq, role, slot, state, mii }) };
+            unsafe { *HANDOFF[i].0.get() = Some(CapturedPair { sequence: seq, slot, pair: pair.clone() }) };
             cell.store(SLOT_FULL, Ordering::Release);
-            return;
+            return true;
         }
     }
     HANDOFF_DROPPED.fetch_add(1, Ordering::Relaxed);
+    false
 }
 
 /// The writer applies the captured records to its copy, oldest first (as `Machine::capture` stores them).
@@ -2202,22 +2216,18 @@ fn take_captured(file: &mut SaveFile) {
     let mut saved = None;
     // A setup bind applied in this batch, and whether it restored (A) or only bound (Y).
     let mut setup: Option<bool> = None;
-    for CapturedRecord { sequence, role, slot, mut state, mii } in taken.into_iter().flatten() {
+    for CapturedPair { sequence, slot, pair } in taken.into_iter().flatten() {
         if binding.as_ref().is_some_and(|job| job.sequence() < sequence) {
             let job = binding.take().unwrap();
             setup = Some(setup.unwrap_or(false) || job.restore());
             setups::apply_writer_bind(file, job);
         }
         saved = Some(slot);
-        state.marker = Marker::NoAction;
-        // Configuration serializes only validated integer/byte values. Its
-        // allocation-bearing JSON representation stays on this writer thread.
-        state.attach_mii(mii).expect("validated Mii configuration serialization");
-        let records = match role {
-            Role::Player => &mut file.player,
-            Role::Cpu => &mut file.cpu,
-        };
-        records[slot.min(records.len() - 1)] = state;
+        for (records, (mut state, mii)) in [&mut file.player, &mut file.cpu].into_iter().zip(pair) {
+            state.marker = Marker::NoAction;
+            state.attach_mii(mii).expect("validated Mii configuration serialization");
+            records[slot] = state;
+        }
     }
     // The slot is the bound save: what Save put there is written into that file on the worker
     // (`rr_host::write_saved_with`), with the Mii identities just attached.
