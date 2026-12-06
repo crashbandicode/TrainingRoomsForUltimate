@@ -28,7 +28,8 @@ mod trace {
     // ROOT
     pub(super) unsafe fn sample(actor: placement::Actor) -> Option<[f32; 3]> { held_root(actor.accessor, &|| held_source(actor, 4)) }
 }
-fn main() {
+#[test]
+fn trace_held_pose_interposition() {
     for changed in [1, 2, 3, 0] {
         OWNER.store(1, Relaxed); BODY.store(5, Relaxed); STAGE.store(4, Relaxed); Y_READS.store(0, Relaxed);
         INTERRUPT.store(changed, Relaxed);

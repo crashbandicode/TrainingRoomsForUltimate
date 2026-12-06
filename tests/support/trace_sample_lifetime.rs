@@ -68,7 +68,8 @@ mod target_trace {
     // ACTUAL_PUSH_GAPS
     // ACTUAL_SAMPLE
 }
-fn main() {
+#[test]
+fn trace_sample_lifetime_interposition() {
     let mut actor = app::BattleObjectModuleAccessor(7);
     let accessor = &mut actor as *mut _ as usize;
     let fighter = hitbox::QueuedFighter { origin: 1, life: hitbox::Life { id: 9 }, accessor, trace_epoch: 11 };

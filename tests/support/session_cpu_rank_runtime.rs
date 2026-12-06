@@ -62,7 +62,8 @@ extern "C" fn native_rank(controller: usize, rank: i32) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // CPU_LEVEL_RANK
 
-fn main() {
+#[test]
+fn session_cpu_rank_runtime_interposition() {
     let old = scene::receipt().unwrap();
     let start = native_rank as *const () as usize;
     let owned = unsafe { cpu_controller(old, CPU_INDEX).unwrap() };

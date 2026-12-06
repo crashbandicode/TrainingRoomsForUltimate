@@ -104,7 +104,8 @@ mod placement {
     // PLACEMENT
 }
 
-fn main() {
+#[test]
+fn session_scrub_runtime_interposition() {
     let destination = Origin { grounded: true, at: [1.0, 2.0], facing: -1.0 };
     RETIRE.with(|retire| retire.set(Some("anim_read")));
     unsafe { scrub::restore(scene::Session(1), destination); }

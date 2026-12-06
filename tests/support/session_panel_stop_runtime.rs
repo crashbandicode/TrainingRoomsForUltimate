@@ -77,7 +77,8 @@ fn stop(origin: scene::Session) -> PanelStop {
     PanelStop { origin, object: OBJECT, accessor: 0x8800, entry: 0x4400 }
 }
 
-fn main() {
+#[test]
+fn session_panel_stop_runtime_interposition() {
     let a = enter();
     REENTER_GETTER.store(true, SeqCst);
     unsafe { acquire_panel_stop(stop(a)); }
