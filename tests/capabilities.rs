@@ -113,6 +113,7 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "texture::release", owner: Some(Feature::UiTexture), gate: Gate::Flag("usable") },
     Boundary { function: "texture::tick", owner: Some(Feature::UiTexture), gate: Gate::Flag("usable") },
     // Package 6's CPU-as-P1 call-ins from the CPU core's frame wrapper and the input hooks: nothing runs until its install says so.
+    Boundary { function: "p1::incoming", owner: Some(Feature::P1Cpu), gate: Gate::Flag("installed") },
     Boundary { function: "p1::frame", owner: Some(Feature::P1Cpu), gate: Gate::Flag("installed") },
     Boundary { function: "p1::input", owner: Some(Feature::P1Cpu), gate: Gate::Flag("installed") },
     // Package 4, S4-4: the named-macro layer's per-frame and input call-ins from the CPU core's frame wrapper and the input stage: nothing runs until
@@ -1372,6 +1373,10 @@ fn projectile_accessor_failure_leaves_hitbox_and_btt_melee_installed() {
     assert!(a.reach(a.graph.find("cpu::on_frame")[0]).1.contains(service));
     assert_eq!(BOUNDARIES.iter().find(|b| b.function == service).unwrap().owner, Some(Feature::NamedMacros));
     assert!(a.reach(a.graph.find(service)[0]).0.contains(&row.offset));
+    let entry_row = capabilities::find("fighter_manager_get_entry").unwrap();
+    assert!(a.reach(a.graph.find(service)[0]).0.contains(&entry_row.offset));
+    let missing_entry = |site: &model::sites::Site| site.name != entry_row.name;
+    assert_eq!(capabilities::blocked_by(Feature::NamedMacros, &missing_entry), Some(entry_row.name));
     let boundary = BOUNDARIES.iter().find(|boundary| boundary.function == walker).unwrap();
     assert_eq!(boundary.owner, Some(Feature::BttProjectiles));
     assert_eq!(boundary.gate, Gate::Flag("READY"));

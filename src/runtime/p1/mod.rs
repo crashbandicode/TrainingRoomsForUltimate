@@ -105,6 +105,7 @@ pub(crate) unsafe fn incoming(fighter: usize, issuing: Option<(crate::runtime::s
 
 /// Run only the P1 whose native fighter frame entered the original callback.
 pub(crate) unsafe fn frame(incoming: Option<PilotOwner>) {
+    if !cpu_pilot::installed() { return; }
     let Some(owner) = incoming else { return };
     if let Some(accessor) = owner.pilot_accessor() {
         cpu_pilot::on_frame(owner, &mut *(accessor as *mut BattleObjectModuleAccessor));
