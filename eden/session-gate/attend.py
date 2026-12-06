@@ -41,10 +41,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("row", type=Path, help="the admitted run's out/local-smash-ko directory")
     parser.add_argument("--id", help="observation ID from this row")
-    parser.add_argument("--press", choices=("left", "right", "up", "down", "a", "b", "plus", "stick-left",
-                                            "stick-right", "stick-up", "stick-down", "abort"))
+    parser.add_argument("--press", choices=("left", "right", "up", "down", "a", "b", "x", "plus", "stick-left",
+                                            "stick-right", "stick-up", "stick-down", "css-left-long", "css-down-left", "abort"))
     parser.add_argument("--description", help="describe the visible screen and currently selected item from the still")
-    parser.add_argument("--witness", choices=("stock-rules-hazards-on", "stock-smashville", "stock-cpu-ready"))
+    parser.add_argument("--witness", choices=("stock-rules-hazards-on", "stock-two-stock", "stock-hazards-on",
+                                              "stock-smashville", "stock-cpu-ready"))
     args = parser.parse_args()
     if bool(args.press) != bool(args.id) or bool(args.press) != bool(args.description):
         parser.error("either inspect only, or provide --id, --press and --description")

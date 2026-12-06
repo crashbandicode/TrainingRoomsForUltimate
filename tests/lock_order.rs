@@ -2153,7 +2153,9 @@ fn layout_menu_reads_are_nonblocking_and_a_blocking_edit_seed_fails() {
         < facts.iter().position(|t| *t == Tok::Ident("publish_scene_context".into())).unwrap(),
         "unavailable context must not publish a false scene departure");
     let publish = &graph.funcs[one(&graph, "ui/facts.rs", "facts::publish_scene_context")].body;
-    assert!(publish.iter().any(|t| *t == Tok::Ident("SCENE_ENABLED".into())));
+    let owner = callgraph::lex("SCENE_OWNER.store(context.and_then(|_| crate::runtime::scene::PRACTICE.current()).map_or(0, |s| s.serial()), Ordering::Release)");
+    assert!(publish.windows(owner.len()).any(|window| window == owner),
+        "scene facts publish the current owner and clear it when context is unavailable");
     let after = &graph.funcs[one(&graph, "macros/mod.rs", "macros::after_layout_draw")].body;
     let admission = after.iter().position(|t| *t == Tok::Ident("try_publish_scene_facts".into())).unwrap();
     let step = after.iter().position(|t| *t == Tok::Ident("post_clip_draw".into())).unwrap();
@@ -2267,11 +2269,15 @@ fn frame_fact_publication_defers_busy_before_any_mutation() {
         assert_eq!(found.len(), 1, "{key}");
         &graph.funcs[found[0]].body
     };
-    let preflight = callgraph::lex("let Ok(context) = crate::runtime::lobby::training::practice::try_context() else { return; }; let Ok(active) = crate::runtime::lobby::training::lobby::try_active() else { return; };");
+    let preflight = callgraph::lex("let context = crate::runtime::lobby::training::practice::context(); let Ok(menu) = crate::runtime::compat::menu::try_current_menu() else { return; }; let active = crate::runtime::lobby::training::lobby::active_in(menu.lobby_practice);");
     let frame = one("facts::publish_frame_facts");
     assert!(frame.starts_with(&preflight), "Busy must return before lease acquisition, scene flags, timestamp, counters or native frame reads");
     assert!(!calls(frame).iter().any(|call| call.segments.last().is_some_and(|name| matches!(name.as_str(), "active" | "acquire"))),
         "frame facts must use the preflight context and active values");
+    for snapshot in ["context.filter(|context| *context != Context::Waiting || active)", "waiting_drafts_ready(&menu)"] {
+        let tokens = callgraph::lex(snapshot);
+        assert!(frame.windows(tokens.len()).any(|window| window == tokens), "{snapshot}");
+    }
     assert!(one("named_macros::hold_panel_fighter").starts_with(&callgraph::lex("let Ok(context) = practice::try_context() else { return; };")),
         "panel contention must defer before stop-owner changes");
     for key in ["named_macros::service_character_request", "replay_capture::service_reload_request", "recording_host::service_switch_request"] {
@@ -2313,24 +2319,25 @@ fn macro_frame_menu_reads_are_nonblocking_and_blocking_edit_seeds_fail() {
     graph.funcs[read].body[at] = Tok::Ident("try_lock".into());
     let facts = one(&graph, "facts::publish_frame_facts");
     let original = graph.funcs[facts].body.clone();
-    for seed in ["crate::runtime::lobby::training::lobby::active();", "crate::runtime::lobby::training::practice::acquire();"] {
+    for seed in ["crate::runtime::lobby::training::lobby::active();", "crate::runtime::compat::sync::read(&crate::runtime::compat::menu::MENU);"] {
         graph.funcs[facts].body = callgraph::lex(seed);
         let witness = EditWaits::new(&graph).path(root).expect("original blocking fact read must fail complete macro root");
         assert!(witness.iter().any(|key| key == "facts::publish_frame_facts"), "{witness:?}");
         assert_eq!(witness.last().unwrap(), "menu::current_menu");
     }
     graph.funcs[facts].body = original;
-    for (key, safe, blocking) in [
-        ("named_macros::hold_panel_fighter", "panel_entry_in", "role"),
-        ("replay_capture::browser_needs_native_update", "role_in", "role"),
-        ("mii_backend::ready_with", "current_with", "current"),
-    ] {
+    let waiting = one(&graph, "character_roster::waiting_drafts_ready");
+    let original = std::mem::replace(&mut graph.funcs[waiting].body, callgraph::lex("Role::Player.enabled();"));
+    let witness = menu_edit_wait_path(&graph, root).expect("a blocking role read must fail during waiting draft readiness");
+    assert!(witness.iter().any(|key| key == "character_roster::waiting_drafts_ready"), "{witness:?}");
+    graph.funcs[waiting].body = original;
+    for key in ["named_macros::hold_panel_fighter", "replay_capture::browser_needs_native_update", "mii_backend::ready_with"] {
         let f = one(&graph, key);
-        let at = graph.funcs[f].body.iter().position(|t| *t == Tok::Ident(safe.into())).unwrap();
-        graph.funcs[f].body[at] = Tok::Ident(blocking.into());
-        let witness = EditWaits::new(&graph).path(root).expect("original pre-facts blocking read must fail macro root");
+        let original = graph.funcs[f].body.clone();
+        graph.funcs[f].body.splice(..0, callgraph::lex("crate::runtime::compat::sync::read(&crate::runtime::compat::menu::MENU);"));
+        let witness = EditWaits::new(&graph).path(root).unwrap_or_else(|| panic!("{key}: blocking menu read must fail macro root"));
         assert!(witness.iter().any(|step| step == key), "{witness:?}");
-        graph.funcs[f].body[at] = Tok::Ident(safe.into());
+        graph.funcs[f].body = original;
     }
 }
 

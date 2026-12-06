@@ -329,7 +329,7 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
     assert!(guarded.split_once('}').unwrap().0.contains("RESET_OWED.owe()"));
     let roster = include_str!("../src/runtime/roster/character_roster.rs");
     let destroy = roster.split_once("pub unsafe fn on_destroy(").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(destroy.contains("let owner = read::<u32>(entry, 0xe0);\n    crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);"));
+    assert!(destroy.contains("let owner = read::<u32>(entry, 0xe0);\n    if crate::runtime::scene::receipt().is_some() {\n        crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);\n    }"));
     assert!(destroy.find("RESET_OWED.entry_destroyed(").unwrap() < destroy.find(".lock()").unwrap());
 
     fn check_setters(path: &std::path::Path, pattern: &str, setters: &mut Vec<std::path::PathBuf>) {

@@ -289,6 +289,22 @@ impl Analysis {
         Graph::offset_consts(f).iter().filter_map(|n| self.consts.get(n).copied()).collect()
     }
 
+    /// Reading the grant set is an availability query. A bare query of one
+    /// constant cannot call the native, so it adds no hard requirement.
+    fn required_offsets(&self, f: &Func) -> BTreeSet<usize> {
+        if let [Tok::Ident(module), Tok::PathSep, Tok::Ident(call), Tok::Punct('('), path @ .., Tok::Punct(')')] = &f.body[..] {
+            if module == "game" && call == "granted"
+                && matches!(path.last(), Some(Tok::Ident(name)) if name.ends_with("_OFFSET"))
+                && path.iter().enumerate().all(|(i, token)| {
+                    if i % 2 == 0 { matches!(token, Tok::Ident(_)) } else { *token == Tok::PathSep }
+                })
+            {
+                return BTreeSet::new();
+            }
+        }
+        self.own_offsets(f)
+    }
+
     /// The game offsets reachable from `start`, not descending into a boundary (boundaries met are returned).
     fn reach(&self, start: usize) -> (BTreeSet<usize>, BTreeSet<String>) {
         let stop = self.boundary_keys();
@@ -300,7 +316,7 @@ impl Analysis {
             if !seen.insert(i) {
                 continue;
             }
-            offsets.extend(self.own_offsets(&self.graph.funcs[i]));
+            offsets.extend(self.required_offsets(&self.graph.funcs[i]));
             for callee in self.graph.callees(i) {
                 let key = self.graph.funcs[callee].key();
                 if stop.contains(&key) {
@@ -398,7 +414,7 @@ fn witness(a: &Analysis, start: usize, offset: usize) -> Vec<String> {
     let mut queue = std::collections::VecDeque::from([start]);
     let mut seen = BTreeSet::from([start]);
     while let Some(i) = queue.pop_front() {
-        if a.own_offsets(&a.graph.funcs[i]).contains(&offset) {
+        if a.required_offsets(&a.graph.funcs[i]).contains(&offset) {
             let mut chain = vec![a.graph.funcs[i].key()];
             let mut at = i;
             while let Some(&p) = parent.get(&at) {
@@ -572,6 +588,26 @@ fn a_poisoned_row_disables_every_entry_point_that_can_reach_it_and_no_installed_
     }
     assert!(checked > 5000, "{checked}");
 }
+#[test]
+fn a_grant_query_alone_does_not_require_the_native_but_a_seeded_call_does() {
+    let mut a = Analysis::new();
+    let query = a.graph.find("edge_juggle::capture_parent_granted")[0];
+    let entry = a.graph.find("input_delay::caller_a_note")[0];
+    let parent = capabilities::find("state_link_parent_object_id").unwrap().offset;
+    assert!(a.own_offsets(&a.graph.funcs[query]).contains(&parent));
+    assert!(!a.reach(entry).0.contains(&parent));
+
+    let query_body = std::mem::replace(&mut a.graph.funcs[query].body, callgraph::lex(
+        "game::granted(crate::model::sites_pkg3::STATE_LINK_PARENT_OBJECT_ID_OFFSET + 4)",
+    ));
+    assert!(a.reach(entry).0.contains(&parent), "a computed argument is not a bare grant query");
+
+    a.graph.funcs[query].body = query_body;
+    a.graph.funcs[query].body.splice(..0, callgraph::lex("unsafe { crate::runtime::state_natives::link_parent_object_id(0, 0) };"));
+    assert!(a.reach(entry).0.contains(&parent));
+    assert_eq!(witness(&a, entry, parent).last().unwrap(), "edge_juggle::capture_parent_granted");
+}
+
 /// The two named counterexamples of the review, as the model answers them.
 #[test]
 fn the_reviews_counterexamples_are_disabled() {

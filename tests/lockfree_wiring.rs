@@ -373,9 +373,10 @@ fn the_menu_workers_roster_requests_run_on_the_game_frame() {
     }
     let lobby = include_str!("../src/runtime/lobby/mod.rs");
     ordered(body(lobby, "update"), &[
+        "training::lobby::update();",
+        "scene::poll(false);",
         "compat::menu::service_roster_change();",
         "roster::roster_requests::service();",
-        "training::lobby::update();",
     ]);
     let combos = include_str!("../src/runtime/ui/combos.rs");
     let close = &combos[combos.find("pub fn after_close").unwrap()..];

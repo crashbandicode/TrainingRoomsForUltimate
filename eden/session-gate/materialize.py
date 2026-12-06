@@ -89,7 +89,7 @@ def plan_rows(waiting, stock_route=None, attended=None):
             "Stock Smash proves first-frame native values and records a guard-break attempt and an actual KO",
             local("local_smash_ko", "Use qualified offline pad gates and preserve native and film evidence",
                   effect=True, args={"attended": attended} if attended is not None else
-                  {"stock_route": stock_route} if stock_route is not None else None), minutes=8 if attended else 5, test=True),
+                  {"stock_route": stock_route} if stock_route is not None else None), minutes=9 if attended else 5, test=True),
     ]
 
 

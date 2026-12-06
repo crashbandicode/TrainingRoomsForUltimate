@@ -47,13 +47,15 @@ fn publish_scene_context(context: Option<Context>) {
 /// # Safety
 /// Called from the frame wrapper of the primary CPU body (`cpu` is that body's live accessor), the game thread.
 pub unsafe fn publish_frame_facts(cpu: &mut BattleObjectModuleAccessor) {
-    let Ok(context) = crate::runtime::lobby::training::practice::try_context() else { return; };
-    let Ok(active) = crate::runtime::lobby::training::lobby::try_active() else { return; };
+    let context = crate::runtime::lobby::training::practice::context();
+    let Ok(menu) = crate::runtime::compat::menu::try_current_menu() else { return; };
+    let active = crate::runtime::lobby::training::lobby::active_in(menu.lobby_practice);
+    let context = context.filter(|context| *context != Context::Waiting || active);
     let present = crate::runtime::lobby::training::practice::acquire_in(context);
     publish_scene_context(context);
     READY_GO.store(Fighter::is_ready_go(), Ordering::Release);
     WAITING_READY.store(active
-        && crate::runtime::roster::character_roster::waiting_drafts_ready(), Ordering::Release);
+        && crate::runtime::roster::character_roster::waiting_drafts_ready(&menu), Ordering::Release);
     CPU_STATUS.store(StatusModule::status_kind(cpu), Ordering::Release);
     CPU_SITUATION.store(StatusModule::situation_kind(cpu), Ordering::Release);
     // Package 6's provider is the one implementation of practice is acquired (both practice bodies present, native Training or lobby

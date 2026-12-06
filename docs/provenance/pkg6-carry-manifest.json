@@ -14192,7 +14192,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "214931f0d05a9911c1cedcacdfeab2716aca1f7a31e1e018b4229b5495dcd8f0",
+   "dest_sha256": "bcad0b0f5d212066f36457f9898534d35f1d5048250b14c5143886ccb56529fc",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -16575,6 +16575,16 @@
      "old": "    crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);",
      "new": "    if crate::runtime::scene::receipt().is_some() {\n        crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);\n    }",
      "reason": "Bind CPU publications and owned roster effects to their registered practice lifetime."
+    },
+    {
+     "find": "pub fn waiting_drafts_ready() -> bool",
+     "replace": "pub fn waiting_drafts_ready(menu: &TrainingModpackMenu) -> bool",
+     "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
+    },
+    {
+     "find": ".restoration_pending([Role::Player.enabled(), Role::Cpu.enabled()])\n}\n\n/// Suspending installs",
+     "replace": ".restoration_pending([Role::enabled_with(Role::Player, || *menu), true])\n}\n\n/// Suspending installs",
+     "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
     }
    ]
   },
@@ -32906,7 +32916,7 @@
    "dest": "src/runtime/lobby/training/lobby.rs",
    "crate": "root",
    "src_sha256": "1b98ab33c03afaacea5620a2702f868253cb0fd8f68046ad3cd838d172c03d78",
-   "dest_sha256": "53c286735b91f259354396d1f9a4069341c26be5c8f880831108cf4757fbec0b",
+   "dest_sha256": "7275f0c6b9df96d40d184c6f60156ba1d2ea099abe2179a94999e7b3f0e2eeb7",
    "edits": [
     {
      "old": "use {training_mod_consts::Action, crate::runtime::compat::consts::FighterId, training_mod_consts::LedgeOption, crate::engine::compat::menu::OnOff, crate::runtime::compat::menu::MENU};",
@@ -33007,6 +33017,21 @@
      "old": "        super::clear_session_state(false);\n        // The CPU's cached rolls start from the live menu, as after a Training reset.\n        super::cpu_rolls::request_all();",
      "new": "        super::set_session_open(now);\n        if now { super::cpu_rolls::request_all(); }",
      "reason": "Keep body-lease replacement separate from true lifetime retirement and route departure to its actual native owner."
+    },
+    {
+     "find": "pub fn requested() -> bool {\n    practice_setting(read(&MENU).lobby_practice == OnOff::ON) && is_waiting_scene()\n}",
+     "replace": "fn requested_in(setting: OnOff) -> bool {\n    practice_setting(setting == OnOff::ON) && is_waiting_scene()\n}\n\npub fn requested() -> bool {\n    requested_in(read(&MENU).lobby_practice)\n}",
+     "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
+    },
+    {
+     "find": "Ok(practice_setting(crate::runtime::compat::menu::try_current_menu()?.lobby_practice == OnOff::ON) && is_waiting_scene())",
+     "replace": "Ok(requested_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice))",
+     "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
+    },
+    {
+     "find": "    Ok(try_requested()? && ui_ready())\n}",
+     "replace": "    Ok(active_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice))\n}\n\n/// Evaluate waiting practice using settings already sampled by the caller.\npub fn active_in(setting: OnOff) -> bool {\n    requested_in(setting) && ui_ready()\n}",
+     "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
     }
    ]
   },

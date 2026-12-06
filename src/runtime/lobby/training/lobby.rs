@@ -65,18 +65,27 @@ fn ui_ready() -> bool {
     UI_READY.load(Ordering::Acquire) || RELEASING.load(Ordering::Acquire)
 }
 
+fn requested_in(setting: OnOff) -> bool {
+    practice_setting(setting == OnOff::ON) && is_waiting_scene()
+}
+
 pub fn requested() -> bool {
-    practice_setting(read(&MENU).lobby_practice == OnOff::ON) && is_waiting_scene()
+    requested_in(read(&MENU).lobby_practice)
 }
 
 /// Busy is unknown eligibility: callers must defer, not treat it as departure.
 pub fn try_requested() -> Result<bool, crate::runtime::compat::menu::MenuBusy> {
-    Ok(practice_setting(crate::runtime::compat::menu::try_current_menu()?.lobby_practice == OnOff::ON) && is_waiting_scene())
+    Ok(requested_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice))
 }
 
 /// The same request and readiness facts as `active`, without waiting on menu edits.
 pub fn try_active() -> Result<bool, crate::runtime::compat::menu::MenuBusy> {
-    Ok(try_requested()? && ui_ready())
+    Ok(active_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice))
+}
+
+/// Evaluate waiting practice using settings already sampled by the caller.
+pub fn active_in(setting: OnOff) -> bool {
+    requested_in(setting) && ui_ready()
 }
 
 pub fn active() -> bool {

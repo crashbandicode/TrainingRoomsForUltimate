@@ -364,9 +364,11 @@ fn lobby_practice_off_stops_the_drill_and_waits_for_the_partner() {
     let ready = item(&lobby, "fn ui_ready(");
     assert!(ready.contains("UI_READY.load(") && ready.contains("RELEASING.load("));
     assert!(item(&lobby, "pub fn active(").contains("requested() && ui_ready()"));
-    assert!(item(&lobby, "pub fn try_active(").contains("try_requested()? && ui_ready()"));
-    assert!(item(&lobby, "pub fn requested(").contains("practice_setting("));
-    assert!(item(&lobby, "pub fn try_requested(").contains("practice_setting("));
+    assert!(item(&lobby, "pub fn try_active(").contains("active_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice)"));
+    assert!(item(&lobby, "pub fn active_in(").contains("requested_in(setting) && ui_ready()"));
+    assert!(item(&lobby, "pub fn requested(").contains("requested_in(read(&MENU).lobby_practice)"));
+    assert!(item(&lobby, "pub fn try_requested(").contains("requested_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice)"));
+    assert!(item(&lobby, "fn requested_in(").contains("practice_setting(setting == OnOff::ON)"));
     let edge = src("src/runtime/features/edge_juggle.rs");
     let holds = item(&edge, "pub(crate) fn holds_partner(");
     for term in ["wanted().is_some()", "ENGINE_ACTIVE.load(", "super::cpu_level::partner_held()", "practice_cpu::restoring()"] {
@@ -872,7 +874,7 @@ fn guard_the_edge_runtime_enters_and_leaves_through_the_shared_path() {
     let worker = src("src/runtime/ui/worker.rs");
     assert!(item(&worker, "fn handle(").contains("edge_juggle::menu_opened()"));
     assert!(item(&worker, "fn press(").contains("m.take_stop()"));
-    assert!(item(&worker, "fn press(").contains("practice::stop()"), "Stop follows menu opening");
+    assert!(item(&worker, "fn press(").contains("practice::post_stop()"), "Stop follows menu opening");
     let practice = src("src/runtime/features/practice.rs");
     assert!(lowers_directly_or_through(item(&practice, "pub fn stop()"), "edge_juggle", &edge, "DrillStart"), "Stop ends the drill");
     assert!(frame.contains("if drill.is_none() && !ENGINE_ACTIVE.load(Ordering::Acquire)"), "a live engine keeps its frame until the frame lowers the bit");
@@ -904,7 +906,7 @@ fn egg_zone_runtime_enters_and_leaves_through_the_shared_path() {
     let worker = src("src/runtime/ui/worker.rs");
     assert!(item(&worker, "fn handle(").contains("egg_zone::menu_opened()"));
     assert!(item(&worker, "fn press(").contains("m.take_stop()"));
-    assert!(item(&worker, "fn press(").contains("practice::stop()"), "Stop follows menu opening");
+    assert!(item(&worker, "fn press(").contains("practice::post_stop()"), "Stop follows menu opening");
     let left = frame.split_once("if !scene::is_training()").unwrap().1.split_once("return;").unwrap().0;
     assert!(left.contains("close();"), "leaving Training closes on the next frame");
     let departure = src("src/runtime/lobby/training/mod.rs");
@@ -928,7 +930,7 @@ fn every_wizard_is_lowered_by_the_menu_and_by_its_own_frame() {
     let worker = src("src/runtime/ui/worker.rs");
     let opening = item(&worker, "fn handle(");
     let press = item(&worker, "fn press(");
-    assert!(press.contains("m.take_stop()") && press.contains("practice::stop()"));
+    assert!(press.contains("m.take_stop()") && press.contains("practice::post_stop()"));
     for (kind, module, implementation) in [
         ("TechWizard", "tech", &tech),
         ("TechPlacing", "tech", &tech),
@@ -1369,7 +1371,7 @@ fn native_scene_departure_retires_trace_and_fences_borrowed_hud() {
     let clock = item(&lobby, "pub fn update()");
     let changed = clock.split_once("if decision.scene_changed").unwrap().1;
     assert!(changed.contains("super::practice::scene_departed();"));
-    assert!(item(&lobby, "pub fn try_requested()").contains("&& is_waiting_scene()"));
+    assert!(item(&lobby, "fn requested_in(").contains("&& is_waiting_scene()"));
 
     let lease = src("src/runtime/lobby/training/practice.rs");
     assert!(item(&lease, "pub fn scene_departed()").contains("scene::poll(false)"));

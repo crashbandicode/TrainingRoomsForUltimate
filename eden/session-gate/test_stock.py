@@ -144,8 +144,57 @@ class StockTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "disagrees"):
             steps.attended_input({"screen": "stage_select"}, {"press": "a", "witness": "stock-smashville"},
                                  {"stock-rules-hazards-on"}, sample({"name": "Battlefield"}))
-        with self.assertRaisesRegex(RuntimeError, "all three"):
+        with self.assertRaisesRegex(RuntimeError, "matching witnesses"):
             steps.attended_input({"screen": "css.smash"}, {"press": "plus", "witness": "stock-cpu-ready"}, set())
+
+    def test_attended_rules_editor_requires_witnesses_and_css_stick_is_local_only(self):
+        rules = {"screen": "rules"}
+        entered = {"press": "x"}
+        self.assertEqual(steps.attended_input(rules, entered, set()), ("x", None))
+        with self.assertRaisesRegex(RuntimeError, "outside"):
+            steps.attended_input({"screen": "stage_select"}, entered, set())
+        submit = {"press": "plus", "witness": "stock-hazards-on"}
+        with self.assertRaisesRegex(RuntimeError, "matching witnesses"):
+            steps.attended_input(rules, submit, set())
+        verified = {"stock-two-stock", "stock-hazards-on"}
+        self.assertEqual(steps.attended_input(rules, submit, {"stock-two-stock"}), ("plus", "stock-hazards-on"))
+        commit_stage = {"press": "a", "witness": "stock-smashville"}
+        with self.assertRaisesRegex(RuntimeError, "disagrees"):
+            steps.attended_input({"screen": "stage_select"}, commit_stage, verified,
+                                 sample({"name": "Smashville", "form": "battlefield"}))
+        css = {"screen": "css.smash"}
+        analog = {"press": "css-down-left"}
+        self.assertEqual(steps.attended_input(css, analog, verified), ("css-down-left", None))
+        with self.assertRaisesRegex(RuntimeError, "outside"):
+            steps.attended_input(rules, analog, verified)
+
+    def test_attended_native_rules_confirmation_requires_stable_prefilled_applet(self):
+        identity = {"name": "1v1 1", "window": "rules-keyboard"}
+        ctx = Mock()
+        with patch.object(steps, "rules_keyboard", side_effect=[identity, {**identity, "name": "changed"}]):
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                steps.confirm_rules_name(ctx)
+        ctx.press.assert_not_called()
+        with patch.object(steps, "rules_keyboard", side_effect=[identity, identity, None]), patch.object(steps, "save") as record:
+            steps.confirm_rules_name(ctx)
+        ctx.press.assert_called_once_with("plus", 105)
+        self.assertEqual(record.call_args.args[2]["closed"], True)
+
+    def test_native_rules_applet_checks_active_owned_prefilled_editor(self):
+        online = "unowned"
+        window = {"class": "QtSoftwareKeyboardDialog", "visible": True, "enabled": True, "modality": True,
+                  "window": "test", "id": "test", "properties": {"isActiveWindow": {"value": True}}}
+        editor = {"class": "QTextEdit", "visible": True, "window": online, "name": "text_edit_osk",
+                  "properties": {"plainText": {"value": "1v1 1"}}}
+        ctx = Mock()
+        ctx.call.return_value = [window, editor]
+        with self.assertRaisesRegex(RuntimeError, "no unique prefilled"):
+            steps.rules_keyboard(ctx)
+        editor["window"] = "test"
+        self.assertEqual(steps.rules_keyboard(ctx), {"name": "1v1 1", "window": "test"})
+        window["properties"]["isActiveWindow"]["value"] = False
+        with self.assertRaisesRegex(RuntimeError, "qualified active"):
+            steps.rules_keyboard(ctx)
 
     def test_attendee_cannot_approve_changed_or_reused_stills(self):
         from hashlib import sha256

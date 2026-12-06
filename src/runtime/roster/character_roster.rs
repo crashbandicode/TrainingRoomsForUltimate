@@ -515,14 +515,14 @@ pub fn waiting_choice_settled(role: usize) -> bool {
 /// Drafts resume after both returning entries have been observed and remembered
 /// choices reconciled. Resuming on the first ready CSS body would let the later
 /// automatic roster install close an unfinished panel as ordinary swap cleanup.
-pub fn waiting_drafts_ready() -> bool {
+pub fn waiting_drafts_ready(menu: &TrainingModpackMenu) -> bool {
     if busy() { return false; }
     if STATES.iter().any(|state| {
         let state = state.lock();
         state.observed.is_none() || state.pending.is_some() || state.active.is_some()
     }) { return false; }
     !WAITING_MEMORY.lock()
-        .restoration_pending([Role::Player.enabled(), Role::Cpu.enabled()])
+        .restoration_pending([Role::enabled_with(Role::Player, || *menu), true])
 }
 
 /// Suspending installs that ended without the fighter applied (CRASH-0900: a deferred L+R+A reset is cancelled

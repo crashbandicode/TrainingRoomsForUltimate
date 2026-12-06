@@ -1185,7 +1185,7 @@ fn retire_departed_mode(mode: &mut Btt, outside_practice: bool) -> bool {
     publish_path_input(mode, false);
     let _ = mode.take_ask();
     mode.take_reload();
-    if mode.streak.enabled() { mode.streak.restart(false); }
+    if crate::model::hit_streak::Streak::enabled(&mode.streak) { mode.streak.restart(false); }
     set_phase(Phase::Off);
     super::hitbox::expire_trace_receipts();
     DEPARTED.store(false, Ordering::Release);

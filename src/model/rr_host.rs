@@ -712,11 +712,17 @@ pub fn watch_clear() {
 }
 
 /// The spans the watch logged for the take that just closed, taken once. A preview's log is not a take's.
-fn take_capture_spans() -> ([Span; WATCH_SPANS], usize) {
+fn take_capture_spans(generation: u32) -> ([Span; WATCH_SPANS], usize) {
     let mut spans = [Span::default(); WATCH_SPANS];
-    let (run, count) = watch_copy(&mut spans);
-    watch_clear();
-    (spans, if run == CAPTURE_RUN { count } else { 0 })
+    let mut watch = ACTION_WATCH.lock();
+    if watch.0 != generation { return (spans, 0); }
+    let count = if watch.1.run() == CAPTURE_RUN {
+        let current = watch.1.spans();
+        spans[..current.len()].copy_from_slice(current);
+        current.len()
+    } else { 0 };
+    watch.1 = Watch::new();
+    (spans, count)
 }
 
 /// FS-027 / FS-031: a Recording-page take is open, or its Record edge waits for the next service. The busy guards
@@ -1408,7 +1414,7 @@ pub fn today() -> String {
 fn save_stopped_macro(root: &Path, generation: u32, player: SavedState, cpu: SavedState, tick: &mut Tick) {
     let role_now = if RECORD_ROLE.load(Ordering::Acquire) == ROLE_CPU { "cpu" } else { "player" };
     tick.diags.push(format!("screen=recording role={role_now} recording=0"));
-    let (spans, count) = take_capture_spans();
+    let (spans, count) = take_capture_spans(generation);
     let (role, frames) = taken_frames(generation);
     if generation != revision() { return; }
     let track = TAKE.take(frames.len());
@@ -1440,6 +1446,7 @@ fn save_stopped_macro(root: &Path, generation: u32, player: SavedState, cpu: Sav
 #[inline(never)]
 fn service_record_edge(root: &Path, generation: u32, player: SavedState, cpu: SavedState, tick: &mut Tick) -> bool {
     let posted = RECORD_EDGE.load(Ordering::Acquire);
+    if generation != revision() { return false; }
     if posted == 0 { return true; }
     if posted >> 32 != u64::from(generation) { return false; }
     let direct = posted as u8 == 2 && INPUT_MODE.load(Ordering::Acquire) & 2 != 0;
@@ -1449,7 +1456,7 @@ fn service_record_edge(root: &Path, generation: u32, player: SavedState, cpu: Sa
     } else { None };
     if RECORD_EDGE.compare_exchange(posted, 0, Ordering::AcqRel, Ordering::Acquire).is_err() { return false; }
     if let Some(take) = input {
-        let (spans, count) = take_capture_spans();
+        let (spans, count) = take_capture_spans(generation);
         save_input(root, "", true, &spans[..count], &take.capture, generation, tick);
     } else if posted as u8 == 2 {
         save_stopped_macro(root, generation, player, cpu, tick);
@@ -1481,7 +1488,7 @@ pub fn service_at(
         BOUND_DIRTY.store(true, Ordering::Release);
         tick.diags.push("screen=migrate once=1".to_string());
     }
-    if generation != revision() || !service_record_edge(root, generation, player, cpu, &mut tick) || generation != revision() {
+    if !service_record_edge(root, generation, player, cpu, &mut tick) || generation != revision() {
         return tick;
     }
     let mut play_player = PLAY_PLAYER.swap(false, Ordering::AcqRel);
@@ -6589,8 +6596,11 @@ mod tests {
         note_record_start(RecordStart::EMPTY);
         on_chords(true, false, false);
         push_capture(ROLE_PLAYER, frame);
+        watch_feed(CAPTURE_RUN, 0, Seen { busy: true, ..Seen::default() });
         assert!(taken_frames(old).1.is_empty());
         assert!(take_record_start(old).is_none());
+        assert_eq!(take_capture_spans(old).1, 0);
+        assert_eq!(take_capture_spans(revision()).1, 1);
         assert_eq!(taken_frames(revision()).1, [frame]);
         assert!(take_record_start(revision()).is_some());
     }
@@ -8045,7 +8055,7 @@ mod tests {
         assert!(start.contains("rr_host::RecordStart::at_chord(") && start.contains("recorder::body_of(0)"), "Record does not read the bodies:\n{start}");
         assert!(!start.contains("live_pose") && !start.contains("fighter_accessor("), "Record reads a published pose or accessor:\n{start}");
         let recorder = include_str!("../runtime/features/recorder.rs");
-        assert!(body(recorder, "unsafe fn chord_step(").contains("recording_host::on_chords(body, "), "the chord step drops the CPU body it resolved");
+        assert!(body(recorder, "unsafe fn chord_step(").contains("recording_host::on_chords(session, body, "), "the chord step drops the CPU body it resolved");
     }
 
     /// Plays the Player's active macro (recorded with `start`, kept `placement` if any) once and returns the start speed

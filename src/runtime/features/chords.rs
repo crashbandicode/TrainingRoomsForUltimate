@@ -295,7 +295,7 @@ pub unsafe fn after_mapping() {
 /// `combo_passes`: the request is pending; clears it.
 pub fn consume(request: Request) -> bool {
     let mut state = STATE.lock();
-        retire_detector(&mut state);
+    retire_detector(&mut state);
     let consumed = state.detector.consume(request);
     note_pending(&state);
     consumed
@@ -333,7 +333,7 @@ fn note_pending(state: &State) {
 /// the Plus bits are cleared for an accepted Plus shortcut): package 5's input adapter opens the menu from it.
 pub fn take_open_menu() -> bool {
     let mut state = STATE.lock();
-        retire_detector(&mut state);
+    retire_detector(&mut state);
     let consumed = state.detector.consume(Request::OpenMenu);
     note_pending(&state);
     consumed

@@ -19,7 +19,7 @@ pub(crate) mod practice {
     type Command = (scene::Session, Option<(Game, How)>);
     static PENDING: TripleBuffer<Option<Command>> = TripleBuffer::new(None);
 
-    pub(crate) fn start(game: Game, how: How) {
+    pub(crate) fn post_start(game: Game, how: How) {
         if let Some(owner) = super::super::worker::menu_session() {
             match game {
                 Game::Eggs => features::hitbox::prepare_eggs(),
@@ -30,7 +30,7 @@ pub(crate) mod practice {
         }
     }
 
-    pub(crate) fn stop() {
+    pub(crate) fn post_stop() {
         if let Some(owner) = super::super::worker::menu_session() {
             PENDING.write(Some((owner, None)));
         }

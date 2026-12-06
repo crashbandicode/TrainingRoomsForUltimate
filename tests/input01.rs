@@ -589,8 +589,8 @@ fn the_recorder_reads_player_ones_record_after_the_pilot_wrote_it() {
     assert!(host.contains("push_capture(ROLE_PLAYER, to_frame(*out));"), "the take stores that record");
 }
 
-/// One start for every entry point: the Record chord (the pop-up and Record drill arm a take the chord starts). It asks
-/// no scene, so Training and the waiting room answer alike, and no AI fact. Vault and match captures never asked one.
+/// One start for every entry point: the Record chord (the pop-up and Record drill arm a take the chord starts). The chord receives the practice receipt and
+/// applies the same Record refusal in Training and waiting practice, regardless of who drives P1. Vault and match captures never asked one.
 #[test]
 fn a_record_start_asks_no_scene_and_no_ai_fact() {
     let recorder = include_str!("../src/runtime/features/recorder.rs");
@@ -600,7 +600,7 @@ fn a_record_start_asks_no_scene_and_no_ai_fact() {
         assert!(!refusal.contains(scene), "no scene is asked: {scene}");
     }
     assert!(refusal.contains("natives::fighter_entry(0) != 0") && refusal.contains("states::is_loading()"));
-    let chord = body(recorder, "unsafe fn chord_step(body: Body) {");
+    let chord = body(recorder, "unsafe fn chord_step(session: scene::Session, body: Body) {");
     assert_eq!(chord.matches("record_chord(").count(), 1, "one start");
     assert!(chord.contains("play_player_chord(") && chord.contains("p1_driven_by_ai("), "Play on Player 1 still asks");
     for capture in [include_str!("../src/runtime/macros/live_replay.rs"), include_str!("../src/runtime/macros/replay_capture.rs")] {
@@ -618,7 +618,7 @@ fn record_refusal_reasons_keep_their_numbers() {
     assert_eq!(RecordRefusal::SaveStateLoading as i64, 2);
     assert_eq!(RecordRefusal::Busy as i64, 3);
     let recorder = include_str!("../src/runtime/features/recorder.rs");
-    assert!(body(recorder, "unsafe fn chord_step(body: Body) {").contains("let reason = refusal as i64;"));
+    assert!(body(recorder, "unsafe fn chord_step(session: scene::Session, body: Body) {").contains("let reason = refusal as i64;"));
 }
 
 /// R7: a starting Record chord answers exactly as `record_refusal` does, over every combination of its live facts, and

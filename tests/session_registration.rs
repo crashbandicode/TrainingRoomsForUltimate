@@ -132,11 +132,11 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("states::on_fighter_frame", &["if !crate::model::scene::is_training(scene_facts)", "SAVE_REQUEST.take(&PRACTICE)", "LOAD_REQUEST.take(&PRACTICE)", "state.machine.frame"][..]),
         ("preview::request_home", &["origin.live().then_some(origin.stamp(ask))"][..]),
         ("preview::take_home", &["Work::current()", "origin.stamp(ask) != pending", "ASK.compare_exchange", "!origin.live()", "request(false, false, false)"][..]),
-        ("worker::close", &["use super::requests::practice", "practice::start(game, practice::How"][..]),
-        ("worker::press", &["m.take_stop()", "requests::practice::stop()"][..]),
-        ("ui/requests.rs#practice::start", &["worker::menu_session()", "hitbox::prepare_eggs()", "btt::prepare_start()",
+        ("worker::close", &["use super::requests::practice", "practice::post_start(game, practice::How"][..]),
+        ("worker::press", &["m.take_stop()", "requests::practice::post_stop()"][..]),
+        ("ui/requests.rs#practice::post_start", &["worker::menu_session()", "hitbox::prepare_eggs()", "btt::prepare_start()",
             "PENDING.write(Some((owner, Some((game, how)))))"][..]),
-        ("ui/requests.rs#practice::stop", &["worker::menu_session()", "PENDING.write(Some((owner, None)))"][..]),
+        ("ui/requests.rs#practice::post_stop", &["worker::menu_session()", "PENDING.write(Some((owner, None)))"][..]),
         ("input_delay::note", &["lobby::update()", "if slot == 0 { crate::runtime::ui::requests::practice::service(); }"][..]),
         ("ui/requests.rs#practice::service", &["PENDING.read()", "if scene::receipt() != Some(owner) { return; }",
             "features::practice::start(game, how, owner)", "features::practice::stop()"][..]),
@@ -162,7 +162,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ordered(fun(&graph, name), expressions);
     }
 
-    for key in ["worker::close", "worker::press", "ui/requests.rs#practice::start", "ui/requests.rs#practice::stop"] {
+    for key in ["worker::close", "worker::press", "ui/requests.rs#practice::post_start", "ui/requests.rs#practice::post_stop"] {
         for actuator in ["features::practice::start(", "features::practice::stop(", "ACTIVE.fetch_update("] {
             assert!(find(&fun(&graph, key).body, actuator).is_none(), "{key} must only queue the practice command");
         }

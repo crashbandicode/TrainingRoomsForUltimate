@@ -363,6 +363,10 @@ def prepare_ko(ctx):
 
 STOCK_BUTTONS = frozenset(("left", "right", "up", "down", "a", "b", "plus"))
 STOCK_STICKS = {"stick-left": (-.8, 0), "stick-right": (.8, 0), "stick-up": (0, .8), "stick-down": (0, -.8)}
+ATTENDED_CSS_STICKS = {"css-left-long": (-1, 0, 440), "css-down-left": (-.95, -.23, 280)}
+ATTENDED_RULE_STILLS = {"stock-two-stock", "stock-hazards-on"}
+ATTENDED_MAX_INPUTS = 40
+ATTENDED_ROUTE_SECONDS = 400
 STOCK_SCREENS = ("main_menu", "rules", "stage_select", "css.smash")
 STOCK_STILLS = {"stock-rules-hazards-on", "stock-smashville", "stock-cpu-ready"}
 FIRST_NATIVE = re.compile(
@@ -595,44 +599,98 @@ def attended_tile(io, armed, gate, deadline):
 def attended_tile_fields(data):
     if data is None:
         return {}
-    keys = ("screen", "layout", "settled", "name", "local.token", "cpu.token", "cpu.placed.at")
+    keys = ("screen", "layout", "settled", "name", "form", "local.token", "cpu.token", "cpu.placed.at")
     return {key: data.values[key] for key in keys if data.values.get(key) not in (None, "", "unknown")}
+
+
+def attended_rules_verified(seen):
+    return "stock-rules-hazards-on" in seen or ATTENDED_RULE_STILLS <= seen
 
 
 def attended_input(gate, answered, seen, tile=None):
     screen = gate["screen"]
     press, witness = answered.get("press"), answered.get("witness")
-    if press not in STOCK_BUTTONS and not (press in STOCK_STICKS and screen in ("stage_select", "css.smash")):
+    if (press not in STOCK_BUTTONS
+            and not (press == "x" and screen == "rules")
+            and not (press in STOCK_STICKS and screen in ("stage_select", "css.smash"))
+            and not (press in ATTENDED_CSS_STICKS and screen == "css.smash")):
         raise RuntimeError("Pad input is outside the stock route")
     if screen == "main_menu" and press == "a" and gate["screen.tab"] != "smash":
         raise RuntimeError("Only the Smash tab can be selected")
-    expected = {"stock-rules-hazards-on": "rules", "stock-smashville": "stage_select",
-                "stock-cpu-ready": "css.smash"}
+    expected = {"stock-rules-hazards-on": "rules", "stock-two-stock": "rules", "stock-hazards-on": "rules",
+                "stock-smashville": "stage_select", "stock-cpu-ready": "css.smash"}
     if witness is not None and (expected.get(witness) != screen or witness in seen):
         raise RuntimeError("Attended still witness is out of order or belongs to another screen")
-    if ((screen == "stage_select" and press == "a" and witness != "stock-smashville")
+    rules_verified = attended_rules_verified(seen | {witness})
+    if ((screen == "stage_select" and press == "a" and (witness != "stock-smashville" or not rules_verified))
             or (screen == "css.smash" and press == "plus"
-                and (witness != "stock-cpu-ready" or seen | {witness} != STOCK_STILLS))
+                and (witness != "stock-cpu-ready" or "stock-smashville" not in seen or not rules_verified))
             or (witness == "stock-cpu-ready" and press != "plus")
             or (witness == "stock-smashville" and press != "a")
-            or (press == "plus" and screen != "css.smash")):
-        raise RuntimeError("Stage confirm and Start need fresh matching stills and all three witnesses")
+            or (press == "plus" and not (screen == "css.smash" or (screen == "rules" and rules_verified)))):
+        raise RuntimeError("Rules Save, stage confirm and Start need their current matching witnesses")
     observed = attended_tile_fields(tile)
-    if ((witness == "stock-smashville" and observed.get("name", "Smashville") != "Smashville")
+    if ((witness == "stock-smashville"
+         and (observed.get("name", "Smashville") != "Smashville" or observed.get("form", "normal") != "normal"))
             or (witness == "stock-cpu-ready" and any(observed.get(token, "placed") != "placed"
                                                     for token in ("local.token", "cpu.token")))):
         raise RuntimeError("The attendee witness disagrees with the observed stage or fighter slot")
     return press, witness
 
 
+def rules_keyboard(ctx, cap=4):
+    """Observe the native applet opened by the witnessed stock Rules Save action."""
+    deadline = time.monotonic() + cap
+    cls = "QtSoftwareKeyboardDialog"
+    while time.monotonic() < deadline:
+        ctx.check_stop()
+        nodes = ctx.call("ui.tree", {"target": cls, "visible_only": True},
+                         job_cap=max(.1, deadline - time.monotonic()))
+        keyboards = [node for node in nodes or [] if node.get("class") == cls and node.get("visible")]
+        if keyboards:
+            if len(keyboards) != 1:
+                raise RuntimeError("Rules Save exposed multiple native naming applets")
+            dialog = keyboards[0]
+            if (not dialog.get("enabled") or not dialog.get("modality") or not dialog.get("id")
+                    or dialog.get("window") != dialog["id"]
+                    or not dialog.get("properties", {}).get("isActiveWindow", {}).get("value")):
+                raise RuntimeError("Rules Save did not open a qualified active native naming applet")
+            identity = dialog["id"]
+            text_edit = [node for node in nodes if node.get("class") == "QTextEdit" and node.get("visible")
+                         and node.get("name") == "text_edit_osk" and node.get("window") == identity]
+            if len(text_edit) != 1:
+                raise RuntimeError("Rules naming applet has no unique prefilled name")
+            name = text_edit[0].get("properties", {}).get("plainText", {}).get("value")
+            if not isinstance(name, str) or not name.strip() or len(name) > 48:
+                raise RuntimeError("Rules naming applet needs its existing prefilled name")
+            return {"window": identity, "name": name}
+        time.sleep(.15)
+    return None
+
+
+def confirm_rules_name(ctx):
+    before = rules_keyboard(ctx)
+    if before is None:
+        return
+    # S-28 accepted the visible, already named ruleset with the stock Plus action.
+    check = rules_keyboard(ctx)
+    if check != before:
+        raise RuntimeError("Rules naming applet changed before confirming its prefilled name")
+    save(ctx, "stock-rules-keyboard", {"qualified": before, "rechecked": check, "pad": "plus"})
+    ctx.press("plus", 105)
+    if rules_keyboard(ctx, cap=2) is not None:
+        raise RuntimeError("Rules naming applet remained visible after the stock Plus action")
+    save(ctx, "stock-rules-keyboard", {"qualified": before, "rechecked": check, "pad": "plus", "closed": True})
+
+
 def attended_stock(ctx, main, cue):
     io = routes.BridgePickerIO(ctx)
-    cutoff = time.monotonic() + 315
+    cutoff = time.monotonic() + ATTENDED_ROUTE_SECONDS
     ledger, seen = [], set()
     prior, phase = main, 0
     folder = Path(ctx.row_dir)
     try:
-        for index in range(1, 25):
+        for index in range(1, ATTENDED_MAX_INPUTS + 1):
             ctx.check_stop()
             before, gate = attended_observe(io, prior, min(cutoff, time.monotonic() + 12), first=index == 1)
             current_phase = STOCK_SCREENS.index(gate["screen"])
@@ -683,15 +741,20 @@ def attended_stock(ctx, main, cue):
             ctx.check_stop()
             if time.monotonic() >= limit:
                 raise RuntimeError("Attended input expired before dispatch")
-            if press in STOCK_STICKS:
+            if press in ATTENDED_CSS_STICKS:
+                x, y, duration = ATTENDED_CSS_STICKS[press]
+                ctx.stick(x, y, ms=duration)
+            elif press in STOCK_STICKS:
                 ctx.stick(*STOCK_STICKS[press], ms=140)
             else:
                 ctx.press(press, 105)
             if press == "plus":
-                return
+                if gate["screen"] == "css.smash":
+                    return
+                confirm_rules_name(ctx)
             prior = recheck
             io.finish()
-        raise RuntimeError("Attended stock route exceeded 24 inputs")
+        raise RuntimeError(f"Attended stock route exceeded {ATTENDED_MAX_INPUTS} inputs")
     finally:
         io.cursor.close()
 
@@ -827,7 +890,7 @@ def local_smash_ko(ctx, stock_route=None, attended=None):
     if main.clock[0] != fixture["main"]["clock"][0]:
         raise RuntimeError("KO fixture belongs to another boot")
     film.fullscreen(ctx)
-    with film.take(ctx, "local-smash-cpu-ko", cap=420 if attended else 275, stop_after_body=True, backend="native") as cue:
+    with film.take(ctx, "local-smash-cpu-ko", cap=510 if attended else 275, stop_after_body=True, backend="native") as cue:
         if attended is None:
             stock_navigation(ctx, stock_route, main, cue)
         else:
