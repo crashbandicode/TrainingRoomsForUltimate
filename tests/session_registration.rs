@@ -339,10 +339,10 @@ fn recorder_pad_tint_and_kinetic_writes_recheck_the_issuing_receipt() {
             "next != before && scene::receipt() == Some(session)", "*out = next"][..]),
         ("recording_host::on_player_poll", &["on_player_poll_seeded", "apply_start_speed(session,"][..]),
         ("recording_host::take_cpu_frame", &["take_cpu_frame_seeded", "apply_start_speed(session,"][..]),
-        ("recording_host::apply_start_speed", &["set_normal_speed(session, module, *FIGHTER_KINETIC_ENERGY_ID_CONTROL",
-            "let gravity = KineticModule::get_energy", "!gravity.is_null() && scene::receipt() == Some(session)",
-            "FighterKineticEnergyGravity::set_speed", "set_normal_speed(session, module, *FIGHTER_KINETIC_ENERGY_ID_MOTION"][..]),
-        ("recording_host::set_normal_speed", &["KineticModule::get_energy", "!energy.is_null() && scene::receipt() == Some(session)",
+        ("recording_host::apply_start_speed", &["playback_actor(session, slot)", "read_while_current(&live, || PostureModule::lr", "read_while_current(&live, || StatusModule::situation_kind", "set_normal_speed(actor, module, *FIGHTER_KINETIC_ENERGY_ID_CONTROL",
+            "let gravity = KineticModule::get_energy", "!gravity.is_null() && live()",
+            "FighterKineticEnergyGravity::set_speed", "set_normal_speed(actor, module, *FIGHTER_KINETIC_ENERGY_ID_MOTION"][..]),
+        ("recording_host::set_normal_speed", &["KineticModule::get_energy", "!energy.is_null() && actor.live()",
             "KineticEnergyNormal::set_speed"][..]),
         ("recorder::tint_player", &["natives::module_accessor(0) == Some(accessor)", "tint(session, accessor, rgb)"][..]),
         ("recorder::tint", &["MODEL_COLOR_BLEND.load", "scene::receipt() == Some(session)", "natives::set_color_rgb"][..]),
@@ -858,6 +858,11 @@ fn a_native_object_id_read_that_retires_its_visit_cannot_authorize_the_removal()
 #[test]
 fn snapshot_inputs_revalidate_the_actor_before_using_native_results() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "states::on_fighter_frame"), &["Actor::from_live_accessor(origin, accessor)", "read_while_current(&current, || natives::status_kind", "read_while_current(&current, || natives::prev_status_kind", "read_while_current(&current, || natives::situation_kind", "pose_fields(accessor, &current)", "replay_capture::state_if_current"]);
+    ordered(fun(&graph, "recording_host::fighter_speed_while"), &["read_while_current(live, || KineticModule::get_sum_speed_x", "read_while_current(live, || KineticModule::get_sum_speed_y"]);
+    ordered(fun(&graph, "state_effects::nana"), &["read_while_current(&live, || natives::get_int", "popo.related(object)", "read_while_current(&pair, || n::object_kind", "read_while_current(&pair, || natives::get_int(nana.accessor", "read_while_current(&pair, || natives::get_int(popo.accessor"]);
+    ordered(fun(&graph, "state_effects::live_article"), &["read_while_current(&live, || n::article_is_exist", "read_while_current(&live, || n::article_get", "read_while_current(&live, || n::article_object_id", "owner.related(object)"]);
+    ordered(fun(&graph, "state_restore::trainer_of"), &["read_while_current(&|| actor.live()", "actor.related"]);
     ordered(fun(&graph, "states::read_record"), &["actor.live()", "read_while_current(&live, || natives::pos_x", "read_while_current(&live, || natives::pos_y", "item_bridge::snapshot(accessor, &live)", "live().then_some(state)"]);
     ordered(fun(&graph, "state_restore::steve_read"), &["read_while_current(live, || natives::get_int", "read_while_current(live, || steve_buffer", "TOOL_MATERIAL_OFFSET"]);
     ordered(fun(&graph, "state_effects::ink_opponent"), &["read_while_current(&live, || natives::fighter_entry", "battle_object_id(foe)", "object_accessor(object) == foe && live()"]);

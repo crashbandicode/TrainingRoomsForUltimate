@@ -12530,7 +12530,7 @@
    "dest": "src/runtime/p1/cpu_pilot.rs",
    "crate": "root",
    "src_sha256": "0bfe37e127df332d23e818bf2705fdf577fafbfbd5fd965a5b421d44ec35d9ed",
-   "dest_sha256": "4965a6aac994591799302538b2e8489048d37a53677f01aac6be02a7b312f866",
+   "dest_sha256": "81e27504e21f21c3d4a31018f8889db934cfa95902ccf3afa7ff65741ac662a2",
    "edits": [
     {
      "old": "pub(crate) fn thinking() -> bool {\n    THINKING.load(Ordering::Acquire)\n}\n",
@@ -13211,6 +13211,11 @@
      "reason": "Recheck the original pilot actor across native AI calls and hand back its loans",
      "old": "use smash::app::{lua_bind::*, BattleObjectModuleAccessor};\nuse smash::lib::lua_const::*;\n// The AI-as-pad primitives (rank ladder, pad encoding, and the native\n// qualify/ready/arm/think/release calls) come from the shared core library.\n// This module keeps the practice receipt, request.json, the menu session\n// and the logging.\nuse ssbu_cpu_pilot_core::native::{self as core_native, Native};\n",
      "new": "use smash::app::{lua_bind::*, BattleObjectModuleAccessor};\nuse smash::lib::lua_const::*;\n// The AI-as-pad primitives (rank ladder, pad encoding, and the native\n// qualification, readiness and ABI offsets) come from the shared core library.\n// This module keeps the practice receipt, request.json, the menu session\n// and the logging.\nuse ssbu_cpu_pilot_core::native::{self as core_native, Native};\n"
+    },
+    {
+     "reason": "Bind recording kinetic reads and playback momentum to the active role body",
+     "old": "}\n\n/// Re-resolve the admitted actor pair and the native controller/AI immediately before use.\n#[inline(never)]\n#[derive(Clone, Copy)]\nstruct PilotVisit { owner: FrameOwner, binding: Binding, n: Native }\n\n",
+     "new": "}\n\n/// Re-resolve the admitted actor pair and the native controller/AI immediately before use.\n#[derive(Clone, Copy)]\nstruct PilotVisit { owner: FrameOwner, binding: Binding, n: Native }\n\n"
     }
    ]
   },

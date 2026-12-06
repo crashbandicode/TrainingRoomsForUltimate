@@ -208,7 +208,11 @@ pub(crate) unsafe fn is_primary_cpu_body(module: &smash::app::BattleObjectModule
 /// # Safety
 /// The package 4 natives must have passed their guards.
 pub(crate) unsafe fn body_of(entry_id: i32) -> Option<Body> {
-    let entry_ptr = natives::fighter_entry(entry_id);
+    body_of_while(entry_id, &|| true)
+}
+
+pub(super) unsafe fn body_of_while(entry_id: i32, live: &dyn Fn() -> bool) -> Option<Body> {
+    let entry_ptr = crate::model::state::read_while_current(live, || natives::fighter_entry(entry_id))?;
     let fighter = natives::entry_active_body(entry_ptr);
     if fighter == 0 {
         return None;

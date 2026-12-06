@@ -132,7 +132,7 @@ unsafe fn live_body(body: super::recorder::Body, live: &impl Fn() -> bool) -> Op
     if !live() { return None; }
     let lr = natives::lr(at);
     if !live() { return None; }
-    let (speed_x, speed_y) = fighter_speed(at).unwrap_or_default();
+    let (speed_x, speed_y) = fighter_speed_while(at, live).unwrap_or_default();
     if !live() { return None; }
     let pose = rr_host::StartPose {
         fighter_kind, situation_kind, x, y, percent, lr,
@@ -144,15 +144,30 @@ unsafe fn live_body(body: super::recorder::Body, live: &impl Fn() -> bool) -> Op
 
 /// The named-macro kinetic guards also cover these reads on a current training body.
 pub(super) unsafe fn fighter_speed(accessor: usize) -> Option<(f32, f32)> {
+    let origin = scene::receipt()?;
+    let actor = super::placement::Actor::from_live_accessor(origin, accessor)?;
+    fighter_speed_while(accessor, &|| actor.live())
+}
+
+unsafe fn fighter_speed_while(accessor: usize, live: &dyn Fn() -> bool) -> Option<(f32, f32)> {
     use smash::app::{lua_bind::KineticModule, BattleObjectModuleAccessor};
     use smash::lib::lua_const::KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN;
     if !crate::runtime::macros::ready() || accessor == 0 {
         return None;
     }
     let module = accessor as *mut BattleObjectModuleAccessor;
-    let x = KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN);
-    let y = KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN);
+    let x = crate::model::state::read_while_current(live, || KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN))?;
+    let y = crate::model::state::read_while_current(live, || KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN))?;
     Some((x, y))
+}
+
+#[inline(never)]
+unsafe fn playback_actor(session: scene::Session, slot: usize) -> Option<super::placement::Actor> {
+    let live = || scene::receipt() == Some(session);
+    let entry = if slot == 0 { 0 } else { i32::from(super::cpu::primary_entry_now()) };
+    let body = super::recorder::body_of_while(entry, &live)?;
+    let actor = super::placement::Actor { origin: session, accessor: body.accessor, object: body.object_id };
+    (actor.live() && super::states::fighter_accessor(slot) == body.accessor).then_some(actor)
 }
 
 /// PLAY-MOMENTUM (primary 2026-11-08 23:03Z, reading (b)): on the game frame a run's first input after its warp is
@@ -175,32 +190,33 @@ unsafe fn apply_start_speed(session: scene::Session, role: crate::engine::librar
         crate::engine::library::Role::Player => 0,
         crate::engine::library::Role::Cpu => 1,
     };
-    let accessor = super::states::fighter_accessor(slot);
-    if accessor == 0 {
-        return;
-    }
-    let module = accessor as *mut BattleObjectModuleAccessor;
-    let x = start.speed.0 * start.facing * PostureModule::lr(module);
-    let air = StatusModule::situation_kind(module) == *SITUATION_KIND_AIR;
+    let Some(actor) = playback_actor(session, slot) else { return; };
+    let live = || actor.live();
+    use crate::model::state::read_while_current;
+    let module = actor.accessor as *mut BattleObjectModuleAccessor;
+    let Some(lr) = read_while_current(&live, || PostureModule::lr(module)) else { return; };
+    let x = start.speed.0 * start.facing * lr;
+    let Some(situation) = read_while_current(&live, || StatusModule::situation_kind(module)) else { return; };
+    let air = situation == *SITUATION_KIND_AIR;
     if air {
-        set_normal_speed(session, module, *FIGHTER_KINETIC_ENERGY_ID_CONTROL, x);
-        if scene::receipt() != Some(session) { return; }
+        set_normal_speed(actor, module, *FIGHTER_KINETIC_ENERGY_ID_CONTROL, x);
+        if !live() { return; }
         let gravity = KineticModule::get_energy(module, *FIGHTER_KINETIC_ENERGY_ID_GRAVITY)
             as *mut smash::app::FighterKineticEnergyGravity;
-        if !gravity.is_null() && scene::receipt() == Some(session) {
+        if !gravity.is_null() && live() {
             FighterKineticEnergyGravity::set_speed(gravity, start.speed.1);
         }
     } else {
-        set_normal_speed(session, module, *FIGHTER_KINETIC_ENERGY_ID_MOTION, x);
+        set_normal_speed(actor, module, *FIGHTER_KINETIC_ENERGY_ID_MOTION, x);
     }
     #[cfg(feature = "diag")]
     {
         crate::runtime::diag_log::diagnostic(format_args!(
             "[RecordingHost] start_speed slot={slot} air={air} x={x} y={} pos_x={} sum_x={} sum_y={}",
             start.speed.1,
-            PostureModule::pos_x(module),
-            KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN),
-            KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN)
+            read_while_current(&live, || PostureModule::pos_x(module)).unwrap_or(f32::NAN),
+            read_while_current(&live, || KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN)).unwrap_or(f32::NAN),
+            read_while_current(&live, || KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN)).unwrap_or(f32::NAN)
         ));
         OBSERVE[slot].store(8, core::sync::atomic::Ordering::Relaxed);
     }
@@ -216,7 +232,7 @@ static OBSERVE: [core::sync::atomic::AtomicU8; 2] = [const { core::sync::atomic:
 /// # Safety
 /// Game thread.
 #[cfg(feature = "diag")]
-unsafe fn observe_start(role: crate::engine::library::Role) {
+unsafe fn observe_start(session: scene::Session, role: crate::engine::library::Role) {
     use smash::app::{lua_bind::*, BattleObjectModuleAccessor};
     use smash::lib::lua_const::KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN;
     let slot = match role {
@@ -224,30 +240,34 @@ unsafe fn observe_start(role: crate::engine::library::Role) {
         crate::engine::library::Role::Cpu => 1,
     };
     let left = OBSERVE[slot].load(core::sync::atomic::Ordering::Relaxed);
-    let accessor = super::states::fighter_accessor(slot);
-    if left == 0 || accessor == 0 || !crate::runtime::macros::ready() {
+    if left == 0 || !crate::runtime::macros::ready() {
         return;
     }
+    let Some(actor) = playback_actor(session, slot) else { return; };
+    let live = || actor.live();
+    use crate::model::state::read_while_current;
+    let accessor = actor.accessor;
     OBSERVE[slot].store(left - 1, core::sync::atomic::Ordering::Relaxed);
     let module = accessor as *mut BattleObjectModuleAccessor;
     crate::runtime::diag_log::diagnostic(format_args!(
         "[RecordingHost] start_observed slot={slot} n={} pos_x={} sum_x={} status={}",
         9 - left,
-        PostureModule::pos_x(module),
-        KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN),
-        StatusModule::status_kind(module)
+        read_while_current(&live, || PostureModule::pos_x(module)).unwrap_or(f32::NAN),
+        read_while_current(&live, || KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN)).unwrap_or(f32::NAN),
+        read_while_current(&live, || StatusModule::status_kind(module)).unwrap_or(-1)
     ));
 }
 
 #[cfg(not(feature = "diag"))]
-unsafe fn observe_start(_role: crate::engine::library::Role) {}
+unsafe fn observe_start(_session: scene::Session, _role: crate::engine::library::Role) {}
 
 /// # Safety
 /// Game thread; `module` is a live fighter's accessor.
-unsafe fn set_normal_speed(session: scene::Session, module: *mut smash::app::BattleObjectModuleAccessor, energy_id: i32, x: f32) {
+unsafe fn set_normal_speed(actor: super::placement::Actor, module: *mut smash::app::BattleObjectModuleAccessor, energy_id: i32, x: f32) {
     use smash::app::lua_bind::{KineticEnergyNormal, KineticModule};
+    if !actor.live() { return; }
     let energy = KineticModule::get_energy(module, energy_id) as *mut smash::app::KineticEnergyNormal;
-    if !energy.is_null() && scene::receipt() == Some(session) {
+    if !energy.is_null() && actor.live() {
         KineticEnergyNormal::set_speed(energy, &smash::phx::Vector2f { x, y: 0.0 });
     }
 }
@@ -270,7 +290,7 @@ pub(crate) fn take_cpu_frame(session: scene::Session) -> Option<InputFrame> {
     if frame.is_some() {
         // SAFETY: called from the AI epilogue on the game thread (`recorder::host_cpu`).
         unsafe {
-            observe_start(crate::engine::library::Role::Cpu);
+            observe_start(session, crate::engine::library::Role::Cpu);
             apply_start_speed(session, crate::engine::library::Role::Cpu);
         }
     }
@@ -281,7 +301,7 @@ pub(crate) fn take_cpu_frame(session: scene::Session) -> Option<InputFrame> {
 /// `out` is null or a live mapped-input record for this poll.
 pub unsafe fn on_player_poll(session: scene::Session, out: *mut MappedInputs, poll: rr_host::PlayerPoll) {
     if rr_host::on_player_poll_seeded(out, poll, || seed_both(session, super::recorder::cpu_body(), rr_host::play_seed)) {
-        observe_start(crate::engine::library::Role::Player);
+        observe_start(session, crate::engine::library::Role::Player);
         apply_start_speed(session, crate::engine::library::Role::Player);
     }
 }

@@ -970,7 +970,6 @@ fn read_request(origin: Session) {
 }
 
 /// Re-resolve the admitted actor pair and the native controller/AI immediately before use.
-#[inline(never)]
 #[derive(Clone, Copy)]
 struct PilotVisit { owner: FrameOwner, binding: Binding, n: Native }
 
