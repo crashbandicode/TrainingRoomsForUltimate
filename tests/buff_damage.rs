@@ -143,8 +143,8 @@ fn an_ungranted_load_or_a_preset_retains_the_existing_writer() {
     use crate::model::state::buff_damage::DamageWrite;
     for write in [DamageWrite::Restore(20.0), DamageWrite::Adjust(20.0)] {
         let mut queued = None;
-        write.apply(
-            || -> Option<(fn() -> bool, fn(bool))> {
+        write.apply::<fn() -> bool, fn(bool)>(
+            || {
                 assert!(matches!(write, DamageWrite::Restore(_)), "standalone preset must not ask for lock controls");
                 None
             },
