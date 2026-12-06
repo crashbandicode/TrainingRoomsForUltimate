@@ -16,6 +16,7 @@ The Forgejo release pages play the source MP4. GitHub shows a looping WebP linke
 
 | Release | Source MP4 | Source time | Preview | Encoded |
 | --- | --- | --- | --- | --- |
+| [v0.5.4](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.4) | [drill-switch-fighter.mp4](media/drill-switch-fighter.mp4) | 1.00–6.50 s | [drill-switch-fighter.webp](media/previews/drill-switch-fighter.webp) | 480×270, 12 fps, 771,230 B, SHA-256 `44b6748fc514adae` |
 | [v0.5.2](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.2) | [roster-first-swap.mp4](media/roster-first-swap.mp4) | 1.30–6.50 s | [roster-first-swap.webp](media/previews/roster-first-swap.webp) | 480×270, 12 fps, 871,942 B, SHA-256 `7bb1fe465b4f2d1f` |
 | [v0.5.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.1) | [eggs-hitbox-disc.mp4](media/eggs-hitbox-disc.mp4) | 7.46–13.21 s | [eggs-hitbox-disc.webp](media/previews/eggs-hitbox-disc.webp) | 480×270, 12 fps, 935,458 B, SHA-256 `564a75108022e014` |
 | [v0.5.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.0) | [btt-moving-race.mp4](media/btt-moving-race.mp4) | 2.65–8.05 s | [btt-moving-race.webp](media/previews/btt-moving-race.webp) | 480×270, 12 fps, 931,406 B, SHA-256 `0257e35fc57e634f` |
@@ -33,6 +34,10 @@ The Forgejo release pages play the source MP4. GitHub shows a looping WebP linke
 | [v0.2.0-rc.2](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.2) | [rc11-solo-popo.mp4](media/rc11-solo-popo.mp4) | 5.5–10.95 s | [rc11-solo-popo.webp](media/previews/rc11-solo-popo.webp) | 480×270, 12 fps, 961,662 B, SHA-256 `592ae7f6c4e27d6f` |
 | [v0.2.0-rc.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.1) | [rc13-grab-boxes.mp4](media/rc13-grab-boxes.mp4) | 1–6.5 s | [rc13-grab-boxes.webp](media/previews/rc13-grab-boxes.webp) | 480×270, 12 fps, 653,928 B, SHA-256 `f19a1c5914a760ff` |
 | [v0.1.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.1.0) | [rc10-record-play-cpu.mp4](media/rc10-record-play-cpu.mp4) | 4.2–9.85 s | [rc10-record-play-cpu.webp](media/previews/rc10-record-play-cpu.webp) | 480×270, 12 fps, 607,598 B, SHA-256 `f6e37da94e6b4920` |
+
+## Recording fighter question
+
+Filmed on December 6, 2026 with v0.5.4 (build `d2424726`). The [seven-second clip](media/drill-switch-fighter.mp4) shows Luigi selecting Switch, then Mario starting the drill. It uses 16.25–23.25 s of the continuous capture at original speed.
 
 ## First roster swap
 
