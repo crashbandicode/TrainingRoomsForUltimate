@@ -116,7 +116,7 @@ fn the_scroll_runs_on_the_one_practice_poll() {
     let delay = include_str!("../runtime/features/input_delay.rs");
     let poll = delay.split("fn note(").nth(1).unwrap().split("\n}\n").next().unwrap();
     assert!(poll.contains("scene::is_training()"));
-    assert!(poll.contains("chords::on_poll(controller)"));
+    assert!(poll.contains("chords::on_poll(controller, out, Some(origin))"));
     let chords = include_str!("../runtime/features/chords.rs");
     let poll = chords.split("pub unsafe fn on_poll(").nth(1).unwrap().split("\n}\n").next().unwrap();
     assert!(poll.contains("detector.scroll_event()"));

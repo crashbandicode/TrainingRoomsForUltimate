@@ -589,7 +589,7 @@ impl Pad {
         self.poll()
     }
 
-    /// A refresh whose P1 poll the runtime skips (outside Training, a hot swap): `chords::on_poll(0)` records the gap;
+    /// A refresh whose P1 poll the runtime skips (outside Training, a hot swap): `chords::on_poll(0, 0, None)` records the gap;
     /// the detector is not polled.
     fn skipped(&mut self, hw: u32) {
         self.refresh(hw);
@@ -783,7 +783,7 @@ fn a_skipped_poll_forgets_the_kept_step_button() {
         poll.find("game_speed::on_hold(hold, style)").unwrap(),
     ];
     assert!(after_lock < close && effects.into_iter().all(|at| close < at), "the re-entry's close is the first side effect after the lock");
-    assert!(code(include_str!("../runtime/features/input_delay.rs")).contains("chords::on_poll(0)"));
+    assert!(code(include_str!("../runtime/features/input_delay.rs")).contains("chords::on_poll(0, 0, None)"));
 }
 
 fn an_exposed_release_keeps_the_games_release_edge() {

@@ -72,13 +72,16 @@ fn blocking_owners() -> Owners {
 ///
 /// # Safety
 /// `controller` is the live `Controller` pointer the mapping call passed, or 0.
-pub unsafe fn on_poll(controller: usize) {
+pub unsafe fn on_poll(controller: usize, mapped: usize, origin: Option<crate::runtime::scene::Session>) {
     let reentry = POLLED.swap(controller, Ordering::Relaxed) != controller;
     // P1's poll with no Training controller to read (`input_delay::note`) only records the gap.
     if controller == 0 {
         PLUS_KEPT.store(0, Ordering::Relaxed);
         return;
     }
+    let Some(origin) = origin else { return };
+    let live = || crate::runtime::scene::receipt() == Some(origin);
+    if !live() { return; }
     let read = |offset: usize| ((controller + offset) as *const u32).read_volatile();
     let style = read(field::STYLE);
     // rc.15: a step button this stage keeps out of the current set is still held, and no new press (`StepKeep`).
@@ -202,6 +205,7 @@ pub unsafe fn on_poll(controller: usize) {
     }
     // The game reads the step button from the controller itself after the mapping call (Training's 1 Frame), so what
     // `step_take` takes is not put back (`StepKeep::keep`).
+    if !live() { return; }
     let found = field::BUTTONS.map(read);
     let (step_keep, left) = step_keep.keep(found, step_take);
     STEP_KEPT.store(step_keep.0, Ordering::Relaxed);
@@ -235,19 +239,19 @@ pub unsafe fn on_poll(controller: usize) {
     // held-state bookkeeping, which the menu and the next poll read, stays intact for retained chords.
     // The step button taken above goes the same way: the mapping call sees none of its bits.
     let chord_bits = chord_bits | step_take;
-    if chord_bits != 0 {
+    if chord_bits != 0 && live() {
         let kept = HIDDEN_FIELDS.map(|offset| ((controller + offset) as *const u32).read_volatile());
         for (i, (offset, value)) in HIDDEN_FIELDS.into_iter().zip(kept).enumerate() {
             // The four button sets lose the hidden buttons; the sticks go to 0.0 (centred) only when all of it is hidden.
             let hidden = if i < field::BUTTONS.len() { value & !chord_bits } else if hide { 0 } else { value };
             ((controller + offset) as *mut u32).write_volatile(hidden);
         }
-        *HIDDEN.lock() = Some((controller, kept));
+        *HIDDEN.lock() = Some((mapped, controller, kept));
     }
     // Start/Stop uses the game's pause apply for Control or a non-CPU operator. Only that native
     // transaction writes operation flags. This pulse is a real Plus edge, after the TR chord stage.
     let quiet = sample.held == 0 && sample.pressed == 0 && handback & chords::bit::PLUS_MASK == 0;
-    if super::cpu_level::poll_drill(quiet) {
+    if super::cpu_level::poll_drill(quiet) && live() {
         for offset in [field::CURRENT_BUTTONS, field::JUST_DOWN] {
             let at = (controller + offset) as *mut u32;
             at.write_volatile(at.read_volatile() | chords::bit::PLUS);
@@ -273,7 +277,7 @@ static WIZARD_TOOK: AtomicU32 = AtomicU32::new(0);
 static POLLED: AtomicUsize = AtomicUsize::new(0);
 
 /// The controller fields `on_poll` changed for the mapping call, to put back when it returns.
-static HIDDEN: Mutex<Option<(usize, [u32; 8])>> = Mutex::new(None);
+static HIDDEN: Mutex<Option<(usize, usize, [u32; 8])>> = Mutex::new(None);
 
 /// The button sets and the four stick axes on_poll may change for the mapping call.
 const HIDDEN_FIELDS: [usize; 8] = {
@@ -285,8 +289,8 @@ const HIDDEN_FIELDS: [usize; 8] = {
 ///
 /// # Safety
 /// Runs right after the mapping call whose note ran `on_poll`, while that `Controller` is live.
-pub unsafe fn after_mapping() {
-    let Some((controller, kept)) = HIDDEN.lock().take() else { return };
+pub unsafe fn after_mapping(mapped: usize, controller: usize) {
+    let Some((_, _, kept)) = HIDDEN.lock().take_if(|(out, pad, _)| *out == mapped && *pad == controller) else { return };
     for (offset, value) in HIDDEN_FIELDS.into_iter().zip(kept) {
         ((controller + offset) as *mut u32).write_volatile(value);
     }

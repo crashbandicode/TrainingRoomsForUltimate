@@ -80,10 +80,10 @@ fn note(out: usize, slot: i64, state: usize) {
         // Capture the raw menu poll before chords::on_poll suppresses modal Plus.
         // The same existing controller-holder argument and guarded sites apply.
         ui::input::on_p1_poll(origin, state);
-        unsafe { chords::on_poll(controller) };
+        unsafe { chords::on_poll(controller, out, Some(origin)) };
     } else if slot == 0 {
         // rc.15: P1's poll outside Training or during a hot swap: the chord stage records the gap.
-        unsafe { chords::on_poll(0) };
+        unsafe { chords::on_poll(0, 0, None) };
     }
 }
 
@@ -105,8 +105,8 @@ fn apply() {
     // A pass that made no call has no note.
     let Some(pending) = PENDING.get() else { return };
     // SAFETY: this is the return of the mapping call whose note hid a chord's buttons; its Controller is live.
-    unsafe { chords::after_mapping() };
     let (out, slot, serial) = pending.take(&NativeTls);
+    if slot == 0 && out != 0 { unsafe { chords::after_mapping(out, pending.controller(&NativeTls)) }; }
     let Some(session) = scene::receipt().filter(|s| s.serial() as usize == serial) else { return };
     // Package 6: the controller operating the CPU (native Behavior = Control) reaches the roster cycle's operator handlers.
     if out != 0 && slot == 1 && scene::is_training() {
