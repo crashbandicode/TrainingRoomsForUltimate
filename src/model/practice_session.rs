@@ -281,6 +281,10 @@ impl Request {
         self.stamped(clock).map(|(_, value)| value)
     }
 
+    pub fn peek_for(&self, clock: &PracticeClock, owner: Session) -> Option<u8> {
+        self.stamped(clock).and_then(|(issued, value)| (issued == owner).then_some(value))
+    }
+
     fn stamped(&self, clock: &PracticeClock) -> Option<(Session, u8)> {
         let word = self.0.load(Ordering::Acquire);
         let origin = clock.current()?;

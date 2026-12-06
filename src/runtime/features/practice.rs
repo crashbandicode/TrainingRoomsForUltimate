@@ -114,7 +114,7 @@ pub fn start(game: Game, how: How, origin: crate::model::scene::session::Session
         Game::Btt => super::btt::start(how.place_targets, next & !STARTING, how.btt_path_entry),
         Game::Mashout => super::mashout::start(origin),
         Game::Parry => super::parry::start(how.resume_parry),
-        Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(how.edge_juggle_setup),
+        Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(origin, how.edge_juggle_setup),
         Game::Tech => super::tech::start(origin, how.tech_point, how.tech_wizard, !direct_tech),
     }
     if ACTIVE.compare_exchange(next, next & !STARTING, Ordering::AcqRel, Ordering::Acquire).is_err() {
@@ -134,7 +134,7 @@ pub fn stop(origin: crate::model::scene::session::Session) {
     super::btt::COURSE.cancel();
     let was = Game::from_code(ACTIVE.fetch_and(!GAME_MASK, Ordering::AcqRel) as u8);
     super::states::cancel_buffs(origin);
-    super::edge_juggle::stopped();
+    super::edge_juggle::stopped(origin);
     super::parry::stopped();
     diagnostic(format_args!("[Practice] stop game={was:?}"));
 }

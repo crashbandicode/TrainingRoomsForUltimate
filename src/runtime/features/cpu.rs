@@ -709,7 +709,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
     let practice_owned = super::mashout::owns_cpu(accessor)
         || super::edge_juggle::suspends_cpu_settings(key)
         || key.entry == primary_entry(lobby) && super::btt_camera::placing();
-    let trap = super::edge_juggle::trap_options(accessor);
+    let trap = super::edge_juggle::trap_options(session, accessor);
 
     let out = with(|cpu| {
         if !crate::runtime::scene::PRACTICE.owns(session) || !cpu.roles.set(receipt, accessor, key) { return None; }
@@ -1163,7 +1163,7 @@ pub unsafe fn cpu_transition_term_hook(accessor: usize, term: i32) -> bool {
         return !appeal.is_some_and(|(origin, slot)| taunt_denied(accessor, term, origin, slot));
     }
     let Some(owner) = owner.filter(|owner| owner.accessor().is_some()) else { return original };
-    if let Some(options) = super::edge_juggle::trap_options(accessor) {
+    if let Some(options) = super::edge_juggle::trap_options(owner.session, accessor) {
         return trap_climb(owner, term, original, options).unwrap_or(original);
     }
     if owner.accessor().is_none() || super::edge_juggle::trap_inactive(accessor) {

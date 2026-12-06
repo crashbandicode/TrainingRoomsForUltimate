@@ -271,7 +271,7 @@ fn slot_capture_and_library_pad_priority_is_preserved() {
 fn trap_review_climb_query_cannot_wait_on_the_cpu_or_read_the_menu_under_it() {
     let src = include_str!("../src/runtime/features/cpu.rs");
     let hook = body(src, "cpu_transition_term_hook");
-    let from = hook.find("super::edge_juggle::trap_options(accessor)").unwrap();
+    let from = hook.find("super::edge_juggle::trap_options(owner.session, accessor)").unwrap();
     let trap_branch = &hook[from..hook[from..].find("owner.role()").unwrap() + from];
     assert!(!trap_branch.contains("with(|cpu|"), "trap ownership in the climb hook goes through blocking CPU.lock()");
     assert!(trap_branch.contains("return"), "a trap query must not fall through to ordinary blocking role lookup");

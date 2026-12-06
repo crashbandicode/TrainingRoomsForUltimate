@@ -161,7 +161,7 @@ pub unsafe fn on_poll(controller: usize, mapped: usize, origin: Option<crate::ru
     let placing = unsafe { super::record_place::poll(origin, controller, sample, block) };
     let other_placing = placing || !block && unsafe {
         super::egg_zone::poll(controller, sample) || super::tech::poll(controller, sample)
-            || super::edge_juggle::poll(controller, sample)
+            || super::edge_juggle::poll(origin, controller, sample)
     };
     // The opening edge belongs to the menu before its ownership bit is published.
     // Report lost ownership to Ready even on polls that never feed the race.

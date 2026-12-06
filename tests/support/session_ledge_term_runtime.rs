@@ -73,7 +73,7 @@ mod engine {
 mod edge_juggle {
     use super::*;
     use model::cpu::settings::Weights;
-    pub unsafe fn trap_options(accessor: usize) -> Option<Weights<10>> {
+    pub unsafe fn trap_options(_session: crate::model::scene::session::Session, accessor: usize) -> Option<Weights<10>> {
         assert_eq!(accessor, BODY);
         probe(Probe::TrapOptions);
         TRAP.with(Cell::get).then_some(Weights([0; 10]))

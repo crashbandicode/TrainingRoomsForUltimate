@@ -31,7 +31,7 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
                 super::tech_adapter::end_practice(owner);
                 tech::end_practice();
                 edge_juggle::end_placement_sleep(owner);
-                edge_juggle::end_practice();
+                edge_juggle::end_practice(owner);
             }
             Activity::GameSpeed => { game_speed::practice_changed(owner); cpu_level::end_practice(); }
             Activity::Input => { chords::end_practice(); super::input_delay::end_practice(); super::lra_reset::end_practice(); }

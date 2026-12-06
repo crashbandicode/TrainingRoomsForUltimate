@@ -383,7 +383,7 @@ fn lobby_practice_off_stops_the_drill_and_waits_for_the_partner() {
     assert!(!lobby.contains("RELEASE_SINCE"));
     assert!(!src("src/model/lobby_flag.rs").contains("RELEASE_MS"));
     assert!(update.find("lobby_flag::release(").unwrap() < update.find("lobby_flag::step(").unwrap());
-    assert!(update.contains("edge_juggle::stop_for_release()"));
+    assert!(update.contains("edge_juggle::stop_for_release(origin)"));
     let step_at = update.find("lobby_flag::step(").unwrap();
     assert!(update[step_at..].starts_with("lobby_flag::step(crate::model::lobby_flag::released_clock(clock, releasing), observed, practice_on)"));
     assert_eq!(update.matches("lobby_flag::step(").count(), 1);

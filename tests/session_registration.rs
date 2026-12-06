@@ -127,7 +127,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         (Cpu, "Cpu", &["cpu::end_practice(owner)"]),
         (States, "States", &["states::end_practice(owner)"]),
         (Games, "Games", &["practice::end_practice()", "egg_zone::reset()", "hitbox::end_eggs()",
-            "mashout::end_practice()", "parry::stopped()", "tech::end_practice()", "edge_juggle::end_practice()"]),
+            "mashout::end_practice()", "parry::stopped()", "tech::end_practice()", "edge_juggle::end_practice(owner)"]),
         (GameSpeed, "GameSpeed", &["game_speed::practice_changed(owner)", "cpu_level::end_practice()"]),
         (Input, "Input", &["chords::end_practice()", "input_delay::end_practice()", "lra_reset::end_practice()"]),
         (Requests, "Requests", &["roster_requests::clear_clip()", "character_items::scene_changed()",

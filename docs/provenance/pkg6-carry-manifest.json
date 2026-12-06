@@ -33941,7 +33941,7 @@
    "dest": "src/runtime/lobby/training/lobby.rs",
    "crate": "root",
    "src_sha256": "1b98ab33c03afaacea5620a2702f868253cb0fd8f68046ad3cd838d172c03d78",
-   "dest_sha256": "7275f0c6b9df96d40d184c6f60156ba1d2ea099abe2179a94999e7b3f0e2eeb7",
+   "dest_sha256": "991b6e5f733a4942a7dca0bbf5ea238b8e77b82f5f50e3a862498bb30296e784",
    "edits": [
     {
      "old": "use {training_mod_consts::Action, crate::runtime::compat::consts::FighterId, training_mod_consts::LedgeOption, crate::engine::compat::menu::OnOff, crate::runtime::compat::menu::MENU};",
@@ -34057,6 +34057,16 @@
      "old": "    Ok(try_requested()? && ui_ready())\n}",
      "new": "    Ok(active_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice))\n}\n\n/// Evaluate waiting practice using settings already sampled by the caller.\npub fn active_in(setting: OnOff) -> bool {\n    requested_in(setting) && ui_ready()\n}",
      "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
+    },
+    {
+     "reason": "Stamp Edge trap reach and activity before overwriting the CPU pad",
+     "old": "    };\n    RELEASING.store(releasing, Ordering::Release);\n    if stop {\n        crate::runtime::features::edge_juggle::stop_for_release();\n    }\n    let (next, decision) = crate::model::lobby_flag::step(crate::model::lobby_flag::released_clock(clock, releasing), observed, practice_on);\n    if decision.scene_changed {\n",
+     "new": "    };\n    RELEASING.store(releasing, Ordering::Release);\n    if stop {\n        crate::runtime::features::edge_juggle::stop_for_release(origin);\n    }\n    let (next, decision) = crate::model::lobby_flag::step(crate::model::lobby_flag::released_clock(clock, releasing), observed, practice_on);\n    if decision.scene_changed {\n"
+    },
+    {
+     "reason": "Stamp Edge trap reach and activity before overwriting the CPU pad",
+     "old": "/// Called before input processing and UI dispatch. Cleanup only touches plugin state;\n/// do not roll Smash RNG, dereference departing fighters or request a game status here.\npub fn update() {\n    let current = game_mode::current();\n    let observed = current.map(|mode| crate::model::lobby_flag::Scene {\n        initialized: mode.initialized,\n",
+     "new": "/// Called before input processing and UI dispatch. Cleanup only touches plugin state;\n/// do not roll Smash RNG, dereference departing fighters or request a game status here.\npub fn update() {\n    let origin = crate::runtime::scene::PRACTICE.current().filter(|s| s.scene() == crate::model::scene::Scene::Lobby);\n    let current = game_mode::current();\n    let observed = current.map(|mode| crate::model::lobby_flag::Scene {\n        initialized: mode.initialized,\n"
     }
    ]
   },

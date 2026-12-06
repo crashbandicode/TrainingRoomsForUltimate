@@ -316,7 +316,7 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
     let _end = PollEnd(session);
     let buttons = controller.read().buttons;
     let reach = super::edge_juggle::controls_cpu(body.accessor)
-        .then(|| super::edge_juggle::reach_pad(buttons)).flatten();
+        .then(|| super::edge_juggle::reach_pad(session, buttons)).flatten();
     if let Some((reach, [x, y])) = reach.and_then(|reach| reach.stick.map(|stick| (reach, stick))) {
         write_controller(session, controller, Inject {
             buttons: (buttons & !reach.release) | reach.press,
