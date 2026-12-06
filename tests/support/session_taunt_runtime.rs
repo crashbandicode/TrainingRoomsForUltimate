@@ -1,4 +1,4 @@
-use std::sync::{atomic::{AtomicU8, AtomicUsize, Ordering}, Mutex};
+use std::sync::{atomic::Ordering, Mutex};
 
 mod model {
     pub mod cpu {
@@ -51,8 +51,8 @@ const REUSED_ACCESSOR: usize = 0x2000;
 const APPEAL: i32 = C::TermContAppealU as i32;
 static TEST_OWNER: Mutex<()> = Mutex::new(());
 
-fn publish(accessor: usize, origin: Option<Session>) {
-    unsafe { taunt_frame(0, accessor, PUBLISH_ORIGIN); }
+fn publish(accessor: usize, origin: Session) {
+    unsafe { taunt_frame(0, accessor, origin, true); }
 }
 
 fn current_denial(accessor: usize, term: i32) -> bool {
@@ -74,9 +74,8 @@ fn practice() -> Session {
 fn begin() -> (std::sync::MutexGuard<'static, ()>, Session) {
     let guard = TEST_OWNER.lock().unwrap_or_else(|e| e.into_inner());
     depart();
-    publish(0, None);
     let first = practice();
-    publish(REUSED_ACCESSOR, Some(first));
+    publish(REUSED_ACCESSOR, first);
     assert!(current_denial(REUSED_ACCESSOR, APPEAL), "Taunts Off denies the practice appeal");
     assert!(!current_denial(REUSED_ACCESSOR + 8, APPEAL), "this mask belongs to one body");
     (guard, first)
@@ -106,7 +105,7 @@ fn same_accessor_in_next_practice_requires_its_own_publication() {
     let next = practice();
     assert_ne!(first, next);
     let inherited = current_denial(REUSED_ACCESSOR, APPEAL);
-    publish(REUSED_ACCESSOR, Some(next));
+    publish(REUSED_ACCESSOR, next);
     assert!(current_denial(REUSED_ACCESSOR, APPEAL), "the same mask still denies the new practice appeal after publication");
     assert!(!inherited, "an old publication must not deny the new practice appeal");
 }

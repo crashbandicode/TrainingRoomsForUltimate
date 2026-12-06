@@ -18,6 +18,7 @@ thread_local! {
     static INACTIVE: Cell<bool> = const { Cell::new(false) };
     static STOCK: Cell<bool> = const { Cell::new(true) };
     static INTERRUPT: Cell<Option<(Probe, Replacement)>> = const { Cell::new(None) };
+    static KIRBY_READ: Cell<bool> = const { Cell::new(false) };
     static APPEAL_CHANGE: Cell<Option<(usize, i32, bool)>> = const { Cell::new(None) };
     static ORDINARY: Cell<u8> = const { Cell::new(0) };
     static TRAPPED: Cell<u8> = const { Cell::new(0) };
@@ -144,14 +145,20 @@ mod cpu {
         }
     }
     mod natives {
-        pub(super) unsafe fn is_flag(_: usize, _: i32) -> bool { false }
+        pub(super) unsafe fn is_flag(_: usize, _: i32) -> bool {
+            if super::KIRBY_READ.with(std::cell::Cell::take) {
+                super::replace(super::Replacement::Practice);
+                super::publish_appeal(super::BODY + 0x200, 0);
+            }
+            false
+        }
         pub(super) fn status_kind(accessor: usize) -> i32 {
             assert_eq!(accessor, super::BODY);
             super::probe(super::Probe::Status);
             41
         }
     }
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::Ordering;
     use model::cpu::ids::UNRESOLVED;
     const FIGHTER_KIND_FIELD: usize = 0;
     #[repr(i32)]
@@ -160,7 +167,7 @@ mod cpu {
     fn konst(id: C) -> i32 { id as i32 }
     // TAUNT_ROWS
     pub(super) fn publish_appeal(body: usize, kind: i32) {
-        unsafe { taunt_frame((&kind as *const i32) as usize, body, runtime::scene::receipt()); }
+        unsafe { taunt_frame((&kind as *const i32) as usize, body, runtime::scene::receipt().unwrap(), true); }
     }
     fn original(accessor: usize, term: i32) -> bool {
         if term == CLIMB {
@@ -245,4 +252,17 @@ fn stock_appeal_cannot_adopt_a_reused_accessor_or_another_p1_body() {
         assert!(stock(), "the original body left this slot during stock");
         assert!(!unsafe { cpu::cpu_transition_term_hook(other, term) });
     }
+}
+
+
+#[test]
+fn old_kirby_native_read_cannot_displace_the_new_practices_published_body() {
+    let _guard = SUITE.lock().unwrap_or_else(|e| e.into_inner());
+    cpu::replace(Replacement::Practice);
+    KIRBY_READ.with(|flag| flag.set(true));
+    cpu::publish_appeal(BODY, cpu::C::KindKirby as i32);
+    assert!(!KIRBY_READ.with(Cell::get));
+    let term = cpu::C::TermContAppealU as i32;
+    assert!(unsafe { cpu::cpu_transition_term_hook(BODY, term) });
+    assert!(!unsafe { cpu::cpu_transition_term_hook(BODY + 0x200, term) });
 }

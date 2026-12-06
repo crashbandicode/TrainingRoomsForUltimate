@@ -50,7 +50,7 @@ static DEPARTED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn end_practice(owner: crate::runtime::scene::Session) {
     SHIELD_ACCESS.return_loan(|| unsafe { release_shield_multiplier() });
-    clear_taunts();
+    clear_taunts(owner);
     DEPARTED.store(true, Ordering::Release);
     hide_cpu::end_practice(owner);
     forget_player_position();
@@ -83,8 +83,7 @@ static DASH_MOTION: AtomicU64 = AtomicU64::new(0);
 static FLASH_EFFECT: AtomicU64 = AtomicU64::new(0);
 /// rc.13 Taunts (`model::taunts`): Player 1's bodies (slot 0, and slot 1 for Nana) with their denied appeals, published by
 /// `taunt_frame` for the transition-term hook.
-static TAUNT_BODY: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
-static TAUNT_MASK: [crate::runtime::scene::Request; 2] = [const { crate::runtime::scene::Request::new() }; 2];
+static TAUNTS: [crate::model::taunts::Publication; 2] = [const { crate::model::taunts::Publication::new() }; 2];
 /// The mash hooks and natives were installed.
 static MASH_ON: AtomicBool = AtomicBool::new(false);
 /// `phx::Hash40` of `common`, `shield_dec1` and `shield_recovery1` (the parameter hook compares them).
@@ -311,7 +310,7 @@ pub fn scene_departed() {
     });
     hide_cpu::restore();
     forget_player_position();
-    clear_taunts();
+    clear_taunts(owner);
 }
 
 fn forget_player_position() {
@@ -642,7 +641,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
         let Some(origin) = origin else { return };
         damage_multiplier_frame(origin, training);
         // rc.13 Taunts: also outside Training, where it publishes "deny nothing".
-        taunt_frame(fighter, accessor, Some(origin).filter(|_| training && current_frame));
+        taunt_frame(fighter, accessor, origin, training && current_frame);
         // The player entry: remember where it stands (a body's In / Out is relative to it).
         if training && current_frame {
             frame_advantage(accessor);
@@ -1210,46 +1209,40 @@ fn climb_answer(key: FighterKey, status: i32, answer: bool, released: bool) -> b
 fn taunt_publisher(accessor: usize, term: i32) -> Option<(crate::runtime::scene::Session, usize)> {
     let terms = [C::TermContAppealU, C::TermContAppealS, C::TermContAppealLw].map(konst);
     if accessor == 0 || !crate::model::taunts::denies(terms, u8::MAX, term) { return None; }
-    let slot = TAUNT_BODY.iter().position(|body| body.load(Ordering::Acquire) == accessor)?;
-    let origin = TAUNT_MASK[slot].live_owner(&crate::runtime::scene::PRACTICE, crate::runtime::scene::receipt)?;
-    (TAUNT_BODY[slot].load(Ordering::Acquire) == accessor).then_some((origin, slot))
+    let origin = crate::runtime::scene::receipt()?;
+    let slot = TAUNTS.iter().position(|row| row.read().is_some_and(|body| body.origin == origin.serial() && body.accessor == accessor))?;
+    Some((origin, slot))
 }
 
 /// A true stock answer may be denied by the latest mask of that same body and practice.
 fn taunt_denied(accessor: usize, term: i32, origin: crate::runtime::scene::Session, slot: usize) -> bool {
     let terms = [C::TermContAppealU, C::TermContAppealS, C::TermContAppealLw].map(konst);
-    let Some(mask) = TAUNT_MASK[slot].peek(&crate::runtime::scene::PRACTICE) else { return false };
-    crate::model::taunts::denies(terms, mask, term)
-        && TAUNT_BODY[slot].load(Ordering::Acquire) == accessor
+    TAUNTS[slot].read().is_some_and(|body| body.origin == origin.serial() && body.accessor == accessor
+        && crate::model::taunts::denies(terms, body.mask, term))
         && crate::runtime::scene::receipt() == Some(origin)
 }
 
 /// Retirement clears the publication without using a fighter or a native WorkModule read.
-fn clear_taunts() {
-    for slot in 0..2 {
-        TAUNT_BODY[slot].store(0, Ordering::Release);
-        TAUNT_MASK[slot].clear();
-        cpu_event_on_change!(ev::TAUNT, slot, Some(0), "taunts entry=0 slot={slot} kind={} mask=0 practice=false", UNRESOLVED);
+fn clear_taunts(owner: crate::runtime::scene::Session) {
+    for (_slot, row) in TAUNTS.iter().enumerate() {
+        row.retire(owner.serial());
+        cpu_event_on_change!(ev::TAUNT, _slot, Some(0), "taunts entry=0 slot={_slot} kind={} mask=0 practice=false", UNRESOLVED);
     }
 }
 
 /// rc.13 Taunts: publish this Player 1 body (slot 1 for Nana) and its denied appeals for the transition-term hook, once per
 /// frame; `accessor` 0 forgets both bodies. `practice` is the frame wrapper's own scene test: anywhere else the mask is 0.
-unsafe fn taunt_frame(fighter: usize, accessor: usize, origin: Option<crate::runtime::scene::Session>) {
-    let practice = origin.is_some();
+unsafe fn taunt_frame(fighter: usize, accessor: usize, origin: crate::runtime::scene::Session, practice: bool) {
     let kind = if fighter == 0 { UNRESOLVED } else { ((fighter + FIGHTER_KIND_FIELD) as *const i32).read() };
     let flag = konst(C::KirbyFlagCopy);
     let hat = practice && kind == konst(C::KindKirby) && flag != UNRESOLVED && natives::is_flag(accessor, flag);
     let on = !practice || with(|cpu| cpu.settings.taunts).unwrap_or(true);
     let mask = crate::model::taunts::denied_mask(on, practice, hat);
     let slots = if accessor == 0 { 0..2 } else { let s = usize::from(kind == konst(C::KindNana)); s..s + 1 };
+    if crate::runtime::scene::receipt() != Some(origin) { return; }
     for slot in slots {
-        TAUNT_BODY[slot].store(accessor, Ordering::Release);
-        if let Some(origin) = origin {
-            TAUNT_MASK[slot].post(&crate::runtime::scene::PRACTICE, origin, mask);
-        } else {
-            TAUNT_MASK[slot].clear();
-        }
+        TAUNTS[slot].publish(crate::model::taunts::Body { origin: origin.serial(), accessor, mask },
+            || crate::runtime::scene::PRACTICE.owns(origin));
         cpu_event_on_change!(ev::TAUNT, slot, Some(u64::from(mask)), "taunts entry=0 slot={slot} kind={kind} mask={mask} practice={practice}");
     }
 }
