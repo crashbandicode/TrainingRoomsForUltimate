@@ -45,6 +45,8 @@ const HOOK_LOCKS: &[(&str, &str)] = &[
     ("features/input_display.rs", "IDS"),
     ("features/input_display.rs", "RENDERER"),
     ("features/combo.rs", "HELPER"),
+    ("features/combo.rs", "BAR"),
+    ("features/combo.rs", "BAR_PLAN"),
     ("features/combo.rs", "NAME"),
     ("features/combo.rs", "PLAN"),
     ("features/combo.rs", "RUN"),
@@ -383,13 +385,13 @@ fn hud_borrow_contract(hud: &[Tok], seq: &[Tok]) -> bool {
         let pattern = callgraph::lex(pattern);
         body.windows(pattern.len()).position(|w| w == pattern)
     };
-    let Some(start) = at(hud, "HELPER.try_lock() else { return 0") else {
+    let Some(start) = at(hud, "BAR.try_lock() else { return 0") else {
         return false;
     };
-    let Some(draw) = at(hud, "panes.draw(&helper") else {
+    let Some(draw) = at(hud, "panes.draw(helper") else {
         return false;
     };
-    let Some(end) = at(hud, "drop(helper)") else {
+    let Some(end) = at(hud, "drop(bar)") else {
         return false;
     };
     let Some(apply) = at(hud, "apply(") else {
@@ -397,9 +399,9 @@ fn hud_borrow_contract(hud: &[Tok], seq: &[Tok]) -> bool {
     };
     start < draw && draw < end && end < apply
         && at(hud, "RENDERER.try_lock() else { return 0").is_some()
-        && at(hud, "NAME.try_lock()").is_some()
-        && at(seq, "PLAN.try_lock()?").is_some() && at(seq, "RUN.try_lock()?").is_some()
-        && hud[start..end].iter().chain(seq).all(|t| !matches!(t, Tok::Ident(s) if ["lock", "read", "write", "Box", "Vec", "String", "alloc", "after_strip", "session_clear", "set_target"].contains(&s.as_str())))
+        && at(hud, "NAME_POSTED.read()").is_some()
+        && at(seq, "BAR_PLAN.try_lock()?").is_some()
+        && hud[start..end].iter().chain(seq).all(|t| !matches!(t, Tok::Ident(s) if ["lock", "write", "Box", "Vec", "String", "alloc", "after_strip", "session_clear", "set_target", "HELPER", "RUN", "PLAN", "NAME"].contains(&s.as_str())))
 }
 
 #[test]
@@ -423,7 +425,8 @@ fn combo_hud_has_no_wait_or_native_apply_under_helper_and_seeds_fail() {
         !hud_borrow_contract(&bad_hud, &graph.funcs[seq].body),
         "blocking RENDERER seed escaped"
     );
-    for method in ["RUN", "PLAN"] {
+    {
+        let method = "BAR_PLAN";
         let mut bad = graph.funcs[seq].body.clone();
         let at = bad
             .windows(3)

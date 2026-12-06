@@ -397,7 +397,7 @@ fn the_menu_workers_roster_requests_run_on_the_game_frame() {
 fn the_combo_helpers_locks_are_game_side_and_the_worker_posts() {
     let g = graph();
     let worker_reach = reachable(&g, "worker::run");
-    for game_side in ["combo::after_strip", "combo::session_clear", "combo::hud_tick", "combo::seq_view", "combo::note_step", "combo::take_posted_name"] {
+    for game_side in ["combo::after_strip", "combo::session_clear", "combo::hud_tick", "combo::seq_view", "combo::note_step", "combo::publish_bar"] {
         assert!(!worker_reach.contains(game_side), "the menu worker reaches {game_side}");
     }
     let combo = include_str!("../src/runtime/features/combo.rs");
@@ -411,11 +411,12 @@ fn the_combo_helpers_locks_are_game_side_and_the_worker_posts() {
     for game_side in ["after_strip", "session_clear", "hud_tick", "seq_view", "note_step"] {
         assert!(!body(combo, game_side).contains("LABELS"), "the game's {game_side} takes the menu's labels");
     }
-    for game_side in ["after_strip", "session_clear", "seq_view"] {
+    for game_side in ["after_strip", "session_clear"] {
         ordered(body(combo, game_side), &["PLAN.", "PLAN_POST.install("]);
     }
-    ordered(body(combo, "after_strip"), &["NAME.lock()", "take_posted_name(", "*name = text"]);
-    ordered(body(combo, "hud_tick"), &["NAME.try_lock()", "take_posted_name("]);
+    ordered(body(combo, "publish_bar"), &["NAME.lock()", "NAME_POSTED.generation()", "BAR.try_lock()", "bar.helper = helper.hud"]);
+    ordered(body(combo, "hud_tick"), &["BAR.try_lock()", "NAME_POSTED.generation()", "seq_view(bar.run)"]);
+    ordered(body(combo, "seq_view"), &["BAR_PLAN.try_lock()", "BAR_PLAN_POST.install("]);
     ordered(body(combo, "labels"), &["settle()"]);
     ordered(body(combo, "stage_target"), &["settle()", "STAGED.publish(", "pending = Some((STAGED.generation()"]);
     ordered(body(combo, "note_step"), &["PROGRESS.write("]);

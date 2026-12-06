@@ -107,7 +107,7 @@ fn graded(input_only: bool, summary: Summary) -> Helper {
     let mut h = Helper::new();
     h.set_target(Some(Combo { input_only, ..Combo::from_links([link, link]).unwrap() }));
     h.step(&Tracker::new(), Settings { on: true, ..Settings::factory() });
-    h.attempt = Some(Attempt { summary: Some(summary), ..Attempt::new(0, false) });
+    h.hud.attempt = Some(Attempt { summary: Some(summary), ..Attempt::new(0, false) });
     h
 }
 
@@ -243,7 +243,7 @@ fn the_widest_fractional_angle_reaches_both_card_panes() {
     h.set_target(Some(Combo { input_only: true, ..Combo::from_links([reference; LINKS]).unwrap() }));
     let mut g = grade(&reference, &reference);
     g.marks[0] = Some(Mark::Angle(-1799));
-    h.attempt = Some(Attempt { grades: [Some(g); LINKS], len: LINKS,
+    h.hud.attempt = Some(Attempt { grades: [Some(g); LINKS], len: LINKS,
         summary: Some(faulted(15, Reason::AimAngle(2, -1799))), ..Attempt::new(0, false) });
     let (card, _) = drawn(&h, None);
     let why = card[at::REASON];
@@ -271,7 +271,7 @@ fn a_steered_specials_faults_reach_both_card_panes() {
         h.set_target(Some(Combo { input_only: true, ..Combo::from_links([reference; LINKS]).unwrap() }));
         let mut g = grade(&reference, &reference);
         g.marks[0] = Some(mark);
-        h.attempt = Some(Attempt { grades: [Some(g); LINKS], len: LINKS,
+        h.hud.attempt = Some(Attempt { grades: [Some(g); LINKS], len: LINKS,
             summary: Some(faulted(15, reason)), ..Attempt::new(0, false) });
         let (card, _) = drawn(&h, None);
         let why = card[at::REASON];

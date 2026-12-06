@@ -2392,7 +2392,7 @@ fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
         };
         let helper = s.takes[hud]
             .iter()
-            .find(|t| t.lock == lock("HELPER"))
+            .find(|t| t.lock == lock("BAR"))
             .unwrap();
         let body_calls = calls(&graph.funcs[hud].body);
         let draw = body_calls
@@ -2408,17 +2408,16 @@ fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
         );
         let (all, _) = edges(&ctx, &s);
         assert!(all.iter().any(|e| e.func == "combo::hud_tick"
-            && e.held == lock("HELPER")
-            && e.taken == lock("PLAN")));
-        assert!(all.iter().any(|e| e.func == "combo::seq_view"
-            && e.held == lock("PLAN")
-            && e.taken == lock("RUN")));
+            && e.held == lock("BAR")
+            && e.taken == lock("BAR_PLAN")));
+        assert!(!all.iter().any(|e| e.func == "combo::seq_view"
+            && ["RUN", "PLAN", "HELPER"].iter().any(|name| e.taken == lock(name))));
         assert!(!all.iter().any(|e| e.func == "combo::hud_tick"
-            && e.held == lock("HELPER")
-            && e.taken == lock("HELPER")));
+            && e.held == lock("BAR")
+            && e.taken == lock("BAR")));
     }
     // The same successful-try parser must see a reverse order and reentry, while respecting explicit drop.
-    graph.funcs[seed].body = callgraph::lex("let Some(run) = RUN.try_lock() else { return }; let Some(helper) = HELPER.try_lock() else { return }; drop(helper); let Some(again) = RUN.try_lock() else { return }; drop(again); drop(run); NAME.try_lock();");
+    graph.funcs[seed].body = callgraph::lex("let Some(run) = BAR_PLAN.try_lock() else { return }; let Some(helper) = BAR.try_lock() else { return }; drop(helper); let Some(again) = BAR_PLAN.try_lock() else { return }; drop(again); drop(run); NAME.try_lock();");
     let (ctx, s) = scan_mode(&graph, true);
     let (all, _) = edges(&ctx, &s);
     let relevant: BTreeSet<_> = all
@@ -2439,22 +2438,22 @@ fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
     assert!(
         cycles(&relevant, ctx.locks.len())
             .iter()
-            .any(|c| c.contains(&lock("HELPER")) && c.contains(&lock("RUN"))),
-        "seeded RUN -> HELPER was missed: {relevant:?}"
+            .any(|c| c.contains(&lock("BAR")) && c.contains(&lock("BAR_PLAN"))),
+        "seeded BAR_PLAN -> BAR was missed: {relevant:?}"
     );
     assert!(
         relevant
             .iter()
             .any(|e| e.func == "combo::on_layout_registered"
-                && e.held == lock("RUN")
-                && e.taken == lock("RUN")),
+                && e.held == lock("BAR_PLAN")
+                && e.taken == lock("BAR_PLAN")),
         "seeded reentry missed"
     );
     assert!(
         !relevant
             .iter()
             .any(|e| e.func == "combo::on_layout_registered"
-                && (e.held == lock("HELPER") && e.taken == lock("RUN") || e.taken == lock("NAME"))),
+                && (e.held == lock("BAR") && e.taken == lock("BAR_PLAN") || e.taken == lock("NAME"))),
         "explicitly dropped guards were extended"
     );
 }
