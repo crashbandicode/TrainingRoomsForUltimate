@@ -684,8 +684,25 @@ fn a_grant_query_alone_does_not_require_the_native_but_a_seeded_call_does() {
     );
     assert!(a.reach(entry).0.contains(&parent), "a computed argument is not a bare grant query");
 
-    a.graph.funcs[query].body = query_body;
     let native = a.graph.find("state_natives::link_parent_object_id")[0];
+    assert!(!a.graph.callees(query).contains(&native));
+
+    // Exercise real Rust source resolution before adding any synthetic edge.
+    let native_call = callgraph::lex("unsafe { crate::runtime::state_natives::link_parent_object_id(0, 0) };");
+    a.graph.funcs[query].body = native_call.clone();
+    a.graph.funcs[query].body.extend(query_body.clone());
+    assert!(a.pure_grant_offset(&a.graph.funcs[query]).is_none());
+    assert!(a.graph.callees(query).contains(&native));
+    assert!(a.reach(entry).0.contains(&parent));
+
+    // Removing the grant expression leaves the native as the source of the row.
+    a.graph.funcs[query].body = native_call;
+    a.graph.funcs[query].body.extend(callgraph::lex("false"));
+    assert_eq!(witness(&a, entry, parent).last().unwrap(), "state_natives::link_parent_object_id");
+
+    // This time the exact source remains pure and only the traversal is seeded.
+    a.graph.funcs[query].body = query_body;
+    assert!(!a.reach(entry).0.contains(&parent));
     a.graph.dynamic.push(("edge_juggle::capture_parent_granted".into(), a.graph.funcs[native].key()));
     assert_eq!(a.pure_grant_offset(&a.graph.funcs[query]), Some(parent));
     assert!(a.reach(entry).0.contains(&parent));
