@@ -5425,6 +5425,7 @@ The [Eggs-ercise guide](guide/eggs-ercise.md) covers the shipped editor.
 
 | Key | Meaning |
 | --- | --- |
+| `question`, `question.answer` | Both keys are present and empty when no shared question owns the panel. `fighter.recording`, `fighter.combo` and `fighter.named` report `keep` or `switch`. `fighter.clip` reports `None`, `Just P1`, `Just CPU` or `Both`. `frame.setup` reports `Guard the Edge`, `Juggler` or `Ledge Trap`. Older providers omit both keys. |
 | `zone.step` | The current editor step, or empty when closed. |
 | `zone.last` | Applied, cancelled, or empty; empty while editing. |
 | `zone.stage` | The last stage opened in the editor, or -1 before opening. |
@@ -6843,5 +6844,41 @@ The [later inventory](../MENU-DRAFT.md) records the 2026 decisions.
 | Settings JSON | Preserve keys so the fork's `training_modpack.json` files load unchanged. |
 | Swap groups | Keep seven settings fields behind one checklist. |
 | Layout archive (SPEC-core-05) | Add dropdown and section-header panes with original artwork (SPEC-core-07). |
+
+## Practice session lifetime (operator, 2026-12-05)
+
+“I would discard the recording if those happen and there should be a general gate for things that run so they don't continue outside of training or stop when training ends”.
+
+Training and supported waiting-room practice each have one session while Player 1's entry is live. Leaving practice revokes its work, including queued actions and worker results. An in-place fighter swap, opening the menu, and a restore owned by the current activity retain the session. See the approved [activity and transition table](../SESSION-GATE-DESIGN.md).
+
+Reset Positions, a native Training reset, an accepted waiting-room Quick Reset and leaving practice discard an unfinished take and stop both playback roles. Previously saved takes and settings survive. On 2026-12-05 the operator added “yes discard on load too”. An accepted external load, including a named setup, numbered state or KO autoload, discards the ongoing take and cuts playback. A recording-owned start warp, placement restore or preview home return preserves its own workflow.
+
+The eight practice games use their Training reset rules in the waiting room. The integrated P1 CPU pilot operates in Training and with the waiting-room partner in entry 4. Its previous LAN battle admission ends. Native match replay collection and Vault replay observation retain their separate read-only lifetimes. The standalone pilot is a separate plugin.
+
+A save-state request that needs a different costume can interrupt a take after the roster accepts that change. A refused load leaves the take running. Manual swaps, fighter cycles and other roster requests retain their existing recording refusal (primary ruling 00:26:20Z).
+
+## v0.5.4 scope (operator, 2026-12-06)
+
+> just cut it and call it a day for now.
+
+v0.5.4 includes the practice session gate, the Fixed Damage fix for Save State loads, and the fighter question when a Recording file was saved with another fighter. CPU reaction distance triggers out of shield and the controller-panel menu move to v0.5.5.
+
+## v0.5.4 release size (operator, 2026-12-06)
+
+> file size is fine
+
+The session gate increased the release NRO by 94,208 B, from 5,840,896 B in v0.5.3 to 5,935,104 B. The integrated v0.5.4 release is 5,939,200 B. Reserved BSS remains at 423 pages.
+
+## Practice session gate crash guards (operator, 2026-12-06)
+
+> guards are fine
+
+Two stock crash repairs remain installed process-wide outside practice. `native_gc_guard` skips a malformed null Lua constant. `native_unlink_install` repairs a matching resource header link or omits a null-parent store in the stock destructor.
+
+## Edit placement (operator, 2026-12-06)
+
+> accept
+
+Opening **Edit placement** (feature 70) leaves the saved spot unchanged. The first horizontal crosshair step puts the spot on the traced floor line at the new X. On Battlefield's left platform, the saved standing height was 24.129 and the traced floor line was 24.119, a one-time change of 0.010 units. Accepted as designed, with no product change.
 
 {% endraw %}
