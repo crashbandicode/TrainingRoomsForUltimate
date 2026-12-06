@@ -18,6 +18,12 @@ pub enum Preset {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DamageWrite {
+    Initialize(f32),
+    Adjust(f32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
     Unchanged,
     Changed { from: f32, to: f32 },
@@ -25,12 +31,13 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// Pick the single load write. Default keeps the live damage unless the preset changes it.
-    pub fn load_damage(self, ordinary: Option<f32>) -> Option<f32> {
-        match self {
-            Self::Changed { to, .. } => Some(to),
-            Self::Unchanged | Self::Unavailable => ordinary,
-        }
+    /// A loaded percent is an absolute target. A standalone preset uses ordinary damage adjustment.
+    pub fn damage_write(self, ordinary: Option<f32>) -> Option<DamageWrite> {
+        let target = match self {
+            Self::Changed { to, .. } => to,
+            Self::Unchanged | Self::Unavailable => ordinary?,
+        };
+        Some(if ordinary.is_some() { DamageWrite::Initialize(target) } else { DamageWrite::Adjust(target) })
     }
 }
 

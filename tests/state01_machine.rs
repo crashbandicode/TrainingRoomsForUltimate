@@ -518,6 +518,62 @@ fn state01_damage_modes() {
     assert_eq!(cpu.done.unwrap().damage, Some(100.0));
 }
 
+/// Model the two native operations at the placement boundary. The additive route
+/// clears the live percent but cannot add it back while Fixed Damage is active.
+fn fixed_damage_load(role: Role, mode: DamageMode) {
+    use model::state::buff_damage::{DamageWrite, Outcome};
+
+    let settings = StateSettings {
+        damage_player: mode,
+        damage_cpu: mode,
+        limits_player: (40, 50),
+        limits_cpu: (60, 70),
+        ..settings()
+    };
+    let mut machine = loaded();
+    machine.file.player[0].percent = 20.0;
+    machine.file.cpu[0].percent = 30.0;
+    let (player, cpu) = run_ground_load(&mut machine, &settings, &mut rng());
+    let (placement, range) = match role {
+        Role::Player => (player, 20.0..=25.0),
+        Role::Cpu => (cpu, 30.0..=35.0),
+    };
+    let target = placement.done.unwrap().damage.unwrap();
+    if mode == DamageMode::SaveState {
+        assert_eq!(target, *range.start());
+    } else {
+        assert!(range.contains(&target), "{role:?}: {target}");
+    }
+    for fixed in [false, true] {
+        let observed = match Outcome::Unchanged.damage_write(Some(target)) {
+            Some(DamageWrite::Initialize(value)) => value,
+            Some(DamageWrite::Adjust(value)) => if fixed { 0.0 } else { value },
+            None => panic!("{role:?}: load did not write damage"),
+        };
+        assert_eq!(observed, target, "{role:?}, Fixed Damage {fixed}");
+    }
+}
+
+#[test]
+fn fixed_damage_load_saved_player() {
+    fixed_damage_load(Role::Player, DamageMode::SaveState);
+}
+
+#[test]
+fn fixed_damage_load_saved_cpu() {
+    fixed_damage_load(Role::Cpu, DamageMode::SaveState);
+}
+
+#[test]
+fn fixed_damage_load_random_player() {
+    fixed_damage_load(Role::Player, DamageMode::Random);
+}
+
+#[test]
+fn fixed_damage_load_random_cpu() {
+    fixed_damage_load(Role::Cpu, DamageMode::Random);
+}
+
 #[test]
 fn state01_random_slot_latch() {
     let mut rng = rng();

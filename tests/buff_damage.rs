@@ -87,7 +87,7 @@ fn unavailable_outcome_shows_one_notice_for_the_affected_role() {
 #[test]
 fn preset_adjustment_respects_each_roles_established_save_damage_mode() {
     use crate::model::cpu::rng::Rng;
-    use crate::model::state::{place, settings::DamageMode};
+    use crate::model::state::{buff_damage::DamageWrite, place, settings::DamageMode};
 
     for (cpu, preset, live, saved, limits, point, random) in [
         (false, TerryActive, 18.5, 58.5, (20, 140), 100.0, 62.998_65),
@@ -105,21 +105,27 @@ fn preset_adjustment_respects_each_roles_established_save_damage_mode() {
 
             let changed = adjust(Some(preset), before, Some(point));
             assert_eq!(changed, Changed { from: before, to: point }, "{cpu:?} {mode:?}");
-            assert_eq!(changed.load_damage(ordinary), Some(point));
+            let expected_write = if mode == DamageMode::Default {
+                DamageWrite::Adjust(point)
+            } else {
+                DamageWrite::Initialize(point)
+            };
+            assert_eq!(changed.damage_write(ordinary), Some(expected_write));
+            let unchanged_write = ordinary.map(DamageWrite::Initialize);
 
             let natural = adjust(None, before, None);
             assert_eq!(natural, Unchanged);
-            assert_eq!(natural.load_damage(ordinary), ordinary);
+            assert_eq!(natural.damage_write(ordinary), unchanged_write);
             assert_eq!(notice(cpu, preset, natural), None);
 
             let equal = adjust(Some(preset), before, Some(before));
             assert_eq!(equal, Unchanged);
-            assert_eq!(equal.load_damage(ordinary), ordinary);
+            assert_eq!(equal.damage_write(ordinary), unchanged_write);
             assert_eq!(notice(cpu, preset, equal), None);
 
             let unavailable = adjust(Some(preset), before, None);
             assert_eq!(unavailable, Unavailable);
-            assert_eq!(unavailable.load_damage(ordinary), ordinary);
+            assert_eq!(unavailable.damage_write(ordinary), unchanged_write);
             assert!(notice(cpu, preset, unavailable).is_some());
 
             let mut expected_rng = Rng::new(0);

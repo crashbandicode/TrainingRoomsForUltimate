@@ -91,6 +91,7 @@ pub const fn unit_of(feature: Feature) -> Feature {
 
 fn optional_row(site: &Site) -> bool {
     site.offset == super::sites_pkg3::STATE_LUCARIO_DAMAGE_TABLE_OFFSET
+        || site.offset == super::sites_pkg3::STATE_INIT_DAMAGE_OFFSET
         || super::sites_hitbox::GRADER_ROWS.iter().any(|(name, _)| *name == site.name)
 }
 

@@ -561,6 +561,11 @@ fn a_damage_preset_substitutes_at_the_load_write_without_a_second_buff_step() {
     let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
     assert!(frame.contains("damage_preset_cells(raw.kind).is_none()"),
         "the load's final damage writer owns Terry or Lucario, even if both roles have a preset");
+    let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\n}\n");
+    assert!(at(frame, "let Some(session) = scene::receipt()") < at(frame, "state.machine.frame("));
+    assert!(frame.contains("apply(&raw, nana, out, session)"));
+    let apply = body(STATES, "unsafe fn apply(", "\n}\n");
+    assert!(at(apply, "out.done.filter(|_| scene::receipt() == Some(session))") < at(apply, "finish(raw, &done);"));
     let finish = body(STATES, "unsafe fn finish(", "\n}\n");
     assert!(finish.contains("apply_damage_preset(raw.accessor, raw.kind, raw.role, done.damage)"),
         "Default, saved percent and randomized percent all use the same adjustment");
@@ -574,7 +579,10 @@ fn damage_presets_have_one_writer_and_one_notice_producer() {
     assert_eq!(STATES.matches("notices::damage_preset(").count(), 1);
     let write = body(STATES, "unsafe fn apply_damage_preset(", "\n}\n");
     assert!(at(write, "state_effects::set_damage(") < at(write, "notices::damage_preset("));
-    assert!(write.contains("outcome.load_damage(base)") && write.contains("role == Role::Cpu"));
+    assert!(at(write, "DamageWrite::Initialize(target)) if n::init_damage(") < at(write, "state_effects::set_damage("));
+    assert!(write.contains("DamageWrite::Initialize(target) | buff_damage::DamageWrite::Adjust(target)"),
+        "a read-only boot rejection of the optional initializer retains the legacy write");
+    assert!(write.contains("outcome.damage_write(base)") && write.contains("role == Role::Cpu"));
     // Boot 7 on the union: in Guard the Edge the notice was drawn only after Stop, 20 to 30 s late, once per start.
     assert!(write.contains("adjustment.filter(|_| super::practice::active().is_none())"), "no preset notice while a drill owns the notice box");
     let direct = body(STATES, "unsafe fn apply_buff(", "\n}\n");

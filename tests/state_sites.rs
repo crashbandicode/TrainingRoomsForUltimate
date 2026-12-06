@@ -65,6 +65,7 @@ fn state_sites_the_symbols_they_name() {
         ("state_req_quake", "_ZN3app8lua_bind28CameraModule__req_quake_implEPNS_26BattleObjectModuleAccessorEi"),
         ("state_effect_req", "_ZN3app8lua_bind22EffectModule__req_implEPNS_26BattleObjectModuleAccessorEN3phx6Hash40ERKNS3_8Vector3fES7_fjibi"),
         ("state_stage_id", "_ZN3app14sv_information8stage_idEv"),
+        ("state_init_damage", "_ZN3app8lua_bind30DamageModule__init_damage_implEPNS_26BattleObjectModuleAccessorEf"),
         ("state_status_request", "_ZN3app8lua_bind40StatusModule__change_status_request_implEPNS_26BattleObjectModuleAccessorEib"),
         ("state_init_pos", "_ZN3app8lua_bind28PostureModule__init_pos_implEPNS_26BattleObjectModuleAccessorERKN3phx8Vector3fEbb"),
         ("state_hero_set_sp", "_ZN3app24FighterSpecializer_Brave6set_spERNS_7FighterEfb"),

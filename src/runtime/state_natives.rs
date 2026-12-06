@@ -48,6 +48,13 @@ pub unsafe fn clear_speed_all(accessor: usize) {
     at::<extern "C" fn(usize)>(s::STATE_CLEAR_SPEED_ALL_OFFSET).map_or_else(Default::default, |f| f(accessor))
 }
 
+/// Initialize the fighter's percent without submitting a hit or changing a damage lock.
+pub unsafe fn init_damage(accessor: usize, target: f32) -> bool {
+    let Some(write) = at::<extern "C" fn(usize, f32)>(s::STATE_INIT_DAMAGE_OFFSET) else { return false };
+    write(accessor, target);
+    true
+}
+
 pub unsafe fn heal(accessor: usize, amount: f32) {
     at::<extern "C" fn(usize, f32, i32)>(s::STATE_HEAL_OFFSET).map_or_else(Default::default, |f| f(accessor, amount, 0))
 }

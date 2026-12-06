@@ -1088,6 +1088,19 @@ fn the_input_display_degrades_apart_from_input_delay() {
 }
 
 #[test]
+fn rejected_damage_initializer_leaves_save_states_available() {
+    let offset = model::sites_pkg3::STATE_INIT_DAMAGE_OFFSET;
+    let usable = |site: &model::sites::Site| site.offset != offset;
+    for unit in [Feature::StateCore, Feature::EdgeJuggle, Feature::RecordPlace, Feature::TechPractice] {
+        assert!(capabilities::unit_usable(unit, &usable), "{unit:?}");
+    }
+    let granted = Granted::from_usable(&usable);
+    assert!(!granted.allows(offset));
+    assert!(granted.allows(model::sites_pkg3::STATE_HEAL_OFFSET));
+    assert!(granted.allows(model::sites_pkg3::STATE_ADD_DAMAGE_OFFSET));
+}
+
+#[test]
 fn unreadable_aura_table_preserves_ordinary_loads_and_the_notice_path() {
     let offset = model::sites_pkg3::STATE_LUCARIO_DAMAGE_TABLE_OFFSET;
     let usable = |site: &model::sites::Site| site.offset != offset;

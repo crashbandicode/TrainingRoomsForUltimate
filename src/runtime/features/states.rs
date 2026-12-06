@@ -794,6 +794,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         return;
     }
     let Some(role) = role_of_entry(entry) else { return };
+    let Some(session) = scene::receipt() else { return };
     SESSION_ACTIVE.store(true, Ordering::Release);
     #[cfg(feature = "diag")]
     if entry == 0 && ((fighter + FIGHTER_KIND_FIELD) as *const i32).read() != konst(C::KindNana) {
@@ -1105,7 +1106,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             begin_numbered_costume_load(slot, if course_load { ticket + 1 } else { 0 });
         }
         let finish = out.restored.is_some() || course_load && out.refused.is_some();
-        apply(&raw, nana, out);
+        apply(&raw, nana, out, session);
         let course = if course_load { ticket + 1 } else { ticket };
         if finish && course & CourseStart::MASK == CourseStart::RESTORING { super::btt::COURSE.finish(course); }
     } else if course_load { super::btt::COURSE.finish(ticket + 1); }
@@ -1152,7 +1153,7 @@ unsafe fn hud_load(role: usize, started: bool) {
 
 
 /// Do what the frame asked, with no lock held.
-unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
+unsafe fn apply(raw: &Raw, nana: bool, out: Out, session: scene::Session) {
     if !nana {
         unwind_buff_actor(raw);
     }
@@ -1193,7 +1194,7 @@ unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
             state_diag!("[TrainingRooms] state placed entry={} x={} y={} lr={}", raw.entry, placing.x, placing.y, placing.lr);
         }
     }
-    if let Some(done) = out.done {
+    if let Some(done) = out.done.filter(|_| scene::receipt() == Some(session)) {
         finish(raw, &done);
     }
     if let Some(marker) = out.wait {
@@ -1373,8 +1374,14 @@ unsafe fn apply_damage_preset(accessor: usize, kind: i32, role: Role, base: Opti
         let outcome = buff_damage::adjust(Some(preset), before, state_effects::damage_preset(accessor, preset));
         (preset, outcome)
     });
-    if let Some(target) = adjustment.map_or(base, |(_, outcome)| outcome.load_damage(base)) {
-        state_effects::set_damage(accessor, target);
+    let outcome = adjustment.map_or(buff_damage::Outcome::Unchanged, |(_, outcome)| outcome);
+    match outcome.damage_write(base) {
+        Some(buff_damage::DamageWrite::Initialize(target)) if n::init_damage(accessor, target) => {}
+        // If boot rejected the optional initializer, retain the previous damage write.
+        Some(buff_damage::DamageWrite::Initialize(target) | buff_damage::DamageWrite::Adjust(target)) => {
+            state_effects::set_damage(accessor, target);
+        }
+        None => {}
     }
     // A running drill keeps the notice box for its own lines: a preset notice would only show after Stop.
     if let Some((preset, outcome)) = adjustment.filter(|_| super::practice::active().is_none()) {
