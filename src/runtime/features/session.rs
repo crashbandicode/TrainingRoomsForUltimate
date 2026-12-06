@@ -27,6 +27,7 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
                 super::lockon::end_practice();
                 mashout::end_practice();
                 parry::stopped();
+                super::tech_adapter::end_practice(owner);
                 tech::end_practice();
                 edge_juggle::end_practice();
             }

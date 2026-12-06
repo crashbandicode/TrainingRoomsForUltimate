@@ -104,7 +104,7 @@ fn launch_resolves_after_owned_hold_without_owning_mutex() {
     assert!(launch[..resolve].contains("drop(slot)"));
     let rest=&launch[resolve..];
     assert!(rest.find("OWNED.try_lock()").unwrap()<rest.find("owned.phase = Phase::Flying").unwrap());
-    assert!(rest.find("held_context(accessor)? != context").unwrap()<rest.find("set_sleep(active(owned)?, false)").unwrap());
+    assert!(rest.find("held_context(accessor)? != context").unwrap()<rest.find("change_sleep(owned, false, || active(owned))").unwrap());
     assert!(!launch.contains("owned.prepared.stop"));
     let place=&source[source.find("    fn place(&mut self").unwrap()..source.find("    fn launch(&mut self)").unwrap()];
     assert!(place.contains("hold(accessor, owned)"));
@@ -119,4 +119,18 @@ fn hitlag_guards_match_owned_64_byte_windows() {
     for &(name,offset,bytes) in guards::HITLAG_GUARDS {
         assert_eq!(bytes,owned.window(offset),"{name} at {offset:x}");
     }
+}
+
+#[test]
+fn tech_sleep_return_uses_the_original_live_player_and_restores_only_sleep() {
+    let source = include_str!("../src/runtime/features/tech_adapter.rs");
+    let handback = &source[source.find("unsafe fn return_sleep(").unwrap()..source.find("pub(super) fn end_practice(").unwrap()];
+    let mut rest = handback;
+    for check in ["loan.session == owner", "slot.take()", "retiring_in_place(owner)", "natives::module_accessor(0)",
+        "p1 == loan.accessor", "natives::battle_object_id(p1) == loan.object", "retiring_in_place(owner)", "state_natives::set_sleep(p1, false)"] {
+        (_, rest) = rest.split_once(check).unwrap_or_else(|| panic!("missing ordered Tech return: {check}"));
+    }
+    assert_eq!(handback.matches("state_natives::").count(), 1);
+    let runtime = include_str!("../src/runtime/features/session.rs");
+    assert!(runtime.contains("super::tech_adapter::end_practice(owner)"));
 }

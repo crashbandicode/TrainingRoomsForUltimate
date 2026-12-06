@@ -79,6 +79,51 @@ static RESTORE: AtomicU64 = AtomicU64::new(0);
 static YIELD_TO_STATE: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
 
+/// A retired practice can still own animation sleep on the same waiting-room P1.
+struct SleepLoan {
+    session: scene::Session,
+    attempt: u64,
+    accessor: usize,
+    object: u32,
+}
+static SLEEP_ACCESS: super::native_loan::BorrowAccess = super::native_loan::BorrowAccess::new();
+static SLEEP: hos_lock::Mutex<Option<SleepLoan>> = hos_lock::Mutex::new(None);
+
+unsafe fn return_sleep(owner: scene::Session) {
+    let Some(mut slot) = SLEEP.try_lock() else { return };
+    if !slot.as_ref().is_some_and(|loan| loan.session == owner) { return; }
+    let Some(loan) = slot.take() else { return };
+    drop(slot);
+    if !super::scrub_hold::retiring_in_place(owner) { return; }
+    let Some(p1) = natives::module_accessor(0) else { return };
+    if p1 == loan.accessor && super::scrub_hold::retiring_in_place(owner)
+        && natives::battle_object_id(p1) == loan.object && super::scrub_hold::retiring_in_place(owner) {
+        state_natives::set_sleep(p1, false);
+    }
+}
+
+pub(super) fn end_practice(owner: scene::Session) {
+    SLEEP_ACCESS.return_loan(|| unsafe { return_sleep(owner) });
+}
+
+unsafe fn change_sleep(owned: Owned, asleep: bool, body: impl Fn() -> Result<usize, Error>) -> Result<(), Error> {
+    let _access = SLEEP_ACCESS.enter(|| return_sleep(owned.session)).ok_or(Error::Busy)?;
+    let p1 = body()?;
+    let object = natives::battle_object_id(p1);
+    if body()? != p1 || scene::receipt() != Some(owned.session) { return Err(Error::NoPlayer); }
+    let Some(mut slot) = SLEEP.try_lock() else { return Err(Error::Busy) };
+    if asleep {
+        *slot = Some(SleepLoan { session: owned.session, attempt: owned.attempt.id, accessor: p1, object });
+    } else if !slot.as_ref().is_some_and(|loan| loan.session == owned.session && loan.attempt == owned.attempt.id
+        && loan.accessor == p1 && loan.object == object) { return Ok(()); }
+    drop(slot);
+    state_natives::set_sleep(p1, asleep);
+    if !asleep {
+        if let Some(mut slot) = SLEEP.try_lock() { *slot = None; }
+    }
+    Ok(())
+}
+
 /// Boot publishes this only after the TechPractice closure passed every guard.
 pub(crate) fn set_ready(ready: bool) {
     READY.store(ready, Ordering::Release);
@@ -305,7 +350,7 @@ unsafe fn position(body: impl Fn() -> Result<usize, Error>, pos: Vec2, facing: f
 }
 unsafe fn hold(accessor: usize, owned: Owned) -> Result<(), Error> {
     if active(owned)? != accessor { return Err(Error::NoPlayer); }
-    state_natives::set_sleep(accessor, true);
+    change_sleep(owned, true, || active(owned))?;
     state_natives::clear_speed_all(active(owned)?);
     state_natives::set_pos(
         active(owned)?,
@@ -424,7 +469,7 @@ impl Launcher for Adapter {
             owned.phase = Phase::Flying;
             *slot = Some(owned);
             drop(slot); // DI hook can read ownership during native init/release.
-            state_natives::set_sleep(active(owned)?, false);
+            change_sleep(owned, false, || active(owned))?;
             let plan = super::tech_launch_native::Plan {
                 start: owned.launch.start,
                 facing: owned.launch.facing,
@@ -557,8 +602,7 @@ unsafe fn restore_pending(origin: scene::Session) {
             let slot = OWNED.try_lock().ok_or(Error::Busy)?;
             (slot.is_none() && NEXT.load(Ordering::Acquire) == allocation && scene::PRACTICE.owns(owned.session)).then_some(accessor).ok_or(Error::Busy)
         };
-        let Ok(accessor) = body() else { return };
-        state_natives::set_sleep(accessor, false);
+        if change_sleep(owned, false, body).is_err() { return; }
         if owned.phase == Phase::Yielded || super::states::is_loading() {
             return;
         }
@@ -643,7 +687,7 @@ pub(super) unsafe fn frame(fighter: usize, receipt: Option<FrameReceipt>, origin
             if slot.is_some_and(|x| x.owner == owned.owner && x.attempt.id == owned.attempt.id) {
                 *slot = None;
                 drop(slot);
-                if let Ok(accessor) = current(owned) { state_natives::set_sleep(accessor, false); }
+                let _ = change_sleep(owned, false, || current(owned));
             }
         }
     } else if owned.phase == Phase::Held {

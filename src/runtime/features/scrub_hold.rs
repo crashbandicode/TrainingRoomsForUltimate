@@ -43,7 +43,7 @@ impl Actor {
     }
 }
 
-fn retiring_in_place(owner: scene::Session) -> bool {
+pub(super) fn retiring_in_place(owner: scene::Session) -> bool {
     let clock = &scene::PRACTICE;
     let same_owner = || clock.retiring_without_destruction(owner) || clock.closed_without_destruction(owner);
     if !same_owner() { return false; }

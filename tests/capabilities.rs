@@ -1114,7 +1114,7 @@ fn grounded_launch_refusal_precedes_publication_and_wake() {
     assert!(grounded < at("owned.phase = Phase::Flying"));
     assert!(grounded < at("*slot = Some(owned)"));
     assert!(at("let accessor = current(owned)?") < grounded);
-    assert!(grounded < at("state_natives::set_sleep(active(owned)?, false)"));
+    assert!(grounded < at("change_sleep(owned, false, || active(owned))"));
     assert!(grounded < at("tech_launch_native::launch(accessor, plan, || active(owned) == Ok(accessor)"));
 }
 
