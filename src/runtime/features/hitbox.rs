@@ -252,7 +252,7 @@ pub fn eggs_reset() {
 /// ahead of the visualizer's Off return, so it does not depend on Hitbox Visualization. Off, no run, an ended run and every
 /// other fighter make no game call.
 unsafe fn eggs_pass(fighter: usize, origin: scene::Session, kept_cursor: &mut Option<usize>) -> Option<()> {
-    let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Eggs);
+    let capture = crate::runtime::bridge_state::PracticeCapture::in_session(Game::Eggs, Some(origin));
     let mut state = RUN.lock();
     let seed = EGG_START.swap(false, Ordering::AcqRel).then(seed);
     let bytes = EGG_LIVE.load(Ordering::Acquire).to_le_bytes();

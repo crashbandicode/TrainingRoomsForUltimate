@@ -1,6 +1,17 @@
 lib_unit_tests! {
 use super::*;
 
+#[test]
+fn a_retired_bridge_writer_cannot_mask_the_successors_last_observation() {
+    let mut samples = SessionSample::empty();
+    samples.write(11, Some(11), "recording CPU");
+    assert_eq!(samples.read(None), None);
+    assert_eq!(samples.read(Some(12)), None);
+    samples.write(12, Some(12), "recording Player");
+    samples.write(11, Some(12), "late CPU poll");
+    assert_eq!(samples.read(Some(12)), Some("recording Player"));
+}
+
 fn eggs_start() -> View<'static> {
     View {
         open: true,

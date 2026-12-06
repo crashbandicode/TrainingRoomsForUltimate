@@ -538,6 +538,13 @@ fn publish_bridge_state(s: &mut Session) {
     let Session { bridge, menu, panel, phase, pending_close, .. } = s;
     bridge.tick(now, |notice, ack, out| {
         let open = OPEN.load(Ordering::Acquire);
+        if open && menu_session().is_none() {
+            crate::model::bridge_state::snapshot(&crate::model::bridge_state::View {
+                ack, ack_result: crate::runtime::bridge_state::ack_result(), scene: crate::runtime::bridge_state::scene(now),
+                ..Default::default()
+            }, out);
+            return;
+        }
         let m = menu.as_ref();
         let recording = m.map(Menu::recording);
         let [recording_popup_role, recording_page_role] =
@@ -1013,7 +1020,7 @@ fn step_drill_clip(s: &mut Session) {
     if rr_host::fed_run(Role::Player).is_some_and(|(current, _)| current == run) {
         editor.watch(&spans[..count]);
     }
-    s.bridge.set_drill(Some(crate::engine::macro_ui::clip_marks::bridge_clip(&editor.view(), Some("drill"), rr_host::preview_running())));
+    s.bridge.set_drill(menu_session(), Some(crate::engine::macro_ui::clip_marks::bridge_clip(&editor.view(), Some("drill"), rr_host::preview_running())));
     publish_frame(s);
 }
 
@@ -1038,7 +1045,7 @@ fn end_drill_preview(s: &mut Session, stop: bool) {
     }
     s.drill_preview = DrillPreview::new();
     s.drill_clip = None;
-    s.bridge.set_drill(None);
+    s.bridge.set_drill(None, None);
     DRILL_TAKE.lock().take();
     crate::runtime::ui::state::PREVIEW_STRIP.store(false, Ordering::Release);
     if stop {

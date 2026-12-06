@@ -148,7 +148,7 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model:
     let row = (!menu_open).then(|| hud_row::hud_row(crate::engine::rr_host::capture_take(), playing, btt.as_ref().map_or("", |text| text.as_str()))).flatten();
     let chip = row.as_ref().map(|row| hud_row::hud_row_box(row, strip_shown, card.is_some()));
     let notice_bottom = write_notice(
-        notice,
+        origin, notice,
         &notices::hud_tick(boot_notices::hud_ready(!notice.is_null(), waiting, training::session_open())),
         chip,
         drop,
@@ -156,8 +156,8 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model:
     if let Some(hud) = course { hud.notice_bottom = notice_bottom; }
     let mut playback_drawn = [false; 2];
     let drawn = write_btt(root, row.as_ref(), chip.map(|[x, y, w, h]| [x, y - drop, w, h]), &mut playback_drawn);
-    crate::runtime::bridge_state::note_recording_indicator(drawn);
-    crate::runtime::bridge_state::note_playback_indicator(playback_drawn);
+    crate::runtime::bridge_state::note_recording_indicator(origin, drawn);
+    crate::runtime::bridge_state::note_playback_indicator(origin, playback_drawn);
 
     let container = strip[iv::at::CONTAINER] as *mut Pane;
     if !container.is_null() {
@@ -167,8 +167,8 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model:
                 write_look(strip[local] as *mut Pane, p::IDX_IV + local, look, changed)
             },
         );
-        crate::runtime::bridge_state::note_strip_aims(aims);
-        crate::runtime::bridge_state::note_strip_scroll(scroll);
+        crate::runtime::bridge_state::note_strip_aims(origin, aims);
+        crate::runtime::bridge_state::note_strip_scroll(origin, scroll);
         let backdrop = strip[iv::at::BACKDROP] as *mut Pane;
         if !backdrop.is_null() {
             pane::set_height(backdrop, C.strip.bounds(history, card.is_some())[3]);
@@ -180,8 +180,8 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model:
             pane::set_alpha(container, alpha);
         }
     } else {
-        crate::runtime::bridge_state::note_strip_aims([None; 2]);
-        crate::runtime::bridge_state::note_strip_scroll((0, 0));
+        crate::runtime::bridge_state::note_strip_aims(origin, [None; 2]);
+        crate::runtime::bridge_state::note_strip_scroll(origin, (0, 0));
     }
 }
 
@@ -232,12 +232,12 @@ static NOTICE_H: AtomicU32 = AtomicU32::new(0);
 
 /// The compact notice box (`model::notice_box`): sized to the notice when it is drawn, at the top left, under the BTT
 /// chip (`chip`, `panes::btt_hud_box`) while that shows.
-unsafe fn write_notice(container: *mut Pane, out: &TickOut, chip: Option<[f32; 4]>, drop: f32) -> Option<f32> {
+unsafe fn write_notice(origin: Option<scene::Session>, container: *mut Pane, out: &TickOut, chip: Option<[f32; 4]>, drop: f32) -> Option<f32> {
     if container.is_null() {
         return None;
     }
     pane::set_visible(container, out.visible);
-    crate::runtime::bridge_state::note_notice_visible(out.visible);
+    crate::runtime::bridge_state::note_notice_visible(origin, out.visible);
     if let Some(draw) = out.draw {
         let mut buffer = [0u16; crate::model::notify::BODY_MAX];
         let len = crate::model::boot_notices::notice_units(draw.body.as_str(), &mut buffer);
@@ -260,7 +260,7 @@ unsafe fn write_notice(container: *mut Pane, out: &TickOut, chip: Option<[f32; 4
             pane::set_text(target, &buffer[..len]);
             pane::set_text_color(target, p::linear(draw.color));
         }
-        crate::runtime::bridge_state::note_notice(draw.header, draw.body.as_str());
+        crate::runtime::bridge_state::note_notice(origin, draw.header, draw.body.as_str());
         if crate::runtime::export::wanted() {
             diagnostic(format_args!(
                 "[TrainingRooms] notice_draw header={:?} body={:?} color={:?} plate={:?}",

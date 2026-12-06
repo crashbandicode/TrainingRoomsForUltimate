@@ -118,7 +118,7 @@ fn the_hud_draw_shows_the_open_take_in_training_and_the_waiting_room() {
     assert!(row > draw.find("if !waiting {").expect("Training-only branch"), "the row is shared by both scenes");
     assert!(draw.contains("rr_host::capture_take()"), "the row reads the open take");
     assert!(draw.contains("(!menu_open).then(|| hud_row::hud_row("), "the menu hides the row");
-    assert!(draw.contains("let drawn = write_btt(") && draw.contains("bridge_state::note_recording_indicator(drawn)"),
+    assert!(draw.contains("let drawn = write_btt(") && draw.contains("bridge_state::note_recording_indicator(origin, drawn)"),
             "the bridge reads what the row's writer drew");
     let write = body("unsafe fn write_btt(");
     assert!(write.contains("set_text_color") && write.contains("set_rect_color") && write.contains("p::IDX_BTT + 2"),
