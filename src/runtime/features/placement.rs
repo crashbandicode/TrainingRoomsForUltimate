@@ -40,10 +40,6 @@ pub(super) unsafe fn floor_under(body: usize, [x, y]: [f32; 2], platforms: bool)
     Some([x, floor.height(x)?])
 }
 
-pub(super) unsafe fn ground(body: usize, at: [f32; 2], facing: f32) {
-    ground_for(body, at, facing, &|| true);
-}
-
 pub(super) unsafe fn ground_for(body: usize, [x, y]: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
     if !live() { return; }
     state::clear_speed_all(body);
@@ -56,10 +52,6 @@ pub(super) unsafe fn ground_for(body: usize, [x, y]: [f32; 2], facing: f32, live
 }
 
 /// Stand on a floor point; the caller has checked the constants and grants.
-pub(super) unsafe fn stand(body: usize, at: [f32; 2], facing: f32) {
-    stand_for(body, at, facing, &|| true);
-}
-
 pub(super) unsafe fn stand_for(body: usize, at: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
     ground_for(body, at, facing, live);
     if !live() { return; }
@@ -68,10 +60,6 @@ pub(super) unsafe fn stand_for(body: usize, at: [f32; 2], facing: f32, live: &im
 
 /// Place in the air; the caller has checked the constants and grants and requests the status. `init_pos`, as
 /// `ground`: a fighter standing on a platform keeps its ground contact through `set_pos` and is pulled back onto it.
-pub(super) unsafe fn lift(body: usize, at: [f32; 2], facing: f32) {
-    lift_for(body, at, facing, &|| true);
-}
-
 pub(super) unsafe fn lift_for(body: usize, [x, y]: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
     if !live() { return; }
     state::clear_speed_all(body);
@@ -84,10 +72,6 @@ pub(super) unsafe fn lift_for(body: usize, [x, y]: [f32; 2], facing: f32, live: 
 }
 
 /// Request Fall after the caller has checked the constants and grants.
-pub(super) unsafe fn fall(body: usize) {
-    fall_for(body, &|| true);
-}
-
 pub(super) unsafe fn fall_for(body: usize, live: &impl Fn() -> bool) {
     if !live() { return; }
     state::status_request(body, konst(C::StatusFall));
@@ -95,10 +79,6 @@ pub(super) unsafe fn fall_for(body: usize, live: &impl Fn() -> bool) {
 
 /// Like Tech practice, reapply the hold because MotionModule sleep leaves physics running.
 /// The caller has checked the constants and grants.
-pub(super) unsafe fn hold(body: usize, at: [f32; 2]) {
-    hold_for(body, at, &|| true);
-}
-
 pub(super) unsafe fn hold_for(body: usize, [x, y]: [f32; 2], live: &impl Fn() -> bool) {
     if !live() { return; }
     state::set_sleep(body, true);
@@ -265,10 +245,6 @@ pub(super) unsafe fn restore_posed(body: usize, origin: Origin, motion: u64, liv
 }
 
 /// Put a previewed body back where its picker found it. A preview only exists where `preview_ready` held.
-pub(super) unsafe fn restore(body: usize, origin: Origin) {
-    restore_for(body, origin, &|| true);
-}
-
 pub(super) unsafe fn restore_for(body: usize, origin: Origin, live: &impl Fn() -> bool) {
     if origin.grounded {
         stand_for(body, origin.at, origin.facing, live);

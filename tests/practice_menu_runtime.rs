@@ -689,7 +689,7 @@ fn edge_juggle_settles_a_hit_player_before_ready() {
     assert!(frame.contains("placement::stand_for(p1, at,"));
     assert!(!frame.contains("Placement::Airborne if"));
     let placement = src("src/runtime/features/placement.rs");
-    assert!(!item(&placement, "pub(super) unsafe fn hold(").contains("p1"));
+    assert!(!item(&placement, "pub(super) unsafe fn hold_for(").contains("p1"));
     assert!(item(&placement, "unsafe fn stand_for(").contains("ground_for(body, at, facing, live)"));
     assert!(item(&placement, "unsafe fn ground_for(").contains("state::init_pos(body"));
     assert!(frame.contains("placement::hold_for(cpu, run.setup.cpu, &pair_live)"));

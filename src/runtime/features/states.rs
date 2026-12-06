@@ -1276,7 +1276,9 @@ unsafe fn apply(origin: scene::Session, raw: &Raw, nana: bool, out: Out, capture
     }
     if let Some(start) = out.start {
         if !origin_live(origin) { return; }
-        super::record_place::load_target(raw.role.index(), start);
+        super::record_place::load_target(super::placement::Actor {
+            origin, accessor: raw.accessor, object: raw.object_id,
+        }, raw.role.index(), start);
     }
     if let Some((slot, ticket)) = out.capture.zip(capture_ticket) {
         capture(origin, raw, nana, slot, ticket);

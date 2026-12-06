@@ -572,7 +572,7 @@ unsafe fn chord_step(session: scene::Session, body: Body) -> bool {
     let record = match crate::model::record_place::chord(record, recording_host::capturing(), settings().place && super::record_place::installed()) {
         crate::model::record_place::Chord::Pass(record) => record,
         crate::model::record_place::Chord::Wizard => {
-            super::record_place::open();
+            super::record_place::open(session);
             false
         }
     };

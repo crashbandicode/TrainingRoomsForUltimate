@@ -158,7 +158,7 @@ pub unsafe fn on_poll(controller: usize, mapped: usize, origin: Option<crate::ru
     let step_take = lobby_speed::step_take(style, hold_open || btt::path_modal(), chord_bits);
     // Placing keeps all of P1's controller from the game (the cursor has it); Ready waits for its first input.
     // SAFETY: controller is the live Controller of this poll.
-    let placing = unsafe { super::record_place::poll(controller, sample, block) };
+    let placing = unsafe { super::record_place::poll(origin, controller, sample, block) };
     let other_placing = placing || !block && unsafe {
         super::egg_zone::poll(controller, sample) || super::tech::poll(controller, sample)
             || super::edge_juggle::poll(controller, sample)
