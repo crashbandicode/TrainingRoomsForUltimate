@@ -8,6 +8,10 @@
 
 In native Training and practice-enabled Local Wireless waiting rooms, the distance triggers can run while the CPU is holding shield. OoS Offset and Reaction Time still apply to shield hits. Ordinary reactions use mapped player inputs, so the game decides the resulting move and item handling. Playback Slots continue to start the selected recording.
 
+> but people mash out right which could pick multiple di angles? I think your original ruling is probably right so the design was probably wrong
+
+Random DI is chosen independently for each hit that applies knockback, including successive hits of one move and separate moves in a combo. The first damage-vector correction for the hit draws from the selected directions. Further corrections for that hit reuse the draw. This replaces the earlier SPEC-cpu-02 rule that held one choice throughout hitstun. SDI and air-dodge direction retain their existing lifetimes.
+
 ## Eggs-ercise hitbox selection (2026-12-04)
 
 The operator requested specific move parts for Eggs-ercise and assigned the change to v0.5.1. The pre-release design uses the same trace recorder, editor, selected list, contact rules and precision display as Break the Targets. Each game's settings identify its own selections.
