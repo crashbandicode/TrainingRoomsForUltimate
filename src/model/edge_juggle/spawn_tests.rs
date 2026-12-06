@@ -106,8 +106,8 @@ fn spawn_05_non_live_trap_term_yields_original() {
     let runtime = include_str!("../../runtime/features/cpu.rs");
     let hook = runtime.split_once("pub unsafe fn cpu_transition_term_hook(").unwrap().1;
     let hook = hook.split_once("\n}\n").unwrap().0;
-    let inactive = hook.find("if super::edge_juggle::trap_inactive(accessor)").expect("non-Live trap gate");
-    let normal = hook.find("role_of(accessor)").unwrap();
+    let inactive = hook.find("super::edge_juggle::trap_inactive(accessor)").expect("non-Live trap gate");
+    let normal = hook.find("owner.role()").unwrap();
     assert!(inactive < normal);
     assert!(hook[inactive..normal].contains("return original;"));
 }

@@ -1553,3 +1553,20 @@ fn native_drill_and_record_placement_writes_follow_the_issuing_fighter() {
         .replace("// MODEL_ZOOM", zoom_model);
     super::roster_request_handoff::run_fixture("session-placement-runtime", &fixture);
 }
+
+#[test]
+fn native_ledge_term_decisions_keep_the_issuing_fighter() {
+    let cpu = include_str!("../src/runtime/features/cpu.rs");
+    let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
+    let roles = include_str!("../src/model/cpu/role.rs").split("#[cfg(test)]").next().unwrap();
+    let owner = ["pub(super) struct FrameOwner {", "impl FrameOwner {"]
+        .map(|name| item(cpu, name)).join("\n");
+    let terms = ["pub unsafe fn cpu_transition_term_hook(", "unsafe fn trap_climb(", "fn climb_answer("]
+        .map(|name| item(cpu, name)).join("\n");
+    let fixture = include_str!("support/session_ledge_term_runtime.rs")
+        .replace("// PRACTICE_CLOCK", clock)
+        .replace("// ROLE_TABLE", roles)
+        .replace("// FRAME_OWNER", &owner)
+        .replace("// TERM_HOOK", &terms);
+    super::roster_request_handoff::run_fixture("native-ledge-term", &fixture);
+}

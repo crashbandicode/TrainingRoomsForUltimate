@@ -1152,36 +1152,44 @@ pub unsafe fn cpu_clatter_start_hook(
 pub unsafe fn cpu_transition_term_hook(accessor: usize, term: i32) -> bool {
     let _scope = HookScope::enter_hook(HookId::CpuTransitionTerm);
     bump(counts_index::TRANSITION_TERM);
+    let cliff_climb = term == konst(C::TermContCliffClimb);
+    let owner = if cliff_climb { FrameOwner::capture(accessor) } else { None };
     let original = call_original!(accessor, term);
     if !original {
         return original;
     }
-    if term != konst(C::TermContCliffClimb) {
+    if !cliff_climb {
         return !taunt_denied(accessor, term);
     }
+    let Some(owner) = owner.filter(|owner| owner.accessor().is_some()) else { return original };
     if let Some(options) = super::edge_juggle::trap_options(accessor) {
-        return trap_climb(accessor, term, original, options).unwrap_or(original);
+        return trap_climb(owner, term, original, options).unwrap_or(original);
     }
-    if super::edge_juggle::trap_inactive(accessor) {
+    if owner.accessor().is_none() || super::edge_juggle::trap_inactive(accessor) {
         return original;
     }
-    let Some(key) = role_of(accessor) else { return original };
+    let Some(key) = owner.role() else { return original };
     let status = natives::status_kind(accessor);
+    if owner.accessor().is_none() { return original; }
     let owed = crate::engine::rr_host::slot_owed();
-    let answer = with(|cpu| cpu.ledge_transition_term(key, status, term, original, owed)).unwrap_or(original);
-    let released = answer && with(|cpu| cpu.fighters[key.index()].ledge.bound_released()).unwrap_or(false);
+    let decision = owner.decide(|cpu| {
+        let answer = cpu.ledge_transition_term(key, status, term, original, owed);
+        (answer, answer && cpu.fighters[key.index()].ledge.bound_released())
+    });
+    let Some((answer, released)) = decision.filter(|_| owner.accessor().is_some()) else { return original };
     climb_answer(key, status, answer, released)
 }
 
-unsafe fn trap_climb(accessor: usize, term: i32, original: bool, options: crate::model::cpu::settings::Weights<10>) -> Option<bool> {
+unsafe fn trap_climb(owner: FrameOwner, term: i32, original: bool, options: crate::model::cpu::settings::Weights<10>) -> Option<bool> {
     let scene = try_role_scene().ok()?;
+    let accessor = owner.accessor()?;
     let status = natives::status_kind(accessor);
-    let (key, answer, released) = {
-        let mut guard = CPU.try_lock()?;
-        let cpu = guard.as_mut()?;
+    owner.accessor()?;
+    let (key, answer, released) = owner.decide(|cpu| {
         let key = role_adapter::role(cpu, scene, accessor)?;
-        (key, cpu.trap_transition_term(key, status, term, original, options), cpu.fighters[key.index()].ledge.bound_released())
-    };
+        Some((key, cpu.trap_transition_term(key, status, term, original, options), cpu.fighters[key.index()].ledge.bound_released()))
+    })??;
+    owner.accessor()?;
     Some(climb_answer(key, status, answer, released))
 }
 
