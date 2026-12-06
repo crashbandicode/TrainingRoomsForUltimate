@@ -21,6 +21,8 @@ pub mod ledge;
 pub mod level;
 pub mod mash;
 pub mod playback;
+mod reaction;
+mod reaction_pad;
 pub mod rng;
 pub mod role;
 pub mod settings;

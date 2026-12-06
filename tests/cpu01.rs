@@ -12,6 +12,7 @@ use model::cpu::role::FighterKey;
 use model::cpu::settings::CpuSettings;
 use model::cpu::state::Cpu;
 use model::cpu::status::Situation;
+use model::recording::Inject;
 use model::settings::Snapshot;
 
 fn c(i: usize) -> C {
@@ -84,23 +85,54 @@ fn cpu_with(t: Table, rows: &[(&str, Vec<u8>)]) -> (Cpu, FighterKey) {
 }
 
 fn facts(status: i32) -> CmdFacts {
-    CmdFacts { status, situation: Situation::Ground, ..CmdFacts::default() }
+    CmdFacts { status, situation: Situation::Ground, actionable: status == WAIT, ..CmdFacts::default() }
 }
 
-/// The native mapper has already resolved this press to an item action.
-/// The CPU must leave its category-1 result intact for every Mash selection.
-#[test]
-fn reaction_keeps_the_games_resolved_command() {
-    let t = Table::with(&[(C::StatusWait, WAIT), (C::FlagAttackN, 1), (C::FlagAttackLw3, 2),
-        (C::FlagAttackHi4, 4), (C::FlagJumpButton, 8), (C::AirKindLw, 3)]);
-    let item_command = 1 << 20;
-    for action in [Action::JAB, Action::D_TILT, Action::U_SMASH, Action::DAIR] {
-        let (mut cpu, key) = cpu_with(t.clone(), &[("mash_state", actions(&[action.0 as usize])),
-            ("mash_triggers", triggers(&[16]))]);
-        let mut f = facts(WAIT);
-        if action.is_aerial() { f.situation = Situation::Air; }
-        let extra = if cpu.wants_commands(key, false) { cpu.command_flags(key, false, &f).bits } else { 0 };
-        assert_eq!(item_command | extra, item_command, "{action:?} overwrote the native input decision");
+// Mapped pad buttons, independent of the game's category-1 commands.
+const ATTACK: u32 = 0x1;
+const SPECIAL: u32 = 0x2;
+const JUMP: u32 = 0x4;
+const GUARD: u32 = 0x8;
+const GRAB: u32 = 0x10;
+
+fn frame(cpu: &mut Cpu, key: FighterKey, facts: &CmdFacts) -> (Option<Inject>, bool) {
+    cpu.reaction_frame(key, facts, 1, Inject::NEUTRAL)
+}
+
+fn pads(cpu: &mut Cpu, key: FighterKey, facts: &CmdFacts) -> Inject {
+    frame(cpu, key, facts).0.unwrap_or(Inject::NEUTRAL)
+}
+
+fn cpu01_native_attack_result_releases_input_and_advances_followup() {
+    // The test game's resolver sees the exact same reaction input in all three states.
+    // These synthetic item statuses belong to the resolver, not the CPU's constants.
+    const ITEM_THROW: i32 = 9000;
+    const ITEM_SWING: i32 = 9001;
+    #[derive(Clone, Copy)]
+    enum Held {
+        Throwable,
+        Swingable,
+        Empty,
+    }
+    let resolve = |pad: Inject, held| {
+        assert_eq!(pad, Inject { buttons: ATTACK, ..Inject::NEUTRAL });
+        match held {
+            Held::Throwable => ITEM_THROW,
+            Held::Swingable => ITEM_SWING,
+            Held::Empty => base().get(C::StatusAttack),
+        }
+    };
+    for held in [Held::Throwable, Held::Swingable, Held::Empty] {
+        let (mut cpu, key) = queued(Action::JAB);
+        cpu.fighters[key.index()].mash.queue.push(Action::SHIELD);
+        let idle = facts(WAIT);
+        let attack = frame(&mut cpu, key, &idle).0.unwrap();
+        let native = facts(resolve(attack, held));
+        assert_eq!(cpu.command_flags(key, false, &native), Default::default());
+        assert_eq!(pads(&mut cpu, key, &native), Inject::NEUTRAL);
+        assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(Action::SHIELD));
+        assert_eq!(frame(&mut cpu, key, &native), (None, false));
+        assert_eq!(pads(&mut cpu, key, &idle).buttons, GUARD);
     }
 }
 
@@ -161,78 +193,59 @@ fn cpu01_one_roll_per_situation() {
     // the next time the situation starts.
     let (mut cpu, key) = cpu_with(base(), &[("mash_state", actions(&[18, 19, 20, 21])), ("mash_triggers", triggers(&[0]))]);
     let f = facts(DAMAGE);
-    cpu.command_flags(key, false, &f);
+    frame(&mut cpu, key, &f);
     let first = cpu.fighters[key.index()].mash.queue.current();
     assert!(first.is_some());
-    // The action is performed and completes only when its expected status shows up; until then the
-    // queue holds the same action however many frames the hitstun lasts.
+    // It retains the same queued action and leaves the pad alone while the body is in hitstun.
     for _ in 0..30 {
-        cpu.command_flags(key, false, &f);
+        assert_eq!(frame(&mut cpu, key, &f), (None, false));
         assert_eq!(cpu.fighters[key.index()].mash.queue.current(), first);
     }
     // The situation ends and starts again: a new roll (over many entries every option shows up).
     let mut seen = std::collections::BTreeSet::new();
     for _ in 0..100 {
-        cpu.command_flags(key, false, &facts(WAIT));
+        frame(&mut cpu, key, &facts(WAIT));
         cpu.fighters[key.index()].mash.queue.clear();
-        cpu.command_flags(key, false, &f);
+        frame(&mut cpu, key, &f);
         seen.insert(cpu.fighters[key.index()].mash.queue.current().unwrap().0);
     }
     assert_eq!(seen.len(), 4);
     // A trigger that lasts as long as it is ticked (Always, Grounded, Airborne, Distance) is the CPU's whole time
-    // standing there: it mashes again each time the last action is done, as upstream does (gna-p2-rta-1, Mash Grab and
-    // Always: one grab, then 4 s standing in WAIT with `queued=false latched=true`).
+    // standing there: it mashes again each time the last action is done and the body is actionable.
     let (mut cpu, key) = cpu_with(base(), &[("mash_state", actions(&[22])), ("mash_triggers", triggers(&[16]))]);
-    let (catch, catching) = (cpu.ids.get(C::FlagCatch) as u32, cpu.ids.get(C::StatusCatch));
+    let catching = cpu.ids.get(C::StatusCatch);
     for grab in 1..=3 {
-        assert_eq!(cpu.command_flags(key, false, &facts(WAIT)).bits, catch, "grab {grab}");
-        cpu.command_flags(key, false, &facts(catching));
+        assert_eq!(pads(&mut cpu, key, &facts(WAIT)).buttons, GRAB, "grab {grab}");
+        assert_eq!(pads(&mut cpu, key, &facts(catching)), Inject::NEUTRAL);
         assert!(cpu.fighters[key.index()].mash.queue.is_empty(), "grab {grab} done");
+        assert_eq!(frame(&mut cpu, key, &facts(catching)), (None, false));
     }
     // A situation that ends on its own (hitstun) still rolls once, however soon its action is done.
     let (mut cpu, key) = cpu_with(base(), &[("mash_state", actions(&[18])), ("mash_triggers", triggers(&[0]))]);
-    cpu.command_flags(key, false, &facts(DAMAGE));
+    frame(&mut cpu, key, &facts(DAMAGE));
     cpu.fighters[key.index()].mash.queue.clear();
-    cpu.command_flags(key, false, &facts(DAMAGE));
+    frame(&mut cpu, key, &facts(DAMAGE));
     assert!(cpu.fighters[key.index()].mash.queue.is_empty(), "one roll per hitstun");
 }
 
-/// rc.13: an action that has started is not pressed again. Escape's main runs the ground checks once it can be
-/// cancelled, so a dodge whose command is still held re-enters itself (31 -> 31). With a generic trigger the mash
-/// re-rolls the dodge on every frame of it, and the CPU never got back to Wait (gna-p2-rtj-1 / rtk-1, Mash Spot Dodge
-/// on Always: one `ESCAPE`, then `bits=0x1000000 queued=false` in status 31 and the same pose for 13 s).
+/// A completed dodge releases Guard and does not repeat until the body becomes actionable again.
 fn cpu01_a_started_dodge_is_not_pressed_again() {
-    for (at, flag, status) in [(3, C::FlagEscape, C::StatusEscape), (4, C::FlagEscapeF, C::StatusEscapeF), (5, C::FlagEscapeB, C::StatusEscapeB)] {
-        let (mut cpu, key) = cpu_with(base(), &[("mash_state", actions(&[at])), ("mash_triggers", triggers(&[16]))]);
-        let (bits, dodging) = (cpu.ids.get(flag) as u32, cpu.ids.get(status));
+    for (action, status, x, y) in [
+        (Action::SPOT_DODGE, C::StatusEscape, 0.0, -1.0),
+        (Action::ROLL_F, C::StatusEscapeF, 1.0, 0.0),
+        (Action::ROLL_B, C::StatusEscapeB, -1.0, 0.0),
+    ] {
+        let (mut cpu, key) = cpu_with(base(), &[("mash_state", actions(&[usize::from(action.0)])), ("mash_triggers", triggers(&[16]))]);
+        let dodging = facts(cpu.ids.get(status));
         for dodge in 1..=3 {
-            assert_eq!(cpu.command_flags(key, false, &facts(WAIT)).bits, bits, "{status:?} {dodge} from WAIT");
-            for frame in 0..30 {
-                assert_eq!(cpu.command_flags(key, false, &facts(dodging)).bits, 0, "{status:?} {dodge}: pressed on frame {frame}");
+            let pad = pads(&mut cpu, key, &facts(WAIT));
+            assert_eq!((pad.buttons, pad.stick_x, pad.stick_y), (GUARD, x, y), "{status:?} {dodge} from WAIT");
+            assert_eq!(pads(&mut cpu, key, &dodging), Inject::NEUTRAL);
+            for n in 1..30 {
+                assert_eq!(frame(&mut cpu, key, &dodging), (None, false), "{status:?} {dodge}: pressed on frame {n}");
             }
         }
     }
-}
-
-/// (action, flag, expected status) for the straightforward actions of the table.
-fn action_rows() -> Vec<(Action, C, C)> {
-    vec![
-        (Action::JAB, C::FlagAttackN, C::StatusAttack),
-        (Action::F_TILT, C::FlagAttackS3, C::StatusAttackS3),
-        (Action::U_TILT, C::FlagAttackHi3, C::StatusAttackHi3),
-        (Action::D_TILT, C::FlagAttackLw3, C::StatusAttackLw3),
-        (Action::F_SMASH, C::FlagAttackS4, C::StatusAttackS4Start),
-        (Action::U_SMASH, C::FlagAttackHi4, C::StatusAttackHi4Start),
-        (Action::D_SMASH, C::FlagAttackLw4, C::StatusAttackLw4Start),
-        (Action::NEUTRAL_B, C::FlagSpecialN, C::StatusSpecialN),
-        (Action::SIDE_B, C::FlagSpecialS, C::StatusSpecialS),
-        (Action::UP_B, C::FlagSpecialHi, C::StatusSpecialHi),
-        (Action::DOWN_B, C::FlagSpecialLw, C::StatusSpecialLw),
-        (Action::SPOT_DODGE, C::FlagEscape, C::StatusEscape),
-        (Action::ROLL_F, C::FlagEscapeF, C::StatusEscapeF),
-        (Action::ROLL_B, C::FlagEscapeB, C::StatusEscapeB),
-        (Action::GRAB, C::FlagCatch, C::StatusCatch),
-    ]
 }
 
 fn queued(action: Action) -> (Cpu, FighterKey) {
@@ -241,66 +254,75 @@ fn queued(action: Action) -> (Cpu, FighterKey) {
     (cpu, key)
 }
 
+// Retain the historical case identifier used by the test provenance table.
 fn cpu01_action_flags_table() {
     let t = base();
-    for (action, flag, expected) in action_rows() {
+    for (action, buttons, x, y, resolved) in [
+        (Action::JAB, ATTACK, 0.0, 0.0, C::StatusAttack),
+        (Action::F_TILT, ATTACK, 0.6, 0.0, C::StatusAttackS3),
+        (Action::U_TILT, ATTACK, 0.0, 0.6, C::StatusAttackHi3),
+        (Action::D_TILT, ATTACK, 0.0, -0.6, C::StatusAttackLw3),
+        (Action::F_SMASH, ATTACK, 1.0, 0.0, C::StatusAttackS4Start),
+        (Action::U_SMASH, ATTACK, 0.0, 1.0, C::StatusAttackHi4Start),
+        (Action::D_SMASH, ATTACK, 0.0, -1.0, C::StatusAttackLw4Start),
+        (Action::NEUTRAL_B, SPECIAL, 0.0, 0.0, C::StatusSpecialN),
+        (Action::SIDE_B, SPECIAL, 1.0, 0.0, C::StatusSpecialS),
+        (Action::UP_B, SPECIAL, 0.0, 1.0, C::StatusSpecialHi),
+        (Action::DOWN_B, SPECIAL, 0.0, -1.0, C::StatusSpecialLw),
+        (Action::GRAB, GRAB, 0.0, 0.0, C::StatusCatch),
+        (Action::SHIELD, GUARD, 0.0, 0.0, C::StatusGuardOn),
+        (Action::JUMP, JUMP, 0.0, 0.0, C::StatusJumpSquat),
+    ] {
         let (mut cpu, key) = queued(action);
-        let out = cpu.command_flags(key, false, &facts(WAIT));
-        assert_eq!(out.bits, t.get(flag) as u32, "{action:?}");
-        assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(action), "not complete before the status");
-        cpu.command_flags(key, false, &facts(t.get(expected)));
-        assert!(cpu.fighters[key.index()].mash.queue.is_empty(), "{action:?} completes at its expected status");
+        let ready = facts(WAIT);
+        assert_eq!(cpu.command_flags(key, false, &ready), Default::default());
+        assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(action));
+        assert_eq!(frame(&mut cpu, key, &ready), (Some(Inject { buttons, stick_x: x, stick_y: y, clamped_x: x, clamped_y: y }), false), "{action:?}");
+        assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(action), "await the native result");
+        frame(&mut cpu, key, &facts(t.get(resolved)));
+        assert!(cpu.fighters[key.index()].mash.queue.is_empty(), "{action:?} completes when the game acts");
     }
-    // Jab only grounded; grab blocked by an invalid-catch frame; shield airborne returns 0 and stays queued.
-    let (mut cpu, key) = queued(Action::JAB);
-    let air = CmdFacts { situation: Situation::Air, ..facts(WAIT) };
-    assert_eq!(cpu.command_flags(key, false, &air).bits, 0);
+    let air = CmdFacts { status: t.get(C::StatusFall), situation: Situation::Air, ..facts(WAIT) };
+    for action in [Action::JAB, Action::SHIELD] {
+        let (mut cpu, key) = queued(action);
+        assert_eq!(frame(&mut cpu, key, &air), (None, false));
+        assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(action));
+    }
     let (mut cpu, key) = queued(Action::GRAB);
-    assert_eq!(cpu.command_flags(key, false, &CmdFacts { invalid_catch_frame: 3, ..facts(WAIT) }).bits, 0);
-    let (mut cpu, key) = queued(Action::SHIELD);
-    assert_eq!(cpu.command_flags(key, false, &air).bits, 0);
-    assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(Action::SHIELD));
-    // Grounded shield and grounded air dodge: the harmless bit, completing at GUARD_ON; airborne air dodge: ESCAPE_AIR.
-    let (mut cpu, key) = queued(Action::SHIELD);
-    assert_eq!(cpu.command_flags(key, false, &facts(WAIT)).bits, t.get(C::FlagAirEscape) as u32);
+    assert_eq!(frame(&mut cpu, key, &CmdFacts { invalid_catch_frame: 3, ..facts(WAIT) }), (None, false));
     let (mut cpu, key) = queued(Action::AIR_DODGE);
-    assert_eq!(cpu.command_flags(key, false, &air).bits, t.get(C::FlagAirEscape) as u32);
-    cpu.command_flags(key, false, &CmdFacts { status: t.get(C::StatusEscapeAir), ..air });
+    assert_eq!(pads(&mut cpu, key, &air).buttons, GUARD);
+    frame(&mut cpu, key, &CmdFacts { status: t.get(C::StatusEscapeAir), actionable: false, ..air });
     assert!(cpu.fighters[key.index()].mash.queue.is_empty());
-    // Jump: the squat when grounded, the aerial jump in the air.
-    let (mut cpu, key) = queued(Action::JUMP);
-    assert_eq!(cpu.command_flags(key, false, &facts(WAIT)).bits, t.get(C::FlagJumpButton) as u32);
-    cpu.command_flags(key, false, &facts(t.get(C::StatusJumpSquat)));
-    assert!(cpu.fighters[key.index()].mash.queue.is_empty());
-    // A playback action never produces bits.
     let (mut cpu, key) = queued(Action(25));
-    assert_eq!(cpu.command_flags(key, false, &facts(WAIT)).bits, 0);
+    assert_eq!(frame(&mut cpu, key, &facts(WAIT)), (None, false), "playback owns its own input");
 }
 
 fn cpu01_dash_attack_sequence() {
     let t = base();
     let dash = t.get(C::StatusDash);
     let (mut cpu, key) = queued(Action::DASH_ATTACK);
-    // Not dashing: request a dash (when CONT_DASH is enabled), no bits.
-    let out = cpu.command_flags(key, false, &CmdFacts { cont_dash: true, ..facts(WAIT) });
-    assert_eq!((out.bits, out.request_status), (0, Some(dash)));
-    // In DASH at frame 0 with the dash motion: the first such frame sets the latch, the next requests the dash attack.
-    let in_dash = CmdFacts { motion_is_dash: true, ..facts(dash) };
-    assert_eq!(cpu.command_flags(key, false, &in_dash).request_status, None);
-    assert!(cpu.fighters[key.index()].mash.transitioning_dash);
-    assert_eq!(cpu.command_flags(key, false, &in_dash).request_status, Some(t.get(C::StatusAttackDash)));
-    // The dash attack completes the action; the latch clears.
-    cpu.command_flags(key, false, &facts(t.get(C::StatusAttackDash)));
+    let ready = CmdFacts { cont_dash: true, ..facts(WAIT) };
+    let run = pads(&mut cpu, key, &ready);
+    assert_eq!((run.buttons, run.stick_x), (0, 1.0), "native dash starts with a forward flick");
+    assert_eq!(cpu.command_flags(key, false, &ready), Default::default());
+    let in_dash = CmdFacts { actionable: true, motion_is_dash: true, ..facts(dash) };
+    assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(Action::DASH_ATTACK));
+    let attack = pads(&mut cpu, key, &in_dash);
+    assert_eq!(attack.buttons, ATTACK);
+    assert_eq!(cpu.command_flags(key, false, &in_dash), Default::default());
+    frame(&mut cpu, key, &facts(t.get(C::StatusAttackDash)));
     assert!(cpu.fighters[key.index()].mash.queue.is_empty());
-    // A dash is never interrupted with bits, and no re-buffer happens while beginning a dash attack.
+
     let (mut cpu, key) = cpu_with(base(), &[("mash_state", actions(&[4])), ("mash_triggers", triggers(&[16]))]);
     cpu.fighters[key.index()].mash.queue.push(Action::DASH_ATTACK);
-    cpu.command_flags(key, false, &facts(dash));
-    assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(Action::DASH_ATTACK), "ROLL_F did not replace it");
+    assert_eq!(pads(&mut cpu, key, &in_dash).buttons, ATTACK);
+    assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(Action::DASH_ATTACK), "Roll did not replace the dash attack");
 }
 
 fn cpu01_character_specific_completion() {
     let t = table(&[
+        (C::StatusWait, WAIT),
         (C::KindKoopa, 7),
         (C::KindKirby, 8),
         (C::KoopaSpecialHiG, 500),
@@ -308,20 +330,21 @@ fn cpu01_character_specific_completion() {
         (C::KirbyMiiSpecialN, 600),
         (C::KirbyNum, 640),
     ]);
-    let run = |action: Action, kind: i32, status: i32| {
-        let mut cpu = Cpu::new(settings(&[]), 1);
-        cpu.ids = t.clone();
-        let key = FighterKey::new(1, false).unwrap();
+    for (action, kind, status, situation, y) in [
+        (Action::UP_B, 7, 500, Situation::Ground, 1.0),
+        (Action::UP_B, 7, 501, Situation::Air, 1.0),
+        (Action::NEUTRAL_B, 8, 600, Situation::Ground, 0.0),
+        (Action::NEUTRAL_B, 8, 639, Situation::Ground, 0.0),
+    ] {
+        let (mut cpu, key) = cpu_with(t.clone(), &[]);
         cpu.fighters[key.index()].mash.queue.push(action);
-        cpu.command_flags(key, false, &CmdFacts { kind, ..facts(status) });
-        cpu.fighters[key.index()].mash.queue.is_empty()
-    };
-    // Bowser's up special completes in either of its two statuses.
-    assert!(run(Action::UP_B, 7, 500) && run(Action::UP_B, 7, 501));
-    assert!(!run(Action::UP_B, 3, 500));
-    // Kirby's whole copied-neutral-special range completes Neutral Special (fork fix).
-    assert!(run(Action::NEUTRAL_B, 8, 600) && run(Action::NEUTRAL_B, 8, 639));
-    assert!(!run(Action::NEUTRAL_B, 8, 640) && !run(Action::NEUTRAL_B, 8, 599));
+        let ready = CmdFacts { kind, situation, ..facts(WAIT) };
+        let pad = pads(&mut cpu, key, &ready);
+        assert_eq!((pad.buttons, pad.stick_y), (SPECIAL, y));
+        assert!(!cpu.fighters[key.index()].mash.queue.is_empty());
+        frame(&mut cpu, key, &CmdFacts { kind, situation, ..facts(status) });
+        assert!(cpu.fighters[key.index()].mash.queue.is_empty(), "native result {status}");
+    }
 }
 
 fn cpu01_menu_disable_clears_queue() {
@@ -343,10 +366,10 @@ fn cpu01_reset_clears_queue() {
     // No choice while a save state loads; the reset bundle empties the queue and the situation latch.
     let (mut cpu, key) = cpu_with(base(), &[("mash_state", actions(&[18])), ("mash_triggers", triggers(&[0]))]);
     cpu.save_loading = true;
-    cpu.command_flags(key, false, &facts(DAMAGE));
+    frame(&mut cpu, key, &facts(DAMAGE));
     assert!(cpu.fighters[key.index()].mash.queue.is_empty());
     cpu.save_loading = false;
-    cpu.command_flags(key, false, &facts(DAMAGE));
+    frame(&mut cpu, key, &facts(DAMAGE));
     assert!(!cpu.fighters[key.index()].mash.queue.is_empty());
     cpu.hub_step(model::lra_reset::HubStep::Mash);
     assert!(cpu.fighters[key.index()].mash.queue.is_empty());
@@ -354,31 +377,33 @@ fn cpu01_reset_clears_queue() {
 }
 
 fn cpu01_nana_and_missing_accessor() {
-    // Nana is her own body and gets the same bits as Popo on her own query; a table with nothing
-    // resolved asks for nothing and never panics.
+    // Both bodies drive independent pad samples and acknowledgement.
     let (mut cpu, popo) = cpu_with(base(), &[]);
     let nana = FighterKey::new(1, true).unwrap();
-    cpu.fighters[popo.index()].mash.queue.push(Action::JAB);
-    cpu.fighters[nana.index()].mash.queue.push(Action::JAB);
-    let a = cpu.command_flags(popo, false, &facts(WAIT)).bits;
-    let b = cpu.command_flags(nana, false, &facts(WAIT)).bits;
-    assert_eq!(a, b);
-    assert_ne!(a, 0);
+    for key in [popo, nana] {
+        cpu.fighters[key.index()].mash.queue.push(Action::JAB);
+        assert_eq!(pads(&mut cpu, key, &facts(WAIT)).buttons, ATTACK);
+    }
+    let attack = facts(cpu.ids.get(C::StatusAttack));
+    assert_eq!(pads(&mut cpu, popo, &attack), Inject::NEUTRAL);
+    assert!(cpu.fighters[popo.index()].mash.queue.is_empty());
+    assert_eq!(cpu.fighters[nana.index()].mash.queue.current(), Some(Action::JAB));
+    assert_eq!(pads(&mut cpu, nana, &attack), Inject::NEUTRAL);
+    assert!(cpu.fighters[nana.index()].mash.queue.is_empty());
+
     let mut empty = Cpu::new(settings(&[]), 2);
-    empty.fighters[popo.index()].mash.queue.push(Action::JAB);
-    assert_eq!(empty.command_flags(popo, false, &facts(WAIT)).bits, 0);
+    assert_eq!(frame(&mut empty, popo, &facts(WAIT)), (None, false), "idle without resolved constants");
 }
 
 fn cpu01_playback_stops_on_a_triggered_mash() {
     use model::cpu::playback::PlaybackState;
     let (mut cpu, key) = cpu_with(base(), &[("mash_state", actions(&[18])), ("mash_triggers", triggers(&[0]))]);
     cpu.playback = PlaybackState { running: true, ..PlaybackState::default() };
-    let out = cpu.command_flags(key, false, &facts(DAMAGE));
-    assert!(out.stop_playback);
+    assert_eq!(frame(&mut cpu, key, &facts(DAMAGE)), (None, true));
     assert!(cpu.fighters[key.index()].mash.queue.is_empty());
     // After the playback stopped the mash triggers again.
     cpu.playback = PlaybackState::default();
-    cpu.command_flags(key, false, &facts(DAMAGE));
+    frame(&mut cpu, key, &facts(DAMAGE));
     assert!(!cpu.fighters[key.index()].mash.queue.is_empty());
 }
 
@@ -388,11 +413,11 @@ fn r2_4_cpu_mash_waits_for_the_loading_fact_throughout_the_load() {
     let (mut cpu, key) = cpu_with(base(), &[("mash_state", actions(&[18])), ("mash_triggers", triggers(&[0]))]);
     for _ in 0..30 {
         cpu.save_loading = true;
-        cpu.command_flags(key, false, &facts(DAMAGE));
+        frame(&mut cpu, key, &facts(DAMAGE));
         assert!(cpu.fighters[key.index()].mash.queue.is_empty(), "no mash choice while a state loads");
     }
     cpu.save_loading = false;
-    cpu.command_flags(key, false, &facts(DAMAGE));
+    frame(&mut cpu, key, &facts(DAMAGE));
     assert!(!cpu.fighters[key.index()].mash.queue.is_empty());
 }
 
@@ -406,6 +431,7 @@ fn case_table() {
         ("cpu01_one_roll_per_situation", cpu01_one_roll_per_situation as fn()),
         ("cpu01_a_started_dodge_is_not_pressed_again", cpu01_a_started_dodge_is_not_pressed_again as fn()),
         ("cpu01_action_flags_table", cpu01_action_flags_table as fn()),
+        ("cpu01_native_attack_result_releases_input_and_advances_followup", cpu01_native_attack_result_releases_input_and_advances_followup as fn()),
         ("cpu01_dash_attack_sequence", cpu01_dash_attack_sequence as fn()),
         ("cpu01_character_specific_completion", cpu01_character_specific_completion as fn()),
         ("cpu01_menu_disable_clears_queue", cpu01_menu_disable_clears_queue as fn()),
