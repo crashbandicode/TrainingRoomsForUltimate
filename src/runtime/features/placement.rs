@@ -21,10 +21,22 @@ impl Actor {
         actor.live().then_some(actor)
     }
 
+    /// Resolve an original native relationship by full object id while its source remains live.
+    #[inline(never)]
+    pub(super) unsafe fn related(self, object: u32) -> Option<Self> {
+        use crate::model::state::read_while_current;
+        let current = || self.live();
+        if !read_while_current(&current, || state::object_is_active(object))? { return None; }
+        let accessor = read_while_current(&current, || state::object_accessor(object))?;
+        let actor = Self { origin: self.origin, object, accessor };
+        (accessor != 0 && actor.live()).then_some(actor)
+    }
+
     #[inline(never)]
     pub(super) unsafe fn live(self) -> bool {
         states::origin_live(self.origin)
             && state::object_is_active(self.object)
+            && states::origin_live(self.origin)
             && state::object_accessor(self.object) == self.accessor
             && states::origin_live(self.origin)
     }

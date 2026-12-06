@@ -1,6 +1,7 @@
 //! Executors of the save states' charge plans and buff steps (SPEC-state-02, SPEC-state-03): they turn
 //! the pure model's answers into game calls. No allocation, no lock held. NOT YET SWITCH-RUN.
 
+use super::placement::Actor;
 use crate::model::cpu::hash::hash40;
 use crate::model::state::buff::{Art, BuffOut, Luma, Spell, Waft};
 use crate::model::state::charge::{self, Joint, Op, Plan, Step};
@@ -197,7 +198,7 @@ unsafe fn silence(origin: crate::runtime::scene::Session, accessor: usize, ids: 
 /// The buff sites passed their guards; `accessor` is a live fighter's module accessor (Cloud's limit gauge takes it too since
 /// 1076ddc), `fighter` that fighter's object (the natives of the Limit clear, the dragon arm, Revenge and MP take it) and
 /// `body` a live partner body or 0.
-pub unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, fighter: usize, body: usize, entry: i32, ids: &Table, out: &BuffOut) {
+pub unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, fighter: usize, partner: Option<Actor>, entry: i32, ids: &Table, out: &BuffOut) {
     if !super::states::origin_live(origin) { return; }
     silence(origin, accessor, ids);
     if let Some(spell) = out.hero_cast {
@@ -323,21 +324,22 @@ pub unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, 
         if !super::states::origin_live(origin) { return; }
         natives::set_int(accessor, shown, frame);
     }
-    if body != 0 {
+    if let Some(partner) = partner {
+        let body = partner.accessor;
         if let (Some(life), Some(slot)) = (out.doyle_life, id(ids, C::DoyleLife)) {
-            if !super::states::origin_live(origin) { return; }
+            if !partner.live() { return; }
             natives::set_float(body, life, slot);
         }
         if let Some(damage) = out.body_damage {
-            if !super::states::origin_live(origin) { return; }
-            set_damage(origin, body, damage);
+            if !partner.live() { return; }
+            set_damage_current(body, damage, &|| partner.live());
         }
         if let (true, Some(dead)) = (out.luma_away, id(ids, C::TicoDead)) {
-            if !super::states::origin_live(origin) { return; }
+            if !partner.live() { return; }
             natives::change_status_force(body, dead, false);
         }
         if let (Some(frames), Some(slot)) = (out.luma_wait, id(ids, C::TicoStandbyFrame)) {
-            if !super::states::origin_live(origin) { return; }
+            if !partner.live() { return; }
             natives::set_int(body, frames, slot);
         }
     }
@@ -349,11 +351,15 @@ pub unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, 
 /// # Safety
 /// `accessor` is a live fighter's or weapon's module accessor.
 pub unsafe fn set_damage(origin: crate::runtime::scene::Session, accessor: usize, target: f32) {
-    if !super::states::origin_live(origin) { return; }
+    set_damage_current(accessor, target, &|| super::states::origin_live(origin));
+}
+
+unsafe fn set_damage_current(accessor: usize, target: f32, live: &dyn Fn() -> bool) {
+    if !live() { return; }
     let current = natives::damage(accessor, 0);
-    if !super::states::origin_live(origin) { return; }
+    if !live() { return; }
     n::heal(accessor, -current);
-    if !super::states::origin_live(origin) { return; }
+    if !live() { return; }
     n::add_damage(accessor, target);
 }
 
@@ -361,59 +367,50 @@ pub unsafe fn set_damage(origin: crate::runtime::scene::Session, accessor: usize
 ///
 /// # Safety
 /// `popo` is Popo's live module accessor.
-pub unsafe fn nana(popo: usize, ids: &Table) -> usize {
-    let (Some(partner), Some(entry_id)) = (id(ids, C::PopoPartner), id(ids, C::WorkIntEntryId)) else {
-        return 0;
-    };
-    let object = natives::get_int(popo, partner) as u32;
-    // A fighter's battle object (category 0, the top four bits), still active.
-    if object >> 28 != 0 || !n::object_is_active(object) {
-        return 0;
+pub(super) unsafe fn nana(popo: Actor, ids: &Table) -> Option<Actor> {
+    use crate::model::state::read_while_current;
+    let partner = id(ids, C::PopoPartner)?;
+    let entry = id(ids, C::WorkIntEntryId)?;
+    let live = || popo.live();
+    let object = read_while_current(&live, || natives::get_int(popo.accessor, partner))? as u32;
+    if object >> 28 != 0 { return None; }
+    let nana = popo.related(object)?;
+    let pair = || popo.live() && nana.live();
+    if nana.accessor == popo.accessor || !ids.is(C::KindNana, read_while_current(&pair, || n::object_kind(nana.accessor))?) {
+        return None;
     }
-    let nana = n::object_accessor(object);
-    if nana == 0 || nana == popo || !ids.is(C::KindNana, n::object_kind(nana))
-        || natives::get_int(nana, entry_id) != natives::get_int(popo, entry_id)
-    {
-        return 0;
-    }
-    nana
+    let child_entry = read_while_current(&pair, || natives::get_int(nana.accessor, entry))?;
+    let parent_entry = read_while_current(&pair, || natives::get_int(popo.accessor, entry))?;
+    (child_entry == parent_entry).then_some(nana)
 }
 
-/// A live weapon accessor of the requested article and kind, or zero.
-pub(super) unsafe fn live_article(owner: usize, ids: &Table, article: C, kind: C) -> usize {
-    let body = id(ids, article)
-        .filter(|a| n::article_is_exist(owner, *a))
-        .map(|a| n::article_get(owner, a))
-        .filter(|article| *article != 0)
-        .map(|article| n::article_object_id(article))
-        .filter(|object| *object >> 28 == 1 && n::object_is_active(*object))
-        .map_or(0, |object| n::object_accessor(object));
-    if body != 0 && ids.is(kind, n::object_kind(body)) { body } else { 0 }
+/// Resolve an article of the requested kind while its owner and object remain current.
+pub(super) unsafe fn live_article(owner: Actor, ids: &Table, article: C, kind: C) -> Option<Actor> {
+    use crate::model::state::read_while_current;
+    let slot = id(ids, article)?;
+    let live = || owner.live();
+    if !read_while_current(&live, || n::article_is_exist(owner.accessor, slot))? { return None; }
+    let article = read_while_current(&live, || n::article_get(owner.accessor, slot))?;
+    if article == 0 { return None; }
+    let object = read_while_current(&live, || n::article_object_id(article))?;
+    if object >> 28 != 1 { return None; }
+    let child = owner.related(object)?;
+    let actual = read_while_current(&|| owner.live() && child.live(), || n::object_kind(child.accessor))?;
+    ids.is(kind, actual).then_some(child)
 }
 
-/// Rosalina's Luma: its accessor (0 when there is none) and where it is.
-///
-/// # Safety
-/// `rosalina` is Rosalina's live module accessor.
-pub unsafe fn luma(rosalina: usize, ids: &Table) -> (usize, Luma) {
+/// Rosalina's linked Luma and its current status.
+pub(super) unsafe fn luma(rosalina: Actor, ids: &Table) -> (Option<Actor>, Luma) {
+    use crate::model::state::read_while_current;
     let [Some(standby), Some(dead), Some(_), Some(dead_parent)] =
         [C::TicoStandby, C::TicoDead, C::TicoStandbyFrame, C::TicoDeadParent].map(|c| id(ids, c))
-    else {
-        return (0, Luma::Gone);
-    };
-    let tico = live_article(rosalina, ids, C::ArticleRosalinaTico, C::KindRosalinaTico);
-    if tico == 0 {
-        return (0, Luma::Gone);
-    }
-    let status = natives::status_kind(tico);
-    if status < 0 {
-        return (0, Luma::Gone);
-    }
-    // ENTRY, STANDBY, REBIRTH and DEAD are its statuses 0 to 3, before those of a Luma on the stage.
-    let state = match status {
-        _ if status == standby && !natives::is_flag(tico, dead_parent) => Luma::Away,
-        _ if status <= dead => Luma::Busy,
-        _ => Luma::Live,
-    };
-    (tico, state)
+    else { return (None, Luma::Gone); };
+    let Some(tico) = live_article(rosalina, ids, C::ArticleRosalinaTico, C::KindRosalinaTico) else { return (None, Luma::Gone); };
+    let current = || rosalina.live() && tico.live();
+    let Some(status) = read_while_current(&current, || natives::status_kind(tico.accessor)) else { return (None, Luma::Gone); };
+    if status < 0 { return (None, Luma::Gone); }
+    let state = if status == standby && read_while_current(&current, || natives::is_flag(tico.accessor, dead_parent)) == Some(false) {
+        Luma::Away
+    } else if status <= dead { Luma::Busy } else { Luma::Live };
+    if current() { (Some(tico), state) } else { (None, Luma::Gone) }
 }

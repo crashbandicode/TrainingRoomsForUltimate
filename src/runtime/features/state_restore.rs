@@ -373,19 +373,10 @@ pub struct PtIds {
 ///
 /// # Safety
 /// The restore sites passed their guards; `accessor` is a live fighter's.
-pub unsafe fn trainer_of(accessor: usize, link: i32) -> usize {
-    if link == UNRESOLVED {
-        return 0;
-    }
-    let id = n::link_parent_object_id(accessor, link);
-    if id < 0 {
-        return 0;
-    }
-    let id = id as u32;
-    if !n::object_is_active(id) {
-        return 0;
-    }
-    n::object_accessor(id)
+pub(super) unsafe fn trainer_of(actor: super::placement::Actor, link: i32) -> Option<super::placement::Actor> {
+    if link == UNRESOLVED { return None; }
+    let id = crate::model::state::read_while_current(&|| actor.live(), || n::link_parent_object_id(actor.accessor, link))?;
+    actor.related(u32::try_from(id).ok()?)
 }
 
 /// The pre-death rule (KillPlayer and every WaitForAlive frame): the trainer may not switch, its animation
@@ -393,24 +384,21 @@ pub unsafe fn trainer_of(accessor: usize, link: i32) -> usize {
 ///
 /// # Safety
 /// As `trainer_of`.
-pub unsafe fn pt_predeath(origin: crate::runtime::scene::Session, accessor: usize, ids: &PtIds) {
-    if !super::states::origin_live(origin) { return; }
-    let trainer = trainer_of(accessor, ids.link);
-    if trainer == 0 {
-        return;
-    }
+pub unsafe fn pt_predeath(owner: super::placement::Actor, ids: &PtIds) {
+    let Some(actor) = trainer_of(owner, ids.link) else { return; };
+    let trainer = actor.accessor;
     if ids.enable_flag != UNRESOLVED {
-        if !super::states::origin_live(origin) { return; }
+        if !actor.live() { return; }
         n::work_off_flag(trainer, ids.enable_flag);
     }
-    if !super::states::origin_live(origin) { return; }
+    if !actor.live() { return; }
     n::motion_set_rate(trainer, 1000.0);
-    if !super::states::origin_live(origin) { return; }
+    if !actor.live() { return; }
     if ids.mball != UNRESOLVED && n::article_is_exist(trainer, ids.mball) {
-        if !super::states::origin_live(origin) { return; }
+        if !actor.live() { return; }
         n::article_set_rate(trainer, ids.mball, 1000.0);
         if ids.all_target != UNRESOLVED {
-            if !super::states::origin_live(origin) { return; }
+            if !actor.live() { return; }
             n::article_hide_whole(trainer, ids.mball, ids.all_target);
         }
     }
@@ -420,11 +408,11 @@ pub unsafe fn pt_predeath(origin: crate::runtime::scene::Session, accessor: usiz
 ///
 /// # Safety
 /// As `trainer_of`.
-pub unsafe fn pt_raise_switch(origin: crate::runtime::scene::Session, accessor: usize, ids: &PtIds) {
-    if !super::states::origin_live(origin) { return; }
-    let trainer = trainer_of(accessor, ids.link);
-    if trainer != 0 && ids.enable_flag != UNRESOLVED {
-        if !super::states::origin_live(origin) { return; }
+pub unsafe fn pt_raise_switch(owner: super::placement::Actor, ids: &PtIds) {
+    let Some(actor) = trainer_of(owner, ids.link) else { return; };
+    let trainer = actor.accessor;
+    if ids.enable_flag != UNRESOLVED {
+        if !actor.live() { return; }
         n::work_on_flag(trainer, ids.enable_flag);
     }
 }
@@ -433,15 +421,16 @@ pub unsafe fn pt_raise_switch(origin: crate::runtime::scene::Session, accessor: 
 ///
 /// # Safety
 /// `trainer` is a live trainer weapon's accessor.
-pub unsafe fn pt_apply(origin: crate::runtime::scene::Session, trainer: usize, ids: &PtIds, out: &crate::model::state::pokemon::PtOut) {
-    if !super::states::origin_live(origin) { return; }
+pub unsafe fn pt_apply(actor: super::placement::Actor, ids: &PtIds, out: &crate::model::state::pokemon::PtOut) {
+    let trainer = actor.accessor;
+    if !actor.live() { return; }
     if out.rate_one {
         n::motion_set_rate(trainer, 1.0);
     }
     if out.ground_and_run && ids.ground != UNRESOLVED && ids.run != UNRESOLVED {
-        if !super::states::origin_live(origin) { return; }
+        if !actor.live() { return; }
         n::set_situation_kind(trainer, ids.ground);
-        if !super::states::origin_live(origin) { return; }
+        if !actor.live() { return; }
         natives::change_status_force(trainer, ids.run, false);
     }
 }

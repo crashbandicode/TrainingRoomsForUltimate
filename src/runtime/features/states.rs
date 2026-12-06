@@ -823,6 +823,12 @@ unsafe fn unwind_buff_actor(origin: scene::Session, raw: &Raw) {
     if marker != 0 { wing::unwind(origin, raw.role.index(), (marker - 1) as u32); }
 }
 
+impl Raw {
+    fn actor(&self, origin: scene::Session) -> super::placement::Actor {
+        super::placement::Actor { origin, object: self.object_id, accessor: self.accessor }
+    }
+}
+
 unsafe fn pose_fields(accessor: usize, live: &dyn Fn() -> bool) -> Option<[f32; 4]> {
     use crate::model::state::read_while_current;
     Some([
@@ -963,8 +969,8 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
         ));
         if let Some(ids) = with(|s| s.ids.clone()) {
             if BuffKind::of(raw.kind) == Some(BuffKind::Joker) && ids.resolved(C::JokerRebelGauge) && ids.resolved(C::JokerDispatchWait) {
-                let doyle = state_effects::live_article(accessor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle);
-                let life = (doyle != 0 && ids.resolved(C::DoyleLife)).then(|| natives::get_float(doyle, ids.get(C::DoyleLife)));
+                let doyle = state_effects::live_article(actor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle);
+                let life = doyle.filter(|d| d.live() && ids.resolved(C::DoyleLife)).map(|d| natives::get_float(d.accessor, ids.get(C::DoyleLife)));
                 let flag = |c| ids.resolved(c) && natives::is_flag(accessor, ids.get(c));
                 diagnostic(format_args!("[TrainingRooms] state joker entry={} exists={} life={life:?} gauge={} summon={} reserve={} wait={}",
                     raw.entry, flag(C::JokerDoyleExists), natives::get_float(accessor, ids.get(C::JokerRebelGauge)),
@@ -992,15 +998,15 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
                         if body != 0 { natives::damage(body, 0) } else { -1.0 }, if body != 0 { natives::status_kind(body) } else { -1 }));
                 }
             }
-            let (luma, at) = if ids.is(C::KindRosalina, raw.kind) { state_effects::luma(accessor, &ids) } else { (0, Default::default()) };
-            if luma != 0 {
-                let frame = if at == Luma::Away { natives::get_int(luma, ids.get(C::TicoStandbyFrame)) } else { 0 };
+            let (luma, at) = if ids.is(C::KindRosalina, raw.kind) { state_effects::luma(actor, &ids) } else { (None, Default::default()) };
+            if let Some(luma) = luma {
+                let frame = if at == Luma::Away { natives::get_int(luma.accessor, ids.get(C::TicoStandbyFrame)) } else { 0 };
                 diagnostic(format_args!("[TrainingRooms] state luma entry={} at={at:?} status={} dmg={} frame={}", raw.entry,
-                    natives::status_kind(luma), natives::damage(luma, 0), frame));
+                    read_while_current(&|| luma.live(), || natives::status_kind(luma.accessor)).unwrap_or(-1), read_while_current(&|| luma.live(), || natives::damage(luma.accessor, 0)).unwrap_or(-1.0), frame));
             }
-            let partner = if ids.is(C::KindPopo, raw.kind) { state_effects::nana(accessor, &ids) } else { 0 };
-            if partner != 0 {
-                diagnostic(format_args!("[TrainingRooms] state nana entry={} dmg={}", raw.entry, natives::damage(partner, 0)));
+            let partner = if ids.is(C::KindPopo, raw.kind) { state_effects::nana(actor, &ids) } else { None };
+            if let Some(partner) = partner.filter(|p| p.live()) {
+                diagnostic(format_args!("[TrainingRooms] state nana entry={} dmg={}", raw.entry, natives::damage(partner.accessor, 0)));
             }
             if raw.entry == 0 && !nana {
                 diagnostic(format_args!("[TrainingRooms] state item entry=0 {:?}", crate::runtime::features::item_bridge::snapshot(accessor, &|| origin_live(origin))));
@@ -1035,14 +1041,14 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
                     natives::get_int(accessor, ids.get(C::KirbyIntCopyChara))));
             }
             if is_pokemon_kind(raw.kind) {
-                let trainer = state_restore::trainer_of(accessor, konst(C::LinkNoPtrainer));
+                let trainer = state_restore::trainer_of(actor, konst(C::LinkNoPtrainer));
                 diagnostic(format_args!(
                     "[TrainingRooms] state pokemon entry={} kind={} trainer={} trainer_status={} trainer_situation={}",
                     raw.entry,
                     raw.kind,
-                    trainer != 0,
-                    if trainer != 0 { natives::status_kind(trainer) } else { -999 },
-                    if trainer != 0 { natives::situation_kind(trainer) } else { -999 }
+                    trainer.is_some(),
+                    trainer.and_then(|t| read_while_current(&|| t.live(), || natives::status_kind(t.accessor))).unwrap_or(-999),
+                    trainer.and_then(|t| read_while_current(&|| t.live(), || natives::situation_kind(t.accessor))).unwrap_or(-999)
                 ));
             }
         }
@@ -1075,8 +1081,8 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
             raw.status == konst(C::StatusWait),
             raw.prev_status == konst(C::StatusNone),
             raw.status == konst(C::StatusWait) && raw.prev_status == konst(C::StatusNone) && {
-                let trainer = state_restore::trainer_of(accessor, konst(C::LinkNoPtrainer));
-                trainer != 0 && natives::status_kind(trainer) == konst(C::PtStatusRestartChange)
+                let trainer = state_restore::trainer_of(actor, konst(C::LinkNoPtrainer));
+                trainer.and_then(|t| read_while_current(&|| t.live(), || natives::status_kind(t.accessor))) == Some(konst(C::PtStatusRestartChange))
             },
         );
     let costume_pending = costume_restore::pending();
@@ -1256,7 +1262,7 @@ unsafe fn apply(origin: scene::Session, raw: &Raw, nana: bool, out: Out, capture
     }
     if out.pokemon_predeath {
         if !origin_live(origin) { return; }
-        state_restore::pt_predeath(origin, accessor, &pt_ids());
+        state_restore::pt_predeath(raw.actor(origin), &pt_ids());
     }
     if out.force_dead {
         let dead = with_origin(origin, |s| s.ids.get(C::StatusDead)).unwrap_or(UNRESOLVED);
@@ -1449,7 +1455,7 @@ unsafe fn finish(origin: scene::Session, raw: &Raw, done: &Done) {
     // Pokemon Trainer (SPEC-state-05 §5.1 step 4): the trainer may switch again.
     if done.pokemon_switch {
         if !origin_live(origin) { return; }
-        state_restore::pt_raise_switch(origin, accessor, &pt_ids());
+        state_restore::pt_raise_switch(raw.actor(origin), &pt_ids());
     }
     // Kirby (§5.2 step 2): the saved hat comes back when the opponent is the fighter it came from.
     if let Some(saved) = &done.charge {
@@ -1562,20 +1568,23 @@ unsafe fn run_wait(origin: scene::Session, raw: &Raw, marker: Marker) {
 unsafe fn pt_wait(origin: scene::Session, raw: &Raw, role: Role) {
     if !origin_live(origin) { return; }
     let ids = pt_ids();
-    let trainer = state_restore::trainer_of(raw.accessor, ids.link);
-    if trainer == 0 {
+    let owner = raw.actor(origin);
+    let Some(trainer) = state_restore::trainer_of(owner, ids.link) else {
+        if !owner.live() { return; }
         // No trainer to wait for (the trainer left, or the link did not resolve): the switch is over.
         with_origin(origin, |s| {
             s.pt_wait[role.index()].clear();
             s.machine.finish_wait(role);
         });
         return;
-    }
-    let in_run = natives::status_kind(trainer) == ids.run;
-    let airborne = natives::situation_kind(trainer) == ids.air;
+    };
+    let live = || owner.live() && trainer.live();
+    let Some(status) = crate::model::state::read_while_current(&live, || natives::status_kind(trainer.accessor)) else { return; };
+    let Some(situation) = crate::model::state::read_while_current(&live, || natives::situation_kind(trainer.accessor)) else { return; };
+    let (in_run, airborne) = (status == ids.run, situation == ids.air);
     let Some(out) = with_origin(origin, |s| s.pt_wait[role.index()].step(in_run, airborne)) else { return };
     if !origin_live(origin) { return; }
-    state_restore::pt_apply(origin, trainer, &ids, &out);
+    state_restore::pt_apply(trainer, &ids, &out);
     if out.done {
         with_origin(origin, |s| s.machine.finish_wait(role));
         state_diag!("[TrainingRooms] state pt_switch_done entry={} grounded={}", raw.entry, out.ground_and_run);
@@ -1599,7 +1608,11 @@ unsafe fn kirby_copy(origin: scene::Session, accessor: usize, role: Role, copied
     }
     let opponent_entry = FIGHTER_ENTRY[opponent].load(Ordering::Acquire);
     let Some((opponent_kind, kinds)) = with_origin(origin, |s| (s.last_kinds[opponent], kirby_kinds(&s.ids))) else { return };
-    let trainer_valid = opponent_kind == kinds.none && state_restore::trainer_of(opponent_accessor, konst(C::LinkNoPtrainer)) != 0;
+    let trainer_valid = opponent_kind == kinds.none && crate::model::state::read_while_current(&|| origin_live(origin), || super::recorder::body_of(opponent_entry))
+        .flatten().filter(|b| b.accessor == opponent_accessor).is_some_and(|b| {
+            let actor = super::placement::Actor { origin, accessor: b.accessor, object: b.object_id };
+            state_restore::trainer_of(actor, konst(C::LinkNoPtrainer)).is_some()
+        });
     let accepted = pokemon::kirby_accepts(copied, opponent_kind, trainer_valid, &kinds);
     state_diag!("[TrainingRooms] state kirby_copy copied={} opponent_kind={} entry={} accepted={}", copied, opponent_kind, opponent_entry, accepted);
     if accepted {
@@ -1624,6 +1637,10 @@ fn pokemon_kinds(ids: &Table) -> Kinds {
 /// One `ApplyBuff` frame for the fighter of `raw` (SPEC-state-03 §5).
 unsafe fn apply_buff(origin: scene::Session, raw: &Raw, role: Role) {
     if !origin_live(origin) { return; }
+    let actor = raw.actor(origin);
+    let live = || actor.live();
+    use crate::model::state::read_while_current;
+    if !live() { return; }
     let accessor = raw.accessor;
     // Facts first, with no lock held.
     let ids = with_origin(origin, |s| s.ids.clone());
@@ -1641,23 +1658,27 @@ unsafe fn apply_buff(origin: scene::Session, raw: &Raw, role: Role) {
         return;
     }
     // Olimar's line; the partner body the step writes to: Luma (and where it is) or Nana.
-    let (mut pikmin, mut body, mut luma) = (charge::Line::default(), 0, Luma::Gone);
+    let (mut pikmin, mut body, mut luma) = (charge::Line::default(), None, Luma::Gone);
     let doyle_exists = kind == BuffKind::Joker && ids.resolved(C::JokerDoyleExists) && natives::is_flag(accessor, ids.get(C::JokerDoyleExists));
     match kind {
-        BuffKind::Joker if doyle_exists => body = state_effects::live_article(accessor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle),
-        BuffKind::Olimar => pikmin = state_restore::olimar_line(accessor, &ids, &|| origin_live(origin)),
-        BuffKind::Rosalina => (body, luma) = state_effects::luma(accessor, &ids),
-        BuffKind::IceClimbers => body = state_effects::nana(accessor, &ids),
+        BuffKind::Joker if doyle_exists => body = state_effects::live_article(actor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle),
+        BuffKind::Olimar => pikmin = state_restore::olimar_line(accessor, &ids, &live),
+        BuffKind::Rosalina => (body, luma) = state_effects::luma(actor, &ids),
+        BuffKind::IceClimbers => body = state_effects::nana(actor, &ids),
         _ => {}
     }
     let is = |c: C, status: i32| ids.is(c, status);
+    if !live() { return; }
+    let doyle_life = if let Some(doyle) = body.filter(|_| kind == BuffKind::Joker && ids.resolved(C::DoyleLife)) {
+        let current = || live() && doyle.live();
+        let private = hash40("param_private");
+        let Some(base) = read_while_current(&current, || n::get_param_int(accessor, private, 0xb27aed961)) else { return; };
+        let Some(scale) = read_while_current(&current, || natives::get_param_float(accessor, private, 0x16b1b2ebcd)) else { return; };
+        let Some(life) = read_while_current(&current, || natives::get_float(doyle.accessor, ids.get(C::DoyleLife))) else { return; };
+        Some((life, crate::model::state::buff::doyle_max_life(base, scale)))
+    } else { None };
     let facts = BuffFacts {
-        doyle_exists,
-        doyle_life: (kind == BuffKind::Joker && body != 0 && ids.resolved(C::DoyleLife)).then(|| {
-            let private = hash40("param_private");
-            let full = crate::model::state::buff::doyle_max_life(n::get_param_int(accessor, private, 0xb27aed961), natives::get_param_float(accessor, private, 0x16b1b2ebcd));
-            (natives::get_float(body, ids.get(C::DoyleLife)), full)
-        }),
+        doyle_exists, doyle_life,
         hero_cast_now: is(C::HeroStatusSpecialLwStart, raw.status),
         hero_cast_before: is(C::HeroStatusSpecialLwStart, raw.prev_status),
         shulk_action_now: is(C::ShulkStatusAction, raw.status),
@@ -1680,6 +1701,7 @@ unsafe fn apply_buff(origin: scene::Session, raw: &Raw, role: Role) {
             _ => false,
         },
     };
+    if !live() || body.is_some_and(|partner| !partner.live()) { return; }
     let Some((out, first)) = with_origin(origin, |state| {
         let slot = role.index();
         let first = state.buff_actor[slot].replace(raw.object_id).is_none();
