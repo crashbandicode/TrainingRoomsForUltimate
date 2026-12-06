@@ -529,12 +529,13 @@ static RELEASE_PENDING: scene::Request = scene::Request::new();
 /// Player 1's frame, in every scene (`lobby::frame`): the waiting-room practice's slot. Outside the practice it writes
 /// nothing: a slot record left there is dropped (design §3.8; worker B's R8 finding: a match's table can reuse the
 /// practice table's block and hold the game's own `{1, N}` at the same slot).
-pub(crate) fn lobby_frame() {
+pub(crate) fn lobby_frame(session: scene::Session) {
     let Some(base) = base() else { return };
-    let Some(session) = scene::receipt().filter(|s| s.scene() == crate::model::scene::Scene::Lobby) else { return };
+    if session.scene() != crate::model::scene::Scene::Lobby || scene::receipt() != Some(session) { return; }
     let Some(_borrow) = LOBBY_ACCESS.enter(|| return_lobby_slot(session)) else { return };
     let Some(mut keeper) = LOBBY.try_lock() else { return };
-    let pending = keeper.owner() == Some(session) && RELEASE_PENDING.take(&scene::PRACTICE).is_some();
+    if scene::receipt() != Some(session) { return; }
+    let pending = keeper.owner() == Some(session) && RELEASE_PENDING.take_for(&scene::PRACTICE, session).is_some();
     keeper.bind(Some(session));
     LOBBY_LIVE.store(session.serial(), Ordering::Release);
     if scene::receipt() != Some(session) { return; }
@@ -543,9 +544,11 @@ pub(crate) fn lobby_frame() {
     let bytes: Option<&mut dyn Bytes> = if field::object(table) { Some(&mut native) } else { None };
     let wanted = lobby_wanted();
     let step = if pending {
+        if scene::receipt() != Some(session) || slow_table(base) != table { return; }
         keeper.release(table, bytes)
     } else {
         let now = LobbyNow { in_practice: true, ui_busy: crate::runtime::lobby::training::lobby::native_ui_busy(), table };
+        if scene::receipt() != Some(session) || slow_table(base) != table { return; }
         keeper.step(wanted, now, bytes)
     };
     drop(keeper);

@@ -15,7 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use skyline::hooks::InlineCtx;
 
 use crate::model::hook_stats::{HookId, HookScope};
-use crate::model::lobby_items::{collect, suppress, Removal};
+use crate::model::lobby_items::{remove_present, suppress, Removal};
+use crate::model::scene::Scene;
+use crate::runtime::scene;
 use crate::model::sites_pkg3 as s;
 use crate::runtime::state_natives as n;
 
@@ -52,10 +54,15 @@ fn waiting() -> bool {
         .is_some_and(|mode| mode.initialized && super::lobby_stage::qualified_waiting(mode.mode, mode.melee))
 }
 
+fn suppress_now() -> bool {
+    let Some(origin) = scene::PRACTICE.current().filter(|s| s.scene() == Scene::Lobby) else { return false };
+    suppress(waiting(), crate::runtime::published::lobby_items()) && scene::receipt() == Some(origin)
+}
+
 #[skyline::hook(offset = 0x15d9a80, inline)]
 unsafe fn spawn_switch(ctx: &mut InlineCtx) {
     let _scope = HookScope::enter_hook(HookId::LobbyItems);
-    if suppress(waiting(), crate::runtime::published::lobby_items()) {
+    if suppress_now() {
         // The native's `cbz w8` now takes the spawner's own off path (its epilogue) for this frame.
         ctx.registers[8].set_x(0);
     }
@@ -64,7 +71,7 @@ unsafe fn spawn_switch(ctx: &mut InlineCtx) {
 #[skyline::hook(offset = 0x15499b4, inline)]
 unsafe fn drop_lot(ctx: &mut InlineCtx) {
     let _scope = HookScope::enter_hook(HookId::LobbyItemsDrop);
-    if suppress(waiting(), crate::runtime::published::lobby_items()) {
+    if suppress_now() {
         // The native's `tbz w0,#0` now reads a lost lottery: no item, and the generator re-arms its timer as after any loss.
         ctx.registers[0].set_x(0);
     }
@@ -88,36 +95,28 @@ pub(crate) fn init() {
 ///
 /// # Safety
 /// Called on the game thread from the per-fighter frame callback.
-pub(crate) unsafe fn frame() {
+pub(crate) unsafe fn frame(origin: scene::Session) {
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
     let _scope = HookScope::enter_hook(HookId::LobbyItemsRemove);
-    let waiting = waiting();
+    if origin.scene() != Scene::Lobby || !waiting() || scene::receipt() != Some(origin) { return; }
     let on = crate::runtime::published::lobby_items();
     let Some(mut removal) = REMOVAL.try_lock() else { return };
     // The gate and the roster are asked only while a removal is owed: no game reads on the other frames.
-    let pay = removal.step(waiting, on, || {
-        !crate::runtime::roster::character_roster::busy()
-            && super::practice_stage::item_gate_ready(crate::runtime::game::text_base())
+    let mut manager = 0;
+    let pay = removal.step(origin, on, || {
+        if crate::runtime::roster::character_roster::busy()
+            || !super::practice_stage::item_gate_ready(crate::runtime::game::text_base()) { return false; }
+        manager = n::item_manager();
+        manager != 0 && scene::receipt() == Some(origin)
     });
     drop(removal);
-    if !pay {
-        return;
-    }
-    let manager = n::item_manager();
-    if manager == 0 {
-        return;
-    }
-    // Collect first: removing shifts the native active list.
+    let live = || scene::receipt() == Some(origin) && n::item_manager() == manager && scene::PRACTICE.owns(origin);
+    if !pay || !live() { return; }
     let count = n::item_active_count(manager) as usize;
-    let (ids, found) = collect::<64>(count, |index| {
-        let item = n::item_active(manager, index as u64);
-        if item == 0 { 0 } else { n::item_object_id(item) }
-    });
-    for id in &ids[..found] {
-        n::item_remove(manager, *id);
-    }
+    let _removed = remove_present::<64>(count, live,
+        |index| n::item_active(manager, index as u64), |item| n::item_object_id(item), |id| n::item_remove(manager, id));
     #[cfg(feature = "diag")]
-    crate::runtime::diag_log::diagnostic(format_args!("[TrainingRooms] lobby_items removed={found} active={count}"));
+    crate::runtime::diag_log::diagnostic(format_args!("[TrainingRooms] lobby_items removed={_removed} active={count}"));
 }

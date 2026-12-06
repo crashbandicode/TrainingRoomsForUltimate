@@ -161,7 +161,7 @@ pub(crate) unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene:
 
             drop(_items);
             // Lobby Items (N11): the one removal an Off edge owes in the waiting room (nothing on the other frames).
-            lobby_items::frame();
+            lobby_items::frame(origin);
             let _preload = HookScope::enter_hook(HookId::RosterPreload);
             crate::runtime::roster::cycle_preload::on_frame(&mut *body);
             drop(_preload);
@@ -170,7 +170,7 @@ pub(crate) unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene:
         }
         // rc.8 game speed: the waiting-room practice's slot (nothing elsewhere; a record left from the practice is dropped
         // without a write).
-        crate::runtime::features::game_speed::lobby_frame();
+        crate::runtime::features::game_speed::lobby_frame(origin);
     }
     // Diag build: the character-item table's constants as the game resolves them (once).
     // (Diagnostic instrumentation, not product code: its one-time text is not a hook allocation of the plugin.)
