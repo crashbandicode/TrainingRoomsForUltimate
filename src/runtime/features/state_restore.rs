@@ -384,7 +384,7 @@ pub(super) unsafe fn trainer_of(actor: super::placement::Actor, link: i32) -> Op
 ///
 /// # Safety
 /// As `trainer_of`.
-pub unsafe fn pt_predeath(owner: super::placement::Actor, ids: &PtIds) {
+pub(super) unsafe fn pt_predeath(owner: super::placement::Actor, ids: &PtIds) {
     let Some(actor) = trainer_of(owner, ids.link) else { return; };
     let trainer = actor.accessor;
     if ids.enable_flag != UNRESOLVED {
@@ -408,7 +408,7 @@ pub unsafe fn pt_predeath(owner: super::placement::Actor, ids: &PtIds) {
 ///
 /// # Safety
 /// As `trainer_of`.
-pub unsafe fn pt_raise_switch(owner: super::placement::Actor, ids: &PtIds) {
+pub(super) unsafe fn pt_raise_switch(owner: super::placement::Actor, ids: &PtIds) {
     let Some(actor) = trainer_of(owner, ids.link) else { return; };
     let trainer = actor.accessor;
     if ids.enable_flag != UNRESOLVED {
@@ -421,7 +421,7 @@ pub unsafe fn pt_raise_switch(owner: super::placement::Actor, ids: &PtIds) {
 ///
 /// # Safety
 /// `trainer` is a live trainer weapon's accessor.
-pub unsafe fn pt_apply(actor: super::placement::Actor, ids: &PtIds, out: &crate::model::state::pokemon::PtOut) {
+pub(super) unsafe fn pt_apply(actor: super::placement::Actor, ids: &PtIds, out: &crate::model::state::pokemon::PtOut) {
     let trainer = actor.accessor;
     if !actor.live() { return; }
     if out.rate_one {

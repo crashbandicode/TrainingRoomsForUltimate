@@ -198,7 +198,7 @@ unsafe fn silence(origin: crate::runtime::scene::Session, accessor: usize, ids: 
 /// The buff sites passed their guards; `accessor` is a live fighter's module accessor (Cloud's limit gauge takes it too since
 /// 1076ddc), `fighter` that fighter's object (the natives of the Limit clear, the dragon arm, Revenge and MP take it) and
 /// `body` a live partner body or 0.
-pub unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, fighter: usize, partner: Option<Actor>, entry: i32, ids: &Table, out: &BuffOut) {
+pub(super) unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, fighter: usize, partner: Option<Actor>, entry: i32, ids: &Table, out: &BuffOut) {
     if !super::states::origin_live(origin) { return; }
     silence(origin, accessor, ids);
     if let Some(spell) = out.hero_cast {
