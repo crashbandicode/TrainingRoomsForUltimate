@@ -103,14 +103,18 @@ fn published_costume_keys_require_the_issuing_practice_and_native_owner() {
     let model = &model[model.find("/// R.O.B.").unwrap()
         ..model.find("/// The per-body costume a selector copy must produce.").unwrap()];
     let declaration = |seam| source.lines().find(|line| line.starts_with(seam)).unwrap();
-    let scope = &source[source.find("/// A detached key acquired").unwrap()
-        ..source.find("#[inline]\nunsafe fn published(").unwrap()];
     let ledger = include_str!("../src/runtime/roster/r_handle.rs");
-    assert!(ledger.contains("IssuedKey::capture(origin, handle.r, handle.owner, kind)"));
-    assert!(ledger.contains("Ok(calls) => plan.push((kind, calls, issued))"));
-    assert!(ledger.contains("with_issued_release(owner, issued, || release(r as *mut u8, *kind))"));
+    let native_dispatch = [
+        ledger.lines().find(|line| line.starts_with("const RELEASE_KIND:")).unwrap(),
+        ledger.lines().find(|line| line.starts_with("const RELEASE_KEY:")).unwrap(),
+        block(ledger, "unsafe fn execute("),
+    ].join("\n");
+    let g68 = include_str!("../src/runtime/roster/g68_step.rs");
+    let g68 = &g68[g68.find("use core::sync::atomic").unwrap()
+        ..g68.find("pub(crate) fn install_hook(").unwrap()];
+    let g68 = g68.replace("use skyline::hooks::InlineCtx;", "use super::{skyline, InlineCtx};")
+        .replace("#[skyline::hook(offset = 0x17e87ac, inline)]\n", "");
     let production = [
-        scope,
         declaration("const OWNER_TABLE:"), declaration("const OWNERS:"),
         declaration("static BASE:"), declaration("static VIEWS:"),
         block(source, "struct View {"), block(source, "impl View {"),
@@ -125,7 +129,9 @@ fn published_costume_keys_require_the_issuing_practice_and_native_owner() {
     let fixture = include_str!("support/resource_identity_receipt.rs")
         .replace("// IDENTITY_MODEL", model)
         .replace("// IDENTITY_PRODUCTION", &production)
-        .replace("// PUBLISH_ADAPTER", publish_adapter);
+        .replace("// PUBLISH_ADAPTER", publish_adapter)
+        .replace("// NATIVE_DISPATCH", &native_dispatch)
+        .replace("// NATIVE_G68_STEP", &g68);
     run_fixture("resource-identity-receipt", &fixture);
 }
 

@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 mod scene {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
@@ -11,26 +11,20 @@ mod scene {
 
     static NATIVE_PRACTICE: AtomicBool = AtomicBool::new(false);
     static SERIAL: AtomicU64 = AtomicU64::new(0);
-    static RETURNING: AtomicU64 = AtomicU64::new(0);
     pub(crate) static PRACTICE: Practice = Practice;
     pub(crate) struct Practice;
     impl Practice {
         pub fn owns(&self, origin: Session) -> bool { SERIAL.load(SeqCst) == origin.0 }
     }
     pub fn sample(session: Session, practice_mode: bool) {
-        RETURNING.store(0, SeqCst);
         SERIAL.store(session.0, SeqCst);
         NATIVE_PRACTICE.store(practice_mode, SeqCst);
     }
     pub(crate) fn receipt() -> Option<Session> {
         NATIVE_PRACTICE.load(SeqCst).then(|| Session(SERIAL.load(SeqCst)))
     }
-    pub(crate) fn retire(origin: Session) {
+    pub(crate) fn retire(_: Session) {
         sample(Session(0), false);
-        RETURNING.store(origin.0, SeqCst);
-    }
-    pub(crate) fn can_return_to(origin: Session) -> bool {
-        receipt() == Some(origin) || RETURNING.load(SeqCst) == origin.0
     }
 }
 
@@ -103,12 +97,16 @@ impl Resource {
 }
 
 unsafe fn request_acquire(r: usize, kind: u32, stock: u32) -> u32 {
+    acquire_register(r, kind, u64::from(stock)) as u32
+}
+
+unsafe fn acquire_register(r: usize, kind: u32, stock: u64) -> u64 {
     let mut ctx = InlineCtx::default();
-    ctx.registers[19].set_x(kind as u64);
+    ctx.registers[19].set_x(u64::from(kind));
     ctx.registers[20].set_x(r as u64);
-    ctx.registers[27].set_x(stock as u64);
+    ctx.registers[27].set_x(stock);
     acquire(&mut ctx);
-    ctx.registers[27].w()
+    ctx.registers[27].x()
 }
 
 unsafe fn request_release(r: usize, kind: u32, stock: u32) -> u32 {
@@ -209,50 +207,88 @@ fn ordinary_stock_secondary_body_and_header_preserve_the_exact_register() {
     }
 }
 
+mod g68_step {
+    // NATIVE_G68_STEP
+
+    pub(super) unsafe fn run(ctx: &mut InlineCtx) { g68_step(ctx); }
+}
+
+mod ledger_dispatch {
+    // Unused operation variants and numeric key stand-ins give the extracted
+    // match its shape. Every ReleaseKind branch instruction is production code.
+    pub enum NativeCall {
+        Acquire { kind: u32 },
+        ReleaseKey(Key),
+        ReleaseKind { kind: u32 },
+        WritePairRefs(u32),
+        SetRequestBit,
+    }
+    pub struct Key(u32);
+    impl Key {
+        fn value(&self) -> u32 { self.0 }
+    }
+
+    // NATIVE_DISPATCH
+
+    pub(super) unsafe fn release_detached(r: usize, kind: u32) {
+        let base = super::native_release as *const () as usize - RELEASE_KIND;
+        execute(base, r, &[NativeCall::ReleaseKind { kind }]);
+    }
+}
+
+const STOCK: u64 = 0xdead_beef_0000_0000;
+static RELEASE_COSTUME: AtomicU64 = AtomicU64::new(0);
+static RELEASE_MIRROR_KIND: AtomicU32 = AtomicU32::new(0);
+static RELEASE_NUMERIC_KIND: AtomicU32 = AtomicU32::new(0);
+
+unsafe extern "C" fn native_release(r: *mut u8, kind: u32) {
+    let mut ctx = InlineCtx::default();
+    ctx.registers[19].set_x(r as u64);
+    ctx.registers[20].set_x(u64::from(kind));
+    ctx.registers[2].set_x(u64::from(kind));
+    ctx.registers[3].set_x(STOCK);
+    release(&mut ctx);
+    g68_step::run(&mut ctx);
+    RELEASE_COSTUME.store(ctx.registers[3].x(), Ordering::SeqCst);
+    RELEASE_MIRROR_KIND.store(ctx.registers[2].w(), Ordering::SeqCst);
+    RELEASE_NUMERIC_KIND.store(ctx.registers[20].w(), Ordering::SeqCst);
+}
+
+fn assert_release(costume: u64, mirror_kind: u32, numeric_kind: u32, context: &str) {
+    assert_eq!(RELEASE_COSTUME.load(Ordering::SeqCst), costume, "{context}: costume");
+    assert_eq!(RELEASE_MIRROR_KIND.load(Ordering::SeqCst), mirror_kind, "{context}: mirror");
+    assert_eq!(RELEASE_NUMERIC_KIND.load(Ordering::SeqCst), numeric_kind, "{context}: numeric kind");
+}
+
 #[test]
-fn exact_issued_ledger_release_finishes_once_after_its_visit_ends() {
+fn detached_debt_uses_the_original_release_costume_after_acquire_interposition() {
     let a = scene::Session(0x801);
     let b = scene::Session(0x1001);
-    let mut resource = Resource::new(0);
+    let resource = Resource::new(0);
     let r = resource.address();
     BASE.store(MAIN, Ordering::SeqCst);
     LIVE_R.store(r, Ordering::SeqCst);
+    REGION.store(1, Ordering::SeqCst);
+    g68_step::enable();
     scene::sample(a, true);
     unsafe {
         publish_body(a, r, ROB);
-        let issued = IssuedKey::capture(a, r, SLOT, ROB).unwrap();
+        // Outside mode arrives before the actual inline selector, after Rust publication.
+        scene::sample(a, false);
+        assert_eq!(acquire_register(r, ROB, STOCK), STOCK, "acquire selector used stock");
         scene::retire(a);
+        ledger_dispatch::release_detached(r, ROB);
+        assert_release(STOCK, u32::MAX, ROB, "interposed detached release");
 
-        assert_eq!(request_release(r, ROB, 0), 0, "mere publication cannot rekey a retired stock release");
-        with_issued_release(SLOT, Some(&issued), || {
-            NATIVE_THREAD.store(2, Ordering::SeqCst);
-            assert_eq!(request_release(r, ROB, 0), 0, "foreign native thread cannot borrow the release");
-            NATIVE_THREAD.store(1, Ordering::SeqCst);
-            with_issued_release(SLOT, None, || {
-                assert_eq!(request_release(r, ROB, 0), 0, "a nested ledger dispatch cannot spend its caller's token");
-            });
-            assert_eq!(request_release(r, ROB + 1, 0), 0, "different kind cannot spend this token");
-            assert_eq!(request_acquire(r, ROB, 0), 0, "release scope cannot authorize acquisition");
-            assert_eq!(request_release(r, ROB, 0), 1, "same native R and issued header can finish");
-            assert_eq!(request_release(r, ROB, 0), 0, "scope is one-shot");
-        });
-        with_issued_release(SLOT, Some(&issued), || {
-            resource.word(0x64, 1);
-            assert_eq!(request_release(r, ROB, 1), 1, "different native header cannot use the old key");
-            resource.word(0x64, 0);
-        });
-        with_issued_release(SLOT, Some(&issued), || {
-            let another = Resource::new(0);
-            LIVE_R.store(another.address(), Ordering::SeqCst);
-            assert_eq!(request_release(r, ROB, 0), 0, "owner slot no longer names the issued R");
-            LIVE_R.store(r, Ordering::SeqCst);
-        });
-        with_issued_release(SLOT, Some(&issued), || {
-            scene::sample(b, true);
-            assert_eq!(request_release(r, ROB, 0), 0, "successor cannot inherit the old ticket on the reused R");
-        });
-        scene::retire(a);
-        with_issued_release(SLOT, Some(&issued), || {});
-        assert_eq!(request_release(r, ROB, 0), 0, "return clears unused authorizations");
+        // Stock release never borrows a ledger arm and preserves the original mirror arguments.
+        native_release(r as *mut u8, ROB);
+        assert_release(STOCK, ROB, ROB, "ordinary stock release after ledger dispatch");
+
+        scene::sample(b, true);
+        publish_body(b, r, ROB);
+        assert_eq!(acquire_register(r, ROB, STOCK), 1, "live selector really used the detached key");
+        scene::retire(b);
+        ledger_dispatch::release_detached(r, ROB);
+        assert_release(STOCK, u32::MAX, ROB, "live-keyed detached release after retirement");
     }
 }
