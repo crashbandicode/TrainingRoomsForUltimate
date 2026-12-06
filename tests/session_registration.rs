@@ -122,7 +122,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("scene::receipt", &["PRACTICE.current().filter", "eligible() == Some(s.scene())", "PRACTICE.owns(*s)"][..]),
         ("worker::menu_session", &["OPENED_IN.load", "PRACTICE.current().filter(|s| s.serial() == stamp)"][..]),
         ("recorder::on_ai_frame", &["let Some(session) = scene::receipt()", "reaction_pad(session"][..]),
-        ("recorder::reaction_pad", &["scene::receipt() != Some(session)", "cpu::reaction::contribution(session", "scene::receipt() == Some(session)", "write_controller(session, controller, pad)"][..]),
+        ("recorder::reaction_pad", &["scene::receipt() != Some(session)", "cpu::controller_role(session, body.accessor)", "cpu::reaction::contribution(session", "scene::receipt() == Some(session)", "write_controller(session, controller, pad)"][..]),
         ("recorder::host_cpu", &["rr_host::cpu_controller(recording_host::take_cpu_frame)", "write_controller(session, controller, write)"][..]),
         ("recorder::write_controller", &["if scene::receipt() != Some(session) { return; }", "at(CTRL_BUTTONS).write(write.buttons)"][..]),
         ("recording_host::service", &["let Some(origin) = rr_host::Work::current()", "worker_tick", "if origin.live() { apply(&tick, origin); }"][..]),

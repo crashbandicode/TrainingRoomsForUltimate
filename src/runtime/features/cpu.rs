@@ -407,17 +407,25 @@ fn try_role_scene() -> Result<Option<Scene>, crate::runtime::compat::menu::MenuB
 
 /// All accessor-only hooks pass through current scene AND generation admission.
 pub(super) fn role_of(accessor: usize) -> Option<FighterKey> {
-    let scene = Some(role_scene()?);
-    // The selected Mash attacker belongs to its real-move plan, including while it holds P1.
+    let scene = role_scene()?;
+    available_role(scene, accessor, || with(|cpu| role_adapter::role(cpu, Some(scene), accessor)).flatten())
+}
+
+/// The AI poll already holds a practice receipt. It must leave the stock pad alone if a
+/// different game thread is updating the CPU table.
+pub(super) fn controller_role(session: crate::runtime::scene::Session, accessor: usize) -> Option<FighterKey> {
+    let scene = session.scene();
+    available_role(scene, accessor, || try_with(|cpu| cpu.roles.find(Some(scene), accessor)).flatten())
+}
+
+fn available_role(scene: Scene, accessor: usize, find: impl FnOnce() -> Option<FighterKey>) -> Option<FighterKey> {
     if unsafe { super::mashout::owns_cpu(accessor) || super::edge_juggle::controls_cpu(accessor) } {
         return None;
     }
-    with(|cpu| role_adapter::role(cpu, scene, accessor))
-        .flatten()
-        .filter(|&key| {
-            !(super::edge_juggle::suspends_cpu_settings(key)
-                || key.entry == primary_entry(scene == Some(Scene::Lobby)) && super::btt_camera::placing())
-        })
+    find().filter(|&key| {
+        !(super::edge_juggle::suspends_cpu_settings(key)
+            || key.entry == primary_entry(scene == Scene::Lobby) && super::btt_camera::placing())
+    })
 }
 
 /// Ask the game's table for every constant, once. Returns whether the table is ready. Called from the

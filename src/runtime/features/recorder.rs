@@ -469,7 +469,7 @@ unsafe fn host_cpu(session: scene::Session, controller: usize) -> bool {
 unsafe fn reaction_pad(session: scene::Session, body: Body, controller: usize) {
     if published::input_owners().any() || states::is_loading() || rr_host::roster_occupied()
         || scene::receipt() != Some(session) { return; }
-    let Some(key) = cpu::role_of(body.accessor) else { return };
+    let Some(key) = cpu::controller_role(session, body.accessor) else { return };
     let stock = Inject {
         buttons: ((controller + CTRL_BUTTONS) as *const u32).read(),
         stick_x: ((controller + CTRL_STICK_X) as *const f32).read(),
