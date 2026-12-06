@@ -246,7 +246,7 @@ pub unsafe fn on_poll(controller: usize, mapped: usize, origin: Option<crate::ru
             let hidden = if i < field::BUTTONS.len() { value & !chord_bits } else if hide { 0 } else { value };
             ((controller + offset) as *mut u32).write_volatile(hidden);
         }
-        *HIDDEN.lock() = Some((mapped, controller, kept));
+        *HIDDEN.lock() = Some((origin, mapped, controller, kept));
     }
     // Start/Stop uses the game's pause apply for Control or a non-CPU operator. Only that native
     // transaction writes operation flags. This pulse is a real Plus edge, after the TR chord stage.
@@ -277,7 +277,7 @@ static WIZARD_TOOK: AtomicU32 = AtomicU32::new(0);
 static POLLED: AtomicUsize = AtomicUsize::new(0);
 
 /// The controller fields `on_poll` changed for the mapping call, to put back when it returns.
-static HIDDEN: Mutex<Option<(usize, usize, [u32; 8])>> = Mutex::new(None);
+static HIDDEN: Mutex<Option<(crate::runtime::scene::Session, usize, usize, [u32; 8])>> = Mutex::new(None);
 
 /// The button sets and the four stick axes on_poll may change for the mapping call.
 const HIDDEN_FIELDS: [usize; 8] = {
@@ -289,8 +289,9 @@ const HIDDEN_FIELDS: [usize; 8] = {
 ///
 /// # Safety
 /// Runs right after the mapping call whose note ran `on_poll`, while that `Controller` is live.
-pub unsafe fn after_mapping(mapped: usize, controller: usize) {
-    let Some((_, _, kept)) = HIDDEN.lock().take_if(|(out, pad, _)| *out == mapped && *pad == controller) else { return };
+pub unsafe fn after_mapping(origin: crate::runtime::scene::Session, mapped: usize, controller: usize) {
+    let Some((_, _, _, kept)) = HIDDEN.lock().take_if(|(owner, out, pad, _)| (*owner, *out, *pad) == (origin, mapped, controller)) else { return };
+    if crate::runtime::scene::receipt() != Some(origin) { return; }
     for (offset, value) in HIDDEN_FIELDS.into_iter().zip(kept) {
         ((controller + offset) as *mut u32).write_volatile(value);
     }

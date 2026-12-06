@@ -106,8 +106,8 @@ fn apply() {
     let Some(pending) = PENDING.get() else { return };
     // SAFETY: this is the return of the mapping call whose note hid a chord's buttons; its Controller is live.
     let (out, slot, serial) = pending.take(&NativeTls);
-    if slot == 0 && out != 0 { unsafe { chords::after_mapping(out, pending.controller(&NativeTls)) }; }
     let Some(session) = scene::receipt().filter(|s| s.serial() as usize == serial) else { return };
+    if slot == 0 && out != 0 { unsafe { chords::after_mapping(session, out, pending.controller(&NativeTls)) }; }
     // Package 6: the controller operating the CPU (native Behavior = Control) reaches the roster cycle's operator handlers.
     if out != 0 && slot == 1 && scene::is_training() {
         let controller = pending.controller(&NativeTls);
