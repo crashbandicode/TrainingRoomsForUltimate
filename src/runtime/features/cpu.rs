@@ -558,7 +558,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
     if origin.is_none() || crate::runtime::scene::receipt() != origin { return result; }
     unsafe { super::placement::ran(a0) };
     unsafe { crate::runtime::roster::character_roster::mii_hud_portrait::hold_portrait_body(a0) };
-    unsafe { crate::runtime::macros::practice_frame_after(a0) };
+    unsafe { crate::runtime::macros::practice_frame_after(a0, origin) };
     let ready = ensure_consts();
     let _scope = HookScope::enter_hook(HookId::CpuFrame);
     if ready {

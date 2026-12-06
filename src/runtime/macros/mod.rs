@@ -102,17 +102,19 @@ pub(crate) unsafe fn frame_after(fighter: usize) {
 }
 
 /// Frame services belonging to the practice session that entered the native frame.
-pub(crate) unsafe fn practice_frame_after(fighter: usize) {
+pub(crate) unsafe fn practice_frame_after(fighter: usize, origin: Option<crate::runtime::scene::Session>) {
+    use crate::runtime::scene::receipt;
+    let Some(owner) = origin.filter(|_| receipt() == origin) else { return; };
     if fighter == 0 || !ready() { return; }
     let fighter = &mut *(fighter as *mut smash::app::Fighter);
     if let Some(module) = fighter.battle_object.module_accessor.as_mut() {
         step(23);
         {
             let _scope = HookScope::enter_hook(HookId::NamedService);
-            named_macros::hold_panel_fighter(module);
+            named_macros::hold_panel_fighter(owner, module);
         }
         step(24);
-        if crate::runtime::features::recorder::is_primary_cpu_body(module) {
+        if receipt() == origin && crate::runtime::features::recorder::is_primary_cpu_body(module) && receipt() == origin {
             step(27);
             // The facts the menu's entry points read (game reads stay in this wrapper, never on the menu worker).
             crate::runtime::ui::facts::publish_frame_facts(module);
@@ -128,10 +130,10 @@ pub(crate) unsafe fn practice_frame_after(fighter: usize) {
                 step(32);
                 diag::frame_done();
             }
-            identity::service();
-            named_macros::service_character_request();
-            crate::runtime::features::recording_host::service_switch_request();
-            replay_capture::service_reload_request();
+            if receipt() == origin { identity::service(); }
+            if receipt() == origin { named_macros::service_character_request(); }
+            if receipt() == origin { crate::runtime::features::recording_host::service_switch_request(); }
+            if receipt() == origin { replay_capture::service_reload_request(); }
         }
     }
     step(0);

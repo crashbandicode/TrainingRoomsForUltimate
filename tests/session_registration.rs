@@ -71,12 +71,32 @@ fn native_taunt_publications_do_not_cross_practice_lifetimes() {
 }
 
 #[test]
+fn native_panel_stop_returns_only_to_its_issuing_actor() {
+    fn top_level<'a>(source: &'a str, header: &str) -> &'a str {
+        let start = source.find(header).expect(header);
+        let end = source[start..].find("\n}").expect("unindented item close") + 2;
+        &source[start..start + end]
+    }
+
+    let source = include_str!("../src/runtime/macros/named_macros.rs");
+    let snippets = [
+        "#[derive(Clone, Copy, PartialEq, Eq)]\nstruct PanelStop",
+        "unsafe fn panel_stop_live(", "unsafe fn acquire_panel_stop(", "unsafe fn return_panel_stop(",
+    ].map(|header| top_level(source, header)).join("\n");
+    let model = include_str!("../src/model/practice_session.rs").split("\n#[cfg(test)]").next().unwrap();
+    let fixture = include_str!("support/session_panel_stop_runtime.rs")
+        .replace("// PRACTICE_SESSION", model)
+        .replace("// PANEL_SNIPPETS", &snippets);
+    super::roster_request_handoff::run_fixture("session-panel-stop-runtime", &fixture);
+}
+
+#[test]
 fn every_registered_participant_retires_inside_the_native_departure_barrier() {
     use Activity::*;
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     let owners: &[(Activity, &str, &[&str])] = &[
         (Recording, "Recording", &["recorder::end_practice()"]),
-        (Editors, "Editors", &["target_trace::session_clear()", "record_place::session_clear()", "named_macros::end_practice()"]),
+        (Editors, "Editors", &["target_trace::session_clear()", "record_place::session_clear()", "named_macros::end_practice(owner)"]),
         (Drills, "Drills", &["input_display::end_practice()"]),
         (Cpu, "Cpu", &["cpu::end_practice()"]),
         (States, "States", &["states::end_practice(owner)"]),
@@ -236,7 +256,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("cpu_pilot::poll_request", &["Posted { origin, request, planned }", "!PRACTICE.owns(origin)", "origin.serial() != binding.scene.key()"][..]),
         ("cpu::on_frame", &["let origin = crate::runtime::scene::receipt()", "macros::frame_before(a0)", "original(a0",
             "macros::frame_after(a0)", "if origin.is_none() || crate::runtime::scene::receipt() != origin { return result; }",
-            "macros::practice_frame_after(a0)", "fighter_frame(a0, receipt, origin)", "p1::frame(a0)"][..]),
+            "macros::practice_frame_after(a0, origin)", "fighter_frame(a0, receipt, origin)", "p1::frame(a0)"][..]),
         ("cpu::damage_multiplier_frame", &["SHIELD_ACCESS.enter", "scene::receipt() != Some(origin)", "COMMON_FILL.load",
             "field.read_volatile()", "COMMON_PARAMS.load(Ordering::Acquire) != params", "scene::receipt() != Some(origin)",
             "SHIELD_ORIGINAL.remember", "field.write_volatile(0.0)"][..]),

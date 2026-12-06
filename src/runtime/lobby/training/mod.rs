@@ -11,7 +11,7 @@ pub(crate) mod lobby;
 pub(crate) mod practice;
 
 /// The fork's `training::named_macros`: package 4's named-macro runtime (the waiting-room side the carried lobby and roster files call
-/// is `suspend_waiting`, `resume_waiting`, `suspended`, `forget_stopped_entry`, `forget_stopped_scene`, `waiting_scene_changed`).
+/// is `suspend_waiting`, `resume_waiting`, `suspended`, `forget_stopped_entry`, `waiting_scene_changed`).
 pub(crate) use crate::runtime::macros::named_macros;
 
 /// The fork's `tech` module as the lobby names it: package 2's CPU state drops the hidden-tech record of a departed body.

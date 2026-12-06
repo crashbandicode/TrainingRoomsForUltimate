@@ -37,20 +37,20 @@ impl Word {
 
 /// Keep the native write and its loan record together across a concurrent departure.
 /// A departing hook never waits. The callback holding the borrow finishes its return.
-pub(super) struct BorrowAccess(std::sync::atomic::AtomicU8);
+pub(crate) struct BorrowAccess(std::sync::atomic::AtomicU8);
 
 impl BorrowAccess {
     const BUSY: u8 = 1;
     const RETURN: u8 = 2;
 
-    pub(super) const fn new() -> Self { Self(std::sync::atomic::AtomicU8::new(0)) }
+    pub(crate) const fn new() -> Self { Self(std::sync::atomic::AtomicU8::new(0)) }
 
-    pub(super) fn enter<F: FnOnce()>(&self, restore: F) -> Option<BorrowUse<'_, F>> {
+    pub(crate) fn enter<F: FnOnce()>(&self, restore: F) -> Option<BorrowUse<'_, F>> {
         self.0.compare_exchange(0, Self::BUSY, Ordering::AcqRel, Ordering::Acquire).ok()?;
         Some(BorrowUse { access: self, restore: Some(restore) })
     }
 
-    pub(super) fn return_loan(&self, restore: impl FnOnce()) {
+    pub(crate) fn return_loan(&self, restore: impl FnOnce()) {
         if self.0.fetch_or(Self::RETURN, Ordering::AcqRel) == 0 {
             restore();
             self.0.store(0, Ordering::Release);
@@ -58,7 +58,7 @@ impl BorrowAccess {
     }
 }
 
-pub(super) struct BorrowUse<'a, F: FnOnce()> {
+pub(crate) struct BorrowUse<'a, F: FnOnce()> {
     access: &'a BorrowAccess,
     restore: Option<F>,
 }
