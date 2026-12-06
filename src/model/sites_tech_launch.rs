@@ -53,6 +53,7 @@ const fn site(name: &'static str, offset: usize) -> Site {
         offset,
         kind: SeamKind::Called,
         guard: window(offset),
+        #[cfg(not(target_os = "switch"))]
         note: "Shared tech launch native; concrete type checks remain mandatory.",
     }
 }

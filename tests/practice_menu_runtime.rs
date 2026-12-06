@@ -1040,8 +1040,10 @@ fn cpu_think_counts_follow_the_hooks_training_or_lobby_gate() {
     assert!(!before.contains("if native_training {"), "count the waiting partner on the same path");
     let (matches, reaction) = after.split_once("});").unwrap();
     assert_eq!(matches.trim(), "native_training && owns_controller(natives::fighter_entry(entry))");
-    assert!(reaction.contains("let Some(body) = matched else {\n        if native_training {"),
-        "native Training's extra-CPU reactions occur after reporting the count");
+    let admission = reaction.find("if !native_training { return; }").unwrap();
+    let extra_cpus = reaction.find("(1..8).find(").unwrap();
+    assert!(admission < extra_cpus && extra_cpus < reaction.find("reaction_pad(session").unwrap(),
+        "native Training's extra-CPU reactions occur after counting the primary");
     let bridge = src("src/runtime/bridge_state.rs");
     let count = item(&bridge, "pub fn note_ai_think(");
     assert!(count.find("practice::think_entry(practice_admission(), primary_match, matches)").unwrap()
@@ -1142,9 +1144,10 @@ fn location_editors_use_one_camera_and_cpu_session() {
     let recorder = src("src/runtime/features/recorder.rs");
     let ai = item(&recorder, "unsafe fn on_ai_frame(");
     let controller = ai.find("ENTRY_CONTROLLER_FIELD").unwrap();
-    let placement = ai.find("btt_camera::placement_pad").expect("the shared Place hold");
-    let drill = ai.find("drill_owns_pad").unwrap();
-    assert!(controller < placement && placement < drill);
+    assert!(controller < ai.find("apply_cpu_frame(session").unwrap());
+    let main_cpu = item(&recorder, "unsafe fn apply_cpu_frame(");
+    let placement = main_cpu.find("btt_camera::placement_pad").expect("the shared Place hold");
+    assert!(placement < main_cpu.find("drill_owns_pad").unwrap());
     let reset_hub = src("src/runtime/features/reset_hub.rs");
     assert!(reset_hub.contains("super::session::reset(if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed });"));
     let lifecycle = src("src/runtime/features/session.rs");

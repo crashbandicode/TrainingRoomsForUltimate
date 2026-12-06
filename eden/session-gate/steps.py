@@ -2,14 +2,23 @@
 import hashlib
 import json
 import math
+import os
 import re
+import struct
+import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from pathlib import Path
 
 import film
 import native_picker
 import routes
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import climbers_trace
+import practice_observation
 
 
 ROOT = "user/sdmc/ultimate/TrainingRooms"
@@ -69,7 +78,10 @@ def observe(ctx, provider, expected, *, after=None, cap=8):
     try:
         while True:
             ctx.check_stop()
-            data = native_picker.wait_sample(io, provider, deadline, after)
+            if provider in practice_observation.PROVIDERS:
+                data = practice_observation.observe(io, provider, max(.01, deadline - time.monotonic()), after)
+            else:
+                data = native_picker.wait_sample(io, provider, deadline, after)
             if all(data.values.get(name) == value for name, value in expected.items()):
                 return data
             if time.monotonic() >= deadline:
@@ -104,12 +116,31 @@ def save_log_offset(ctx):
 
 def new_log(offset):
     path, inode, start = offset
-    with path.open("rb") as stream:
-        st = path.stat()
-        if st.st_ino != inode or st.st_size < start:
-            raise RuntimeError("Diagnostic log rotated; this row's negative proof is incomplete")
-        stream.seek(start)
-        return stream.read().decode("utf-8", errors="replace").splitlines()
+    previous = path.with_name("practice-diagnostics.previous.log")
+    for _ in range(3):
+        try:
+            with path.open("rb") as current:
+                observed = os.fstat(current.fileno())
+                if observed.st_ino == inode:
+                    if observed.st_size < start:
+                        raise RuntimeError("Diagnostic log was truncated after the recorded offset")
+                    current.seek(start)
+                    interval = current.read()
+                    if path.stat().st_ino == inode:
+                        return interval.decode("utf-8", errors="replace").splitlines()
+                    continue
+                with previous.open("rb") as earlier:
+                    predecessor = os.fstat(earlier.fileno())
+                    if predecessor.st_ino != inode or predecessor.st_size < start:
+                        break
+                    earlier.seek(start)
+                    interval = earlier.read() + current.read()
+                    if path.stat().st_ino == observed.st_ino and previous.stat().st_ino == inode:
+                        return interval.decode("utf-8", errors="replace").splitlines()
+        except FileNotFoundError:
+            time.sleep(.04)
+    raise RuntimeError("Diagnostic generations no longer contain the complete observed interval")
+
 
 
 def install_guard(ctx, *, waiting=False):
@@ -244,7 +275,12 @@ def quit_and_return(ctx):
         # Offset is before the fresh native stage load, after the initial visit ended.
         _, hazard_inode, hazard_start = save_log_offset(ctx)
         routes.reach_training(ctx, p1="Mario", cpu="Kazuya", stage="Battlefield", cap=100)
-        save(ctx, "hazards-off-load", {"boot": active.clock[0], "inode": hazard_inode, "start": hazard_start})
+        hazard_lines = new_log((log[0], hazard_inode, hazard_start))
+        borrow = [matched[0] for line in hazard_lines if (matched := HAZARD_LOAN.search(line))
+                  and matched[1] == "borrow" and matched[3] == "0"]
+        if not borrow:
+            raise RuntimeError("The fresh native Training load did not loan the Hazards Off byte")
+        save(ctx, "hazards-off-load", {"boot": active.clock[0], "borrow": borrow[-1]})
         inactive = menu(ctx, scene="training", **RECAPTURE)
         same_boot(active, inactive)
         cue("reentry-is-idle")
@@ -253,6 +289,381 @@ def quit_and_return(ctx):
     return save(ctx, "training-quit-and-reentry", {"active": sample(active), "quit": quit_receipt,
                 "reentry": sample(inactive), "library": reopened, "log": new_log(log),
                 "files": unchanged(ctx, baseline, "training-quit")})
+
+
+def climbers_roster(ctx, *, leader=1, partner=True, newer_than=0):
+    other = 1 - leader
+    def qualifies(state):
+        roster, frames = state.get("roster", {}), state.get("roster_frames", {})
+        return (state.get("scene", {}).get("class") == "training"
+                and roster.get(other) == {"kind": 0, "nana": False}
+                and roster.get(leader) == {"kind": 75, "nana": partner}
+                and frames.get(leader, 0) > newer_than)
+    state = routes.wait_native(ctx, qualifies, fresh=("scene", "roster"), roster_entries=(0, 1), cap=8)
+    return {"scene": state["scene"], "roster": state["roster"], "roster_frames": state["roster_frames"]}
+
+
+def climbers_native_sample(ctx, leader=1):
+    state = routes.native_state(ctx, fresh=("scene", "fighters"), cap=4)
+    fighters = state.get("fighters", {})
+    if (state.get("scene", {}).get("class") != "training" or set(fighters) != {0, 1}
+            or (fighters[leader]["kind"], fighters[1 - leader]["kind"]) != (75, 0)
+            or fighters[0].get("frame") != fighters[1].get("frame")):
+        raise RuntimeError("Sample is outside the current native Mario versus Ice Climbers Training pair")
+    return {"scene": state["scene"], "fighters": fighters}
+
+
+def climbers_fixed_action(ctx, leader):
+    done, ready = Event(), Event()
+    frames = []
+    def collect():
+        try:
+            frames.append(climbers_native_sample(ctx, leader))
+        finally:
+            ready.set()
+        while not done.is_set():
+            frames.append(climbers_native_sample(ctx, leader))
+            done.wait(.04)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        observer = pool.submit(collect)
+        try:
+            if not ready.wait(5):
+                raise RuntimeError("No native Training frame before the verified pad segment")
+            if observer.done():
+                observer.result()
+            ctx.play("ice-climbers-probe")
+        finally:
+            done.set()
+            observer.result()
+    return frames
+
+
+def climbers_human(ctx):
+    routes.set_cpu(ctx, "Mario", cap=55)
+    routes.set_player(ctx, "Ice Climbers", cap=55)
+    routes.tr_close(ctx)
+    ready = menu(ctx, scene="training", open="0", **RECAPTURE)
+    roster = climbers_roster(ctx, leader=0)
+    offset = save_log_offset(ctx)
+    film.fullscreen(ctx)
+    with film.take(ctx, "s09-human-ice-climbers-baseline", cap=45, stop_after_body=True, backend="native") as cue:
+        cue("human-partner-present")
+        ctx.shot("s09-human-pair")
+        cue("human-fixed-pad-input")
+        samples = climbers_fixed_action(ctx, 0)
+        same_boot(ready, menu(ctx, scene="training", open="0", **RECAPTURE))
+        cue("human-fixed-pad-ended")
+    result = {"boot": ready.clock[0], "roster": roster, "native": samples, "raw_diagnostics": new_log(offset),
+              "leader_jab": leader_jab(samples, leader=0), "film_review": "pending"}
+    save(ctx, "s09-human-baseline", result)
+    result["timing"] = climbers_trace.measured_phase(climbers_trace.parse_phase(result["raw_diagnostics"], "human", 0))
+    result["paired_edges"] = climbers_trace.assert_fixed_phase(result["timing"])
+    save(ctx, "s09-human-baseline", result)
+    if not result["leader_jab"]:
+        raise RuntimeError("The human Ice Climbers did not produce a native grounded jab")
+    return result
+
+
+def climbers_library(ctx, old, old_active, *, role="cpu"):
+    other = "player" if role == "cpu" else "cpu"
+    root = profile(ctx) / ROOT
+    cutoff = time.monotonic() + 10
+    while time.monotonic() < cutoff:
+        current = inventory(ctx)
+        index_path = root / INDEX
+        after = json.loads(index_path.read_bytes())["active"] if index_path.is_file() else {}
+        key = after.get(role)
+        if isinstance(key, str) and re.fullmatch(r"macro-[0-9]+", key) and key != old_active.get(role):
+            recording = f"macros/{key}.json"
+            path = root / recording
+            if recording in current and recording not in old and path.is_file():
+                data = json.loads(path.read_bytes())
+                break
+        ctx.check_stop()
+        time.sleep(.10)
+    else:
+        raise RuntimeError("The recorded Ice Climbers take never became the active new saved recording")
+    words = [int(frame["buttons"]) for frame in data["frames"]]
+    edges = sum(bool(word & 1) and (previous & 1) == 0 for previous, word in zip([0] + words, words))
+    if after.get(other) != old_active.get(other) or data["start"]["fighter_kind"] != 75 or edges != 3:
+        raise RuntimeError("The active Ice Climbers take must contain exactly three native attack presses for Ice Climbers")
+    mapped = [{field: int(frame[field]) for field in ("buttons", "lstick_x", "lstick_y", "rstick_x", "rstick_y")}
+              for frame in data["frames"]]
+    with_stick = any(frame["lstick_x"] < 0 for frame in mapped)
+    if not with_stick or any(frame["lstick_y"] or frame["rstick_x"] or frame["rstick_y"] for frame in mapped):
+        raise RuntimeError("The take lacks its single-axis fixed pad motion")
+    return key, {"active": after, "file": recording, "sha256": current[recording],
+                 "attack_edges": edges, "frame_count": len(words), "mapped_frames": mapped}
+
+
+def leader_jab(frames, leader=1):
+    return any(frame["fighters"][1 - leader]["status"] == 0 and frame["fighters"][leader]["status"] == 39
+               for frame in frames)
+
+
+def climbers_playback(ctx, stopped, role, leader, persisted, cue):
+    cue("s09-playback-request")
+    playback_start = time.monotonic()
+    ctx.play("play-" + role, among=("play-cpu", "play-player"))
+    playback = observe(ctx, "tr.menu", {"scene": "training", "recording.capture.role": "",
+                                          "playback.indicator": role}, after=stopped, cap=4)
+    same_boot(stopped, playback)
+    cue("s09-native-playback")
+    until = playback_start + min(8, max(4, persisted["frame_count"] / 25))
+    frames = []
+    current = playback
+    while time.monotonic() < until:
+        ctx.check_stop()
+        frames.append(climbers_native_sample(ctx, leader))
+        if len(frames) > 2:
+            current = menu(ctx, scene="training")
+            if current.values["playback.indicator"] == "":
+                break
+        time.sleep(.04)
+    if current.values["playback.indicator"] == role:
+        ctx.play("play-" + role, among=("play-cpu", "play-player"))
+    finished = menu(ctx, scene="training", **RECAPTURE)
+    same_boot(playback, finished)
+    cue("s09-playback-ended")
+    return playback, finished, frames
+
+
+def climbers_timing(diagnostics, role, leader, control):
+    timing = {}
+    for phase, lines in diagnostics.items():
+        probe = climbers_trace.parse_phase(lines, f"{role}-{phase}", leader)
+        measured = climbers_trace.measured_phase(probe)
+        delay = climbers_trace.assert_fixed_phase(measured, control["timing"])
+        timing[phase] = {"measured": measured, "delay": delay}
+    return timing
+
+
+def climbers_player_record_play(ctx):
+    old = inventory(ctx)
+    index = profile(ctx) / ROOT / INDEX
+    old_active = json.loads(index.read_bytes()).get("active", {}) if index.is_file() else {}
+    ready = menu(ctx, scene="training", open="0", **RECAPTURE)
+    human = json.loads((Path(ctx.runner.out) / "ice-climbers-human/s09-human-baseline.json").read_bytes())
+    if human["boot"] != ready.clock[0] or "timing" not in human:
+        raise RuntimeError("P1 record/play requires the paired human baseline on this boot")
+    roster = climbers_roster(ctx, leader=0)
+    offset = save_log_offset(ctx)
+    film.fullscreen(ctx)
+    with film.take(ctx, "s09-p1-ice-climbers-record-and-play", cap=85, stop_after_body=True, backend="native") as cue:
+        capture = start_take(ctx, "player", "training")
+        same_boot(ready, capture)
+        cue("s09-native-p1-capture")
+        record = climbers_fixed_action(ctx, 0)
+        ctx.play("record-player")
+        recording_log = new_log(offset)
+        stopped = observe(ctx, "tr.menu", {"scene": "training", **RECAPTURE}, after=capture, cap=6)
+        key, persisted = climbers_library(ctx, old, old_active, role="player")
+        playback_offset = save_log_offset(ctx)
+        playback, finished, played = climbers_playback(ctx, stopped, "player", 0, persisted, cue)
+    new = inventory(ctx)
+    if new.get(persisted["file"]) != persisted["sha256"]:
+        raise RuntimeError("The selected P1 recording changed during playback")
+    log = new_log(playback_offset)
+    receipt = {"boot": ready.clock[0], "roster": roster, "take": key, "persisted": persisted,
+               "capture": sample(capture), "playback": sample(playback), "finished": sample(finished),
+               "record": record, "play": played, "phase_diagnostics": {"record": recording_log, "play": log},
+               "leader_jab": {"record": leader_jab(record, leader=0), "play": leader_jab(played, leader=0)}}
+    save(ctx, "s09-p1-record-play", receipt)
+    receipt["timing"] = climbers_timing(receipt["phase_diagnostics"], "p1", 0, human)
+    save(ctx, "s09-p1-record-play", receipt)
+    if not all(receipt["leader_jab"].values()):
+        raise RuntimeError("No native P1 jab with idle CPU during the P1 take and playback")
+    return receipt
+
+
+def climbers_record_play(ctx):
+    baseline = inventory(ctx)
+    index = profile(ctx) / ROOT / INDEX
+    old_active = json.loads(index.read_bytes()).get("active", {}) if index.is_file() else {}
+    routes.set_player(ctx, "Mario", cap=55)
+    routes.set_cpu(ctx, "Ice Climbers", cap=55)
+    routes.tr_close(ctx)
+    ready = menu(ctx, scene="training", open="0", **RECAPTURE)
+    human = json.loads((Path(ctx.runner.out) / "ice-climbers-human/s09-human-baseline.json").read_bytes())
+    if human["boot"] != ready.clock[0] or "timing" not in human:
+        raise RuntimeError("CPU record/play requires the paired human baseline on this boot")
+    roster = climbers_roster(ctx)
+    offset = save_log_offset(ctx)
+    native = {"record": [], "play": []}
+    film.fullscreen(ctx)
+    with film.take(ctx, "s09-ice-climbers-cpu-record-and-play", cap=94, stop_after_body=True, backend="native") as cue:
+        cue("ice-climbers-partner-present")
+        ctx.shot("s09-ice-climbers-pair")
+        capture = start_take(ctx, "cpu", "training")
+        same_boot(ready, capture)
+        routes.frame_advancing(ctx, frames=36, cap=5)
+        cue("s09-cpu-records-fixed-pad-input")
+        native["record"] = climbers_fixed_action(ctx, 1)
+        ctx.play("record-cpu")
+        recording_log = new_log(offset)
+        stopped = observe(ctx, "tr.menu", {"scene": "training", **RECAPTURE}, after=capture, cap=6)
+        same_boot(capture, stopped)
+        cue("s09-record-saved")
+        key, persisted = climbers_library(ctx, baseline, old_active)
+        pair = climbers_roster(ctx, newer_than=roster["roster_frames"][1])
+        playback_offset = save_log_offset(ctx)
+        playback, finished, native["play"] = climbers_playback(ctx, stopped, "cpu", 1, persisted, cue)
+    log = new_log(playback_offset)
+    after = inventory(ctx)
+    if after.get(persisted["file"]) != persisted["sha256"]:
+        raise RuntimeError("The selected CPU recording changed during playback")
+    record = {"boot": ready.clock[0], "human_baseline": "ice-climbers-human/s09-human-baseline.json",
+              "roster": roster, "roster_before_play": pair, "take": key,
+              "persisted": persisted, "capture": sample(capture), "stopped": sample(stopped),
+              "playback": sample(playback), "finished": sample(finished), "native": native,
+              "leader_jab": {phase: leader_jab(frames) for phase, frames in native.items()},
+              "phase_diagnostics": {"record": recording_log, "play": log}, "partner_film_review": "pending"}
+    save(ctx, "s09-ice-climbers-proof", record)
+    record["timing"] = climbers_timing(record["phase_diagnostics"], "cpu", 1, human)
+    save(ctx, "s09-ice-climbers-proof", record)
+    if not all(record["leader_jab"].values()):
+        raise RuntimeError("No native CPU leader jab with idle P1 during recording and playback")
+    return record
+
+
+def climbers_jab_spacing(ctx):
+    def bodies():
+        return climbers_native_sample(ctx)["fighters"]
+
+    routes.play(ctx, "reset-lra")
+    current = bodies()
+    if abs(current[1]["x"] - current[0]["x"]) > 17:
+        direction = 1 if current[0]["x"] < current[1]["x"] else -1
+        ctx.stick(direction, 0, ms=610)
+        time.sleep(.20)
+        current = bodies()
+    jumped = False
+    for _ in range(9):
+        p1, cpu = current[0], current[1]
+        dx, rise = cpu["x"] - p1["x"], cpu["y"] - p1["y"]
+        if p1["situation"] != 0 or cpu["situation"] != 0 or not (abs(rise) < 2 or 16 < rise < 30):
+            raise RuntimeError("The reaction approach lost qualified Training geometry")
+        if not jumped and 3 < abs(dx) < 15 and 16 < rise < 30:
+            jumped = True
+            ctx.press("r", 145)
+            time.sleep(.90)
+        elif abs(abs(dx) - 10) <= 2 and abs(rise) < 2 and p1["lr"] * dx > 0:
+            return {"fighters": current, "gap": abs(dx)}
+        else:
+            error = abs(dx) - 10
+            direction = 1 if dx >= 0 else -1
+            x = direction * (.55 if error >= -2 else -.45)
+            ctx.stick(x, 0, ms=min(240, max(65, int(abs(error) * 11))))
+            time.sleep(.20)
+        current = bodies()
+    raise RuntimeError("The CPU did not reach a same-floor forward-jab distance")
+
+
+def climbers_reaction(ctx):
+    keys = ("mash_state", "mash_triggers", "follow_up", "aerial_drift")
+    old = json.loads(routes._fetch_settings(ctx))["menu"]
+    fields = {key: list(old[key]) for key in keys}
+    if [len(fields[key]) for key in keys] != [30, 17, 30, 5]:
+        raise RuntimeError("Unexpected CPU settings width for the fixed Forward Air / In fixture")
+    controls = {"mash_state": [int(i == 7) for i in range(30)],
+                "mash_triggers": [int(i == 0) for i in range(17)], "follow_up": [0] * 30}
+    ready = menu(ctx, scene="training", open="0", **RECAPTURE)
+    roster = climbers_roster(ctx)
+    outcome = {"roster": roster, "boot": ready.clock[0], "settings": controls, "trials": {}}
+    film.fullscreen(ctx)
+    try:
+        with film.take(ctx, "s09-aerial-drift-reaction", cap=165, stop_after_body=True, backend="native") as cue:
+            for label, drift in (("control", [0] * 5), ("in", [0, 1, 0, 0, 0])):
+                routes.tr_settings(ctx, values={**controls, "aerial_drift": drift})
+                routes.tr_close(ctx)
+                offset = save_log_offset(ctx)
+                start = climbers_jab_spacing(ctx)
+                cue("s09-drift-" + label)
+                ctx.press("a", 60)
+                samples = []
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    samples.append(climbers_native_sample(ctx))
+                    time.sleep(.04)
+                outcome["trials"][label] = {"option": drift, "spacing": start, "native": samples,
+                                             "raw_diagnostics": new_log(offset)}
+                same_boot(ready, menu(ctx, scene="training", **RECAPTURE))
+    finally:
+        routes.tr_settings(ctx, values=fields)
+        routes.tr_close(ctx)
+        save(ctx, "s09-aerial-drift-proof", outcome)
+    for trial in outcome["trials"].values():
+        actual = trial["native"]
+        if (not any(frame["fighters"][1]["dmg"] > trial["spacing"]["fighters"][1]["dmg"] for frame in actual)
+                or not any(frame["fighters"][1]["status"] == 54 for frame in actual)):
+            raise RuntimeError("The real jab must hit CPU Ice Climbers before its Forward Air")
+    control, inward = (outcome["trials"][name] for name in ("control", "in"))
+    fighters = inward["spacing"]["fighters"]
+    sign = 1 if fighters[0]["x"] > fighters[1]["x"] else -1
+    outcome["direction_probe"] = climbers_trace.assert_aerial_drift(control["raw_diagnostics"],
+                                                                  inward["raw_diagnostics"], sign)
+    return save(ctx, "s09-aerial-drift-proof", outcome)
+
+
+def climbers_mapped_bytes(frames):
+    fields = ("buttons", "lstick_x", "lstick_y", "rstick_x", "rstick_y")
+    encoded = [struct.pack("<Ibbbb", *(frame[field] for field in fields)) for frame in frames]
+    neutral = bytes(8)
+    head = next(index for index, frame in enumerate(encoded) if frame != neutral)
+    tail = len(encoded) - next(index for index, frame in enumerate(reversed(encoded)) if frame != neutral)
+    return b"".join(encoded[head:tail])
+
+
+def climbers_solo(ctx):
+    old = inventory(ctx)
+    index = profile(ctx) / ROOT / INDEX
+    active = json.loads(index.read_bytes()).get("active", {})
+    paired = json.loads((Path(ctx.runner.out) / "ice-climbers-record-play/s09-ice-climbers-proof.json").read_bytes())
+    routes.tr_settings(ctx, values={"solo_popo_cpu": [1, 0]})
+    routes.tr_close(ctx)
+    routes.set_cpu(ctx, "Link", cap=55)
+    routes.set_cpu(ctx, "Ice Climbers", cap=55)
+    routes.tr_close(ctx)
+    ready = menu(ctx, scene="training", open="0", **RECAPTURE)
+    if paired["boot"] != ready.clock[0]:
+        raise RuntimeError("The partner absence must be on the same boot as the paired runs")
+    roster = climbers_roster(ctx, partner=False)
+    offset = save_log_offset(ctx)
+    film.fullscreen(ctx)
+    with film.take(ctx, "s09-solo-popo-fixed-take", cap=52, stop_after_body=True, backend="native") as cue:
+        cue("s09-native-partner-absent")
+        ctx.shot("s09-solo-popo")
+        capture = start_take(ctx, "cpu", "training")
+        same_boot(ready, capture)
+        routes.frame_advancing(ctx, frames=36, cap=5)
+        cue("s09-solo-fixed-pad-input")
+        samples = climbers_fixed_action(ctx, 1)
+        ctx.play("record-cpu")
+        finished = menu(ctx, scene="training", **RECAPTURE)
+        same_boot(capture, finished)
+        _, solo = climbers_library(ctx, old, active)
+        cue("s09-solo-take-committed")
+    final_roster = climbers_roster(ctx, partner=False, newer_than=roster["roster_frames"][1])
+    paired_bytes = climbers_mapped_bytes(paired["persisted"]["mapped_frames"])
+    solo_bytes = climbers_mapped_bytes(solo["mapped_frames"])
+    receipt = {"boot": ready.clock[0], "roster": roster, "final_roster": final_roster, "capture": sample(capture),
+               "finish": sample(finished), "native": samples, "solo": solo, "raw_diagnostics": new_log(offset),
+               "paired_take": paired["persisted"]["sha256"], "leader_jab": leader_jab(samples),
+               "mapped_core": {"bytes_equal": paired_bytes == solo_bytes,
+                               "paired_sha256": hashlib.sha256(paired_bytes).hexdigest(),
+                               "solo_sha256": hashlib.sha256(solo_bytes).hexdigest(),
+                               "paired_bytes": len(paired_bytes), "solo_bytes": len(solo_bytes)}}
+    save(ctx, "s09-solo-proof", receipt)
+    if not receipt["leader_jab"]:
+        raise RuntimeError("The solo leader did not execute a native jab")
+    observations = climbers_trace.parse_phase(receipt["raw_diagnostics"], "cpu-record", 1)
+    absent = [row["frame"] for row in observations if row["partner_link"] == "absent"
+              and (climbers_trace.sign_x(row["leader"]) or climbers_trace.attack(row["leader"]))]
+    if not absent or any(row["partner"] is not None for row in observations):
+        raise RuntimeError("The active solo take lacks a positive native no-partner observation")
+    receipt["active_absence_frames"] = absent
+    return save(ctx, "s09-solo-proof", receipt)
+
 
 
 def open_waiting(ctx):
@@ -302,36 +713,58 @@ def end_waiting(ctx):
                 "log": new_log(log), "files": unchanged(ctx, baseline, "waiting-depart")})
 
 
+KO_SAVE_OPTIONS = {"save_state_enable": [1, 0], "save_state_autoload": [1, 0]}
+
+
+def bound_ko_save(ctx):
+    root = profile(ctx) / ROOT
+    before = inventory(ctx)
+    ident = json.loads((root / INDEX).read_bytes()).get("bound_save") if INDEX in before else None
+    if not isinstance(ident, str) or not re.fullmatch(r"[a-z0-9_-]+", ident):
+        return None
+    relative = f"saves/{ident}.json"
+    if relative not in before:
+        return None
+    saved = json.loads((root / relative).read_bytes())
+    if not (saved.get("player") and saved.get("cpu")):
+        return None
+    return {"id": ident, "path": relative, "sha256": before[relative],
+            "player": saved["player"], "cpu": saved["cpu"]}
+
+
+def prepare_ko_save(ctx):
+    prior = menu(ctx, scene="training", open="0", **RECAPTURE)
+    routes.tr_settings(ctx, values=KO_SAVE_OPTIONS)
+    routes.tr_close(ctx)
+    offset = save_log_offset(ctx)
+    accepted = routes.chord(ctx, "tr-save")
+    deadline = time.monotonic() + 10
+    bound = bound_ko_save(ctx)
+    while bound is None and time.monotonic() < deadline:
+        ctx.check_stop()
+        time.sleep(.12)
+        bound = bound_ko_save(ctx)
+    if bound is None:
+        raise RuntimeError("Native Save did not publish a hash-checked bound two-role file")
+    scene = menu(ctx, scene="training", open="0", **RECAPTURE)
+    same_boot(prior, scene)
+    return save(ctx, "ko-native-save", {"boot": scene.clock[0], "ui": sample(scene), "bound": bound,
+                                        "settings": KO_SAVE_OPTIONS, "save_chord": accepted, "log": new_log(offset)})
+
+
 def prepare_ko(ctx):
-    # Read the exact named slot binding the native Save chord created.
-    settings = {"save_state_enable": [1, 0], "save_state_autoload": [1, 0], "shield_state": [0, 1, 0, 0],
+    settings = {**KO_SAVE_OPTIONS, "shield_state": [0, 1, 0, 0],
                 "game_speed": [int(i in (5, 8)) for i in range(16)], "stage_hazards": [0, 1]}
+    scene = menu(ctx, scene="training", open="0", **RECAPTURE)
     outset = save_log_offset(ctx)
     controls = Path(ctx.runner.out)
     baseline = json.loads((controls / "training/native-baseline.json").read_bytes())
     load = json.loads((controls / "training-quit/hazards-off-load.json").read_bytes())
+    binding = json.loads((controls / "ko-save/ko-native-save.json").read_bytes())
+    if binding["boot"] != scene.clock[0] or bound_ko_save(ctx) != binding["bound"]:
+        raise RuntimeError("Native overrides need the original hash-checked bound save from this boot")
     routes.tr_settings(ctx, values=settings)
     routes.tr_close(ctx)
-    log = save_log_offset(ctx)
-    routes.chord(ctx, "tr-save")
-    deadline = time.monotonic() + 10
-    root = profile(ctx) / ROOT
-    while True:
-        ctx.check_stop()
-        before = inventory(ctx)
-        raw = None
-        if INDEX in before:
-            raw = json.loads((root / INDEX).read_bytes()).get("bound_save")
-        if isinstance(raw, str) and re.fullmatch(r"[a-z0-9_-]+", raw) and f"saves/{raw}.json" in before:
-            bound = f"saves/{raw}.json"
-            document = json.loads((root / bound).read_bytes())
-            if document.get("player") and document.get("cpu"):
-                break
-        if time.monotonic() >= deadline:
-            raise RuntimeError("The positive-control Save did not publish a bound named file with both roles")
-        time.sleep(.2)
-    log_lines = new_log(log)
-    placed = routes.chord(ctx, "tr-load")
     routes.waiting_speed_popup(ctx, "left", 2, lambda: ctx.shot("training-original-speed"),
                                lambda: ctx.shot("training-half-speed"))
     bridge_speed = routes.native_state(ctx, fresh=("scene", "speed"))
@@ -346,14 +779,15 @@ def prepare_ko(ctx):
     main = ui(ctx, screen="main_menu")
     if main.clock[0] != load["boot"]:
         raise RuntimeError("Training StageLoad receipt belongs to another boot")
-    closed_loan = hazard_loan(new_log((log[0], load["inode"], load["start"])))
+    closed_loan = (hazard_release_for(load["borrow"], new_log(outset)) if "borrow" in load
+                   else hazard_loan(new_log((outset[0], load["inode"], load["start"]))))
     released_slot = slow_slot_release(new_log(outset))
     data = json.loads(routes._fetch_settings(ctx))
     observed = {key: data["menu"].get(key) for key in settings}
     if observed != settings:
         raise RuntimeError("Save States and Auto-load on death are not both still enabled")
-    return save(ctx, "ko-fixture", {"settings": observed, "main": sample(main), "bound": bound,
-                "save_log": log_lines, "placed": placed, "native_baseline": baseline,
+    return save(ctx, "ko-fixture", {"settings": observed, "main": sample(main), "bound": binding["bound"]["path"],
+                "binding": binding, "native_baseline": baseline,
                 "training_hazard_events": closed_loan, "training_slow_slot": released_slot,
                 "training_speed": bridge_speed.get("speed"),
                 "files": inventory(ctx)})
@@ -778,6 +1212,15 @@ def hazard_loan(lines):
             or any(event.groups()[1:3] != events[0].groups()[1:3] for event in events)):
         raise RuntimeError("Expected a same-stage Hazards Off borrow followed by release before stock entry")
     return [event[0] for event in events]
+
+
+def hazard_release_for(borrow, lines):
+    events = [match for line in lines if (match := HAZARD_LOAN.search(line))]
+    original = HAZARD_LOAN.search(borrow)
+    if (original is None or original[1] != "borrow" or original[3] != "0" or len(events) != 1
+            or events[0][1] != "release" or events[0].groups()[1:3] != original.groups()[1:3]):
+        raise RuntimeError("The recorded Training hazard borrow did not release before stock entry")
+    return [original[0], events[0][0]]
 
 
 def slow_slot_release(lines):

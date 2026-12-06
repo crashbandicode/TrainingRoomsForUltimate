@@ -27,6 +27,8 @@ pub mod practice;
 pub mod edge_juggle;
 mod placement;
 #[cfg(feature = "diag")]
+mod partner_probe;
+#[cfg(feature = "diag")]
 mod placement_probe;
 mod scrub_hold;
 pub(crate) mod target_trace;

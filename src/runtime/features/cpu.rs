@@ -671,6 +671,10 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
     let penalty_flag = konst(C::WorkFlagDisableEscapePenalty);
     let penalty_disabled = penalty_flag != UNRESOLVED && natives::is_flag(accessor, penalty_flag);
     let primary = !key.partner && key.entry == primary_entry(lobby);
+    #[cfg(feature = "diag")]
+    if primary {
+        super::partner_probe::frame(accessor, entry);
+    }
     let tech = tech_facts(accessor, status, primary);
     let speed = crate::runtime::features::game_speed::current();
     let practice_owned = super::mashout::owns_cpu(accessor)

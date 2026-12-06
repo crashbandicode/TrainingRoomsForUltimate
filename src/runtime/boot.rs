@@ -351,6 +351,8 @@ fn run_inner() {
     let notices_closure = capabilities::cross_blocked_by(Feature::Notices, &usable).is_none();
     let (recording_on, notices_on) = install_pkg4(input_delay_on && recording_closure, cpu_core_on, notices_closure, &found4, &mut written4);
     recorder::set_enabled(recording_on);
+    let partner_input_on = recording_on && capabilities::unit_usable(Feature::PartnerInput, &usable);
+    recorder::set_partner_history_verified(partner_input_on);
     let edge_juggle_on = crate::runtime::features::edge_juggle::install(
         cpu_core_on && recording_on && roster_on && capabilities::unit_usable(Feature::EdgeJuggle, &usable)
     );
@@ -505,6 +507,7 @@ fn run_inner() {
         FeatureReport { feature: "spacing_contact", installed: damage_readers.grader, reason: None, site: None },
         FeatureReport { feature: "eggs_cpu_contact", installed: damage_readers.eggs, reason: None, site: None },
         report(Feature::Recording, recording_on, None),
+        report(Feature::PartnerInput, partner_input_on, (!recording_on).then_some("recording_not_installed")),
         report(Feature::Mashout, mashout_on, mashout_reason),
         report(Feature::Notices, notices_on, None),
         report(Feature::Ui, ui_install.anchors, None),
