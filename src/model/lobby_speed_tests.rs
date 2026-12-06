@@ -992,7 +992,8 @@ fn the_lobby_path_never_writes_the_update_rate_words() {
     }
     // The entry hold writes only its context register: no write to game memory in its function or its hook.
     let hold = body("entry_hold");
-    assert!(hold.contains("hold_session()") && body("hold_session").contains("scene::receipt()"),
+    assert!(hold.contains("hold_session()") && body("hold_session").contains("FRAME_STEP.live_owner(&scene::PRACTICE, scene::receipt)")
+        && hold.contains("in_practice: scene::receipt() == Some(origin)"),
         "an armed task may outlive the mode that armed it");
     assert!(hook.contains("scene::receipt() == Some(origin)"),
         "each extra task belongs to the same live practice that started its scheduler pass");
