@@ -582,6 +582,42 @@ fn a_live_cpu_take_yields_ledge_wait_and_preserves_the_other_bodies() {
     }
 }
 
+#[test]
+fn a_cpu_take_delivers_inward_jump_and_outward_pads_through_wait_or_delay() {
+    use model::input_delay::MappedInputs;
+    use model::recording::{inject_values, CpuRoleDrive, Inject, Phase, LOCKOUT_FRAMES};
+    let inward = MappedInputs { lstick_x: -100, ..MappedInputs::NEUTRAL };
+    let jump = MappedInputs { buttons: 4, ..MappedInputs::NEUTRAL };
+    let outward = MappedInputs { lstick_x: 100, ..MappedInputs::NEUTRAL };
+    for option in [option::WAIT, option::JUMP] {
+        let (mut cpu, key) = cpu_with(settings(&[
+            ("ledge_state", ledge_row(&[usize::from(option)])), ("ledge_delay", delay_row(&[30])),
+        ]));
+        cpu.frame(key, &hanging(CLIFF_WAIT, CLIFF_CATCH, 30, true, false));
+        let primary = cpu.primary_entry();
+        for first in [inward, jump, outward] {
+            let mut drive = CpuRoleDrive::idle();
+            drive.begin();
+            for _ in 0..LOCKOUT_FRAMES {
+                assert_eq!(drive.phase(), Phase::Lockout);
+                assert!(key.driven_by_cpu_take(primary, drive.active()));
+                assert_eq!(drive.control().write, Some(Inject::NEUTRAL));
+            }
+            assert_eq!(drive.phase(), Phase::Standby);
+            assert!(key.driven_by_cpu_take(primary, drive.active()));
+            let mut player = first;
+            assert_eq!(drive.poll(&mut player), Some(first));
+            assert_eq!(player, MappedInputs::NEUTRAL);
+            assert_eq!(drive.phase(), Phase::Recording);
+            assert!(key.driven_by_cpu_take(primary, drive.active()));
+            assert_eq!(drive.control().write, Some(inject_values(first, 1)));
+            drive.stop();
+            assert!(!key.driven_by_cpu_take(primary, drive.active()));
+            assert!(!cpu.ledge_transition_term(key, CLIFF_WAIT, TERM_CLIMB, true, false));
+        }
+    }
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {
