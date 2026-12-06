@@ -215,7 +215,7 @@ unsafe fn request(origin: crate::engine::rr_host::Work, start: bool, air: bool, 
         }
         return Err("A save or restore is already in progress");
     }
-    if super::announce_load(origin.session, true, || recorder::on_owned_load(None)) {
+    if super::announce_load(origin.session, true, || recorder::on_owned_load(origin.session, None)) {
         Ok(())
     } else {
         Err(CHANGED)
