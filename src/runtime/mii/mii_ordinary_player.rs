@@ -170,7 +170,7 @@ pub(super) fn preload_pending_reason()->Option<&'static str> {
 pub(super) unsafe fn foreground(resolve:bool)->Option<Option<crate::runtime::roster::cycle_preload::Target>> {
     use crate::runtime::roster::cycle_preload::Target;
     let request=STATE.lock().request.filter(|r|!r.refresh_partners())?;
-    if !permitted_but_install() {return None;}
+    if !permitted_but_install(request.owner()) {return None;}
     // `begin` serves a press only with its owner and catalog captured; without them it waits for those, not INSTALL.
     let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={
         let s=STATE.lock();
@@ -440,14 +440,14 @@ pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,req
     }
 }
 
-unsafe fn permitted()->bool {permitted_but_install() && !INSTALL.active()}
+unsafe fn permitted(owner:Requester)->bool {permitted_but_install(owner) && !INSTALL.active()}
 /// [`permitted`] but for INSTALL: what keeps a request for anything else (`foreground`).
-unsafe fn permitted_but_install()->bool {
+unsafe fn permitted_but_install(owner:Requester)->bool {
     if super::mii_ordinary_cpu::writers_reserved(0,0) {return false;}
     mii_backend::ready() && crate::runtime::compat::common::is_ready_go()
         && !menu::captures_input() && !lobby::native_ui_busy()
         && !button_config::has_pending_request()
-        && !training::save_states::is_loading() && !training::recording_or_playback()
+        && !training::save_states::is_loading() && !super::recording_blocks(owner)
         && STATES.iter().all(|s| {let s=s.lock();s.active.is_none()&&s.pending.is_none()})
         && !portrait_render_held()
 }
@@ -738,7 +738,13 @@ unsafe fn snapshot_changed(entry:*mut u8,epoch:u64,kind:u32,current:&native::Sna
 
 #[inline(never)]
 unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
-    if !permitted() {return false;}
+    let Some(queued) = STATE.lock().request else { return false; };
+    if super::recording_blocks(queued.owner()) {
+        clear_request(queued);
+        notify(Role::Player, super::RECORDING_BUSY.into());
+        return false;
+    }
+    if !permitted(queued.owner()) {return false;}
     let pending={
         let s=STATE.lock();
         let admitted=cycle_admission(&s);
@@ -1019,7 +1025,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
             Err(reason)=>{clear_request_with_notice(request,false);note(reason);return false;}
         }
     } else { None };
-    if !permitted(){return false;}
+    if !permitted(request.owner()){return false;}
     let Some(pose)=capture_reload_pose(entry,0) else {
         clear_request(request);note("Player position not ready before reload");return false;
     };

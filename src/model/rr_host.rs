@@ -747,6 +747,11 @@ fn role_playing(role: Role) -> bool {
     run_flag(role).load(Ordering::Acquire) || !cut_flag(role).load(Ordering::Acquire) && !role_frames(role).is_empty()
 }
 
+/// Roster admission considers the recording library, slot player and both buffered role tails.
+pub fn roster_occupied() -> bool {
+    !retiring() && (taking() || slot_running() || cpu_playback_blocks_drill() || player_playback_blocks_preview() || previewing())
+}
+
 /// A queued Play, running Recording-page CPU macro, or its still-live buffered tail.
 pub fn cpu_playback_blocks_drill() -> bool {
     !retiring() && (PLAY_CPU.load(Ordering::Acquire) || role_playing(Role::Cpu))

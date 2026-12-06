@@ -283,23 +283,30 @@ pub enum Requester {
     User,
     Practice,
     SavedCostume,
+    RecordingSwitch,
+    Clip,
+}
+
+impl Requester {
+    pub fn owns_reload(self) -> bool { matches!(self, Self::SavedCostume | Self::RecordingSwitch | Self::Clip) }
+    pub fn user_choice(self) -> bool { matches!(self, Self::User | Self::RecordingSwitch | Self::Clip) }
 }
 
 /// The CPU Character receipt of an applied CPU change: the user's choice is confirmed; a practice game's own load
 /// reports itself and gets none (it would wait behind the practice notice and show over the drill).
 pub fn cpu_receipt(original:bool,publish:bool,owner:Requester)->Option<&'static str> {
-    (owner==Requester::User).then(||bank_notice(false,publish,original))
+    owner.user_choice().then(||bank_notice(false,publish,original))
 }
 
 /// The notice of a CPU request that expired against a new menu epoch: the user's pick asks to be chosen again; a
 /// practice game's own request (Mash out's Mash Off restore) expires quietly, as its receipt does.
 pub fn expiry_notice(owner:Requester)->Option<&'static str> {
-    (owner==Requester::User).then_some("Character choice expired; select it again")
+    owner.user_choice().then_some("Character choice expired; select it again")
 }
 
 /// Whether an applied CPU change becomes the persisted CPU Character choice: the same owner rule as the receipt.
 pub fn persists_selection(owner:Requester)->bool {
-    owner==Requester::User
+    owner.user_choice()
 }
 
 /// Copied values from the ordinary adapter's CURRENT all-owner/G critical section.

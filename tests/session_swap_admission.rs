@@ -33,25 +33,19 @@ fn reach(graph: &Graph, start: &str) -> BTreeSet<usize> {
 
 fn checks_recording_page_occupancy(graph: &Graph, entry: &str) {
     let reachable = reach(graph, entry);
+    // The Mii owners are declared with #[path] from character_roster. The
+    // call graph locates their functions but does not resolve that super:: edge.
     assert!(
-        reachable.iter().any(|&i| {
-            Graph::references(&graph.funcs[i])
-                .into_iter()
-                .any(|(path, _)| path.last().is_some_and(|name| name == "roster_occupied"))
-        }),
+        reachable
+            .iter()
+            .any(|&i| references(&graph.funcs[i], "recording_blocks(")),
         "{entry} can still admit a swap without checking Recording-page playback"
     );
-    assert!(
-        reachable.iter().any(|&i| {
-            Graph::references(&graph.funcs[i])
-                .into_iter()
-                .any(|(path, _)| {
-                    path.last()
-                        .is_some_and(|name| name == "recording_blocks_swap")
-                })
-        }),
-        "{entry} must apply the shared owned-reload exception"
-    );
+    let rule = &graph.funcs[function(graph, "character_roster::recording_blocks")];
+    assert!(references(
+        rule,
+        "recording_blocks_swap(owner.owns_reload(), crate::engine::rr_host::roster_occupied())"
+    ));
 }
 
 fn reaches_user_admission(graph: &Graph, entry: &str) {
@@ -101,5 +95,50 @@ fn session_swap_admission_menu_and_live_cycle_lists_recheck_playback() {
         "mii_saved_alpha::service",
     ] {
         checks_recording_page_occupancy(&graph, entry);
+    }
+}
+
+#[test]
+fn session_swap_admission_saved_mii_picks_check_library_playback() {
+    let graph = runtime();
+    let menu_close = reach(&graph, "mii_saved_alpha::menu_close");
+    for owner in [
+        "mii_ordinary_player::menu_close",
+        "mii_ordinary_cpu::menu_close",
+    ] {
+        assert!(menu_close.contains(&function(&graph, owner)));
+    }
+    checks_recording_page_occupancy(&graph, "mii_saved_alpha::menu_close");
+}
+
+#[test]
+fn session_swap_admission_preserves_owned_request_provenance() {
+    let graph = runtime();
+    for (function_key, owned_call) in [
+        (
+            "roster_requests::service",
+            "request_recording_kind(false, kind, Requester::RecordingSwitch)",
+        ),
+        (
+            "roster_requests::service",
+            "request_recording_kind(true, kind, Requester::RecordingSwitch)",
+        ),
+        (
+            "roster_requests::service",
+            "request_recording_kind(ticket & ROLE_CPU == 0, kind, Requester::Clip)",
+        ),
+        (
+            "character_roster::request_saved_costume",
+            "queue_owned(role, Selection::Direct(pick), false, true, Requester::SavedCostume)",
+        ),
+        (
+            "mii_ordinary_cpu::request_replay_intent",
+            "r.owned(Requester::RecordingSwitch)",
+        ),
+    ] {
+        assert!(
+            references(&graph.funcs[function(&graph, function_key)], owned_call),
+            "{function_key} loses {owned_call}"
+        );
     }
 }

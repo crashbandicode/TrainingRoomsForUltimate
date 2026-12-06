@@ -1170,3 +1170,6 @@ fn only_an_accepted_costume_restore_discards_the_take() {
     live[0].costume = Some(2);
     assert_eq!(restore.step(live), Step::Ready);
 }
+
+#[path = "session_swap_playback.rs"]
+mod session_swap_playback;

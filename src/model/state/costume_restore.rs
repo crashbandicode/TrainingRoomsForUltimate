@@ -1,6 +1,6 @@
 /// A state-owned palette restore interrupts a take only after roster admission.
-pub fn recording_blocks_swap(saved_costume: bool, recording: bool) -> bool {
-    recording && !saved_costume
+pub fn recording_blocks_swap(owns_reload: bool, recording: bool) -> bool {
+    recording && !owns_reload
 }
 
 pub fn admit_load_swap(request: impl FnOnce() -> bool, on_accepted: impl FnOnce()) -> bool {

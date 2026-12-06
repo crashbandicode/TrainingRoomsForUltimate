@@ -73,6 +73,7 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
 }
 
 pub(super) fn end_practice() {
+    lra_reset::RESET_OWED.clear();
     PENDING_SINCE.store(u64::MAX, Ordering::Release);
     PENDING_NOTIFIED.store(false, Ordering::Release);
 }

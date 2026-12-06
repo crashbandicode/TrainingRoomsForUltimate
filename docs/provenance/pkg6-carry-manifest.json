@@ -3264,7 +3264,7 @@
    "dest": "src/model/mii/ordinary_player.rs",
    "crate": "mii",
    "src_sha256": "602bba789924053897d816ea58b838f135f8cec49c8e955a4249d5687cf9b7d6",
-   "dest_sha256": "92eeb0ada2a341ceafc0dbfb2934d6a086674604cbd924a46c4d84b4646ec9df",
+   "dest_sha256": "ca5f0b1fe7400c4daeda808811cc047ddb4b953a09d5c6ec2c15ec7d575fb838",
    "edits": [
     {
      "table_tests": true,
@@ -3413,6 +3413,26 @@
      "old": "}\n\n/// Who asked for a CPU change. `Practice` is a practice game's own temporary fighter (Mash out's attacker and its\n/// restore of the original CPU), never the user's CPU Character choice.\n#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum Requester {\n",
      "new": "}\n\n/// The owner of a roster change. Practice games borrow the CPU, and save-state placement\n/// temporarily restores an exact palette. Only a user's choice is persisted as a roster pick.\n#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum Requester {\n",
      "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    SavedCostume,\n}",
+     "new": "    SavedCostume,\n    RecordingSwitch,\n    Clip,\n}\n\nimpl Requester {\n    pub fn owns_reload(self) -> bool { matches!(self, Self::SavedCostume | Self::RecordingSwitch | Self::Clip) }\n    pub fn user_choice(self) -> bool { matches!(self, Self::User | Self::RecordingSwitch | Self::Clip) }\n}",
+     "reason": "Preserve the original roster behavior for the recognized owner of an exact recording, clip, or costume reload."
+    },
+    {
+     "old": "(owner==Requester::User).then(||bank_notice",
+     "new": "owner.user_choice().then(||bank_notice",
+     "reason": "Preserve the original roster behavior for the recognized owner of an exact recording, clip, or costume reload."
+    },
+    {
+     "old": "(owner==Requester::User).then_some",
+     "new": "owner.user_choice().then_some",
+     "reason": "Preserve the original roster behavior for the recognized owner of an exact recording, clip, or costume reload."
+    },
+    {
+     "old": "    owner==Requester::User\n",
+     "new": "    owner.user_choice()\n",
+     "reason": "Preserve the original roster behavior for the recognized owner of an exact recording, clip, or costume reload."
     }
    ]
   },
@@ -12505,7 +12525,7 @@
    "dest": "src/runtime/p1/cpu_pilot.rs",
    "crate": "root",
    "src_sha256": "0bfe37e127df332d23e818bf2705fdf577fafbfbd5fd965a5b421d44ec35d9ed",
-   "dest_sha256": "0ad92a5a6479f8a45916c61dc345d436ec6f0d8809d5e7f829f7390c5eb67dc7",
+   "dest_sha256": "175e8968e3a85b0ad5b27a3d81c41ae6941aa4229c45d5364f2c744a4f408c3b",
    "edits": [
     {
      "old": "pub(crate) fn thinking() -> bool {\n    THINKING.load(Ordering::Acquire)\n}\n",
@@ -12741,6 +12761,261 @@
      "old": "fn clear_output() {",
      "new": "pub(super) fn clear_output() {",
      "reason": "Practice-session ownership, decision 2026-12-06."
+    },
+    {
+     "old": "//! Private, default-off native AI-as-pad and command adapter, Training and exact audited online 1v1 scope only.\n//! No operation-CPU change persists beyond the synchronous native initialization.\n//! Inert when the standalone ssbu-cpu-pilot plugin is installed (see `init`).\nuse std::convert::TryFrom;\n",
+     "new": "//! Private, default-off native AI-as-pad and command adapter, for the current Training or waiting-room practice session.\n//! No operation-CPU change persists beyond the synchronous native initialization.\n//! Inert when the standalone ssbu-cpu-pilot plugin is installed (see `init`).\nuse std::convert::TryFrom;\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "use smash::lib::lua_const::*;\n// The AI-as-pad primitives (rank ladder, pad encoding, and the native\n// qualify/ready/arm/think/release calls) come from the shared core library.\n// This module keeps the online stage session, request.json, the menu session\n// and the logging.\nuse ssbu_cpu_pilot_core::native::{self as core_native, Native};\nuse ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};\n",
+     "new": "use smash::lib::lua_const::*;\n// The AI-as-pad primitives (rank ladder, pad encoding, and the native\n// qualify/ready/arm/think/release calls) come from the shared core library.\n// This module keeps the practice receipt, request.json, the menu session\n// and the logging.\nuse ssbu_cpu_pilot_core::native::{self as core_native, Native};\nuse ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "mod pilot_core;\nuse self::pilot_core::move_observer::{MoveObserver, Observation};\nuse crate::engine::p1_session::menu_session as menu_session;\nuse crate::engine::p1_session::stage_session as stage_session;\n\n// Publication is lock-free: menu commits may hold the App lock while on_frame\n// holds STATE and asks whether the menu captures input. Never acquire STATE here.\n",
+     "new": "mod pilot_core;\nuse self::pilot_core::move_observer::{MoveObserver, Observation};\nuse crate::engine::p1_session::menu_session as menu_session;\nuse crate::model::scene::{self, session::{PRACTICE, Session}};\n\n// Publication is lock-free: menu commits may hold the App lock while on_frame\n// holds STATE and asks whether the menu captures input. Never acquire STATE here.\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "\n// The fallback's file work runs on the heartbeat (`service`), never in a hook (no heap in hooks): the hook asks for a read of\n// request.json at its old cadence and takes what the heartbeat parsed and planned; it posts its receipts to the heartbeat.\nstatic READ_WANTED: AtomicBool = AtomicBool::new(false);\nstatic POSTED: Mutex<Option<Posted>> = Mutex::new(None);\n/// The run id of the last request posted: an old request cannot re-arm a new match (the heartbeat's own).\nstatic SEEN: Mutex<Option<RunId>> = Mutex::new(None);\n",
+     "new": "\n// The fallback's file work runs on the heartbeat (`service`), never in a hook (no heap in hooks): the hook asks for a read of\n// request.json at its old cadence and takes what the heartbeat parsed and planned; it posts its receipts to the heartbeat.\nstatic READ_WANTED: AtomicU64 = AtomicU64::new(0);\nstatic POSTED: Mutex<Option<Posted>> = Mutex::new(None);\n/// The run id of the last request posted: an old request cannot re-arm a new match (the heartbeat's own).\nstatic SEEN: Mutex<Option<RunId>> = Mutex::new(None);\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "\n/// A request read, validated and planned off the hook.\nstruct Posted {\n    request: RequestFacts,\n    planned: Result<(u8, Option<u32>, Option<CommandRun>), &'static str>,\n}\n",
+     "new": "\n/// A request read, validated and planned off the hook.\nstruct Posted {\n    origin: Session,\n    request: RequestFacts,\n    planned: Result<(u8, Option<u32>, Option<CommandRun>), &'static str>,\n}\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    /// A request run's receipt, `armed` or its end; `trace` is the command trace at its end.\n    Receipt { facts: ReceiptFacts, reason: &'static str, trace: Vec<TraceRow> },\n    /// A request that ended before it armed; its planned command is freed off the hook.\n    Rejected { request: RequestFacts, reason: &'static str, stage: Option<StageSession>, command: Option<CommandRun> },\n    /// A planned command the hook did not take up.\n    Discard(CommandRun),\n}\n",
+     "new": "    /// A request run's receipt, `armed` or its end; `trace` is the command trace at its end.\n    Receipt { facts: ReceiptFacts, reason: &'static str, trace: Vec<TraceRow> },\n    /// A request that ended before it armed; its planned command is freed off the hook.\n    Rejected { request: RequestFacts, reason: &'static str, command: Option<CommandRun> },\n    /// A planned command the hook did not take up.\n    Discard(CommandRun),\n}\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    binding: Binding,\n    observed_fim_mask: u8,\n    arming_cpu_flags: ArmingFlags,\n    stage_initialization: Option<StageSession>,\n    native_rank: u8,\n    raw_frames: Option<u32>,\n    command: Option<CommandRun>,\n",
+     "new": "    binding: Binding,\n    observed_fim_mask: u8,\n    arming_cpu_flags: ArmingFlags,\n    native_rank: u8,\n    raw_frames: Option<u32>,\n    command: Option<CommandRun>,\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    observed_fim_mask: u8,\n    arming_cpu_flags: ArmingFlags,\n    native_rank: u8,\n    stage_initialization: Option<StageSession>,\n    samples: u32,\n    nonneutral: u32,\n    first_outputs: FixedList<u64, 24>,\n",
+     "new": "    observed_fim_mask: u8,\n    arming_cpu_flags: ArmingFlags,\n    native_rank: u8,\n    samples: u32,\n    nonneutral: u32,\n    first_outputs: FixedList<u64, 24>,\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "            observed_fim_mask: run.observed_fim_mask,\n            arming_cpu_flags: run.arming_cpu_flags,\n            native_rank: run.native_rank,\n            stage_initialization: run.stage_initialization,\n            samples: run.samples,\n            nonneutral: run.nonneutral,\n            first_outputs: run.first_outputs,\n",
+     "new": "            observed_fim_mask: run.observed_fim_mask,\n            arming_cpu_flags: run.arming_cpu_flags,\n            native_rank: run.native_rank,\n            samples: run.samples,\n            nonneutral: run.nonneutral,\n            first_outputs: run.first_outputs,\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "unsafe fn read<T: Copy>(address: usize) -> T {\n    crate::engine::seams::native_fields::read_unchecked(address, 0)\n}\n#[inline]\nunsafe fn write<T: Copy>(address: usize, value: T) {\n    crate::engine::seams::native_fields::write_unchecked(address, 0, value);\n}\nunsafe fn ptr(address: usize) -> Option<usize> {\n    let value: usize = read(address);\n    (value != 0 && value.is_multiple_of(8)).then_some(value)\n",
+     "new": "unsafe fn read<T: Copy>(address: usize) -> T {\n    crate::engine::seams::native_fields::read_unchecked(address, 0)\n}\nunsafe fn ptr(address: usize) -> Option<usize> {\n    let value: usize = read(address);\n    (value != 0 && value.is_multiple_of(8)).then_some(value)\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    })\n}\n\n// Never acquire STATE here, and never hold STAGE across a native call. The\n// manager task may call hooked code; a STATE -> original -> STATE cycle deadlocks.\nstatic STAGE: Mutex<Option<StageSession>> = Mutex::new(None);\nstatic STAGE_GENERATION: AtomicU64 = AtomicU64::new(0);\nstatic STAGE_CALLING: AtomicBool = AtomicBool::new(false);\n\n#[derive(Clone, Copy)]\nenum StageIntent {\n    None,\n    Request,\n    Menu,\n}\nimpl StageIntent {\n    fn enabled(self) -> bool {\n        match self {\n            Self::None => false,\n            Self::Request => true,\n            // Observe Off immediately, even before the next owned fighter tick.\n            Self::Menu => (1..=9).contains(&((MENU_DESIRED.load(Ordering::Acquire) & 15) as u8)),\n        }\n    }\n}\n\n#[derive(Clone, Copy, serde::Serialize)]\nstruct StageSnapshot {\n    phase: i32,\n",
+     "new": "    })\n}\n\n#[derive(Clone, Copy, serde::Serialize)]\nstruct StageSnapshot {\n    phase: i32,\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "        valid: ptr(service + 0xc8).map(|stage| read(stage)),\n        stage_id: read(service + 0x150),\n    }\n}\n\n#[derive(Clone, Copy)]\nstruct StageSession {\n    generation: u64,\n    binding: Binding,\n    service: usize,\n    random_address: usize,\n    random: [u8; 20],\n    initial: StageSnapshot,\n    last_phase: i32,\n    progress: stage_session::Session,\n    intent: StageIntent,\n}\n/// A stage session's evidence: written straight into a hook's diag line, or converted for a receipt on the heartbeat. The fields\n/// are the sorted keys the fork's `json!` wrote.\n#[derive(Clone, Copy)]\nstruct Evidence(StageSession);\nimpl serde::Serialize for Evidence {\n    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {\n        let s = self.0;\n        serde::Serialize::serialize(&Obj((\n            (\"activation_binding\", s.binding),\n            (\"after_phase\", s.last_phase),\n            (\"analysis_game_frames\", s.progress.frames),\n            (\"before\", s.initial),\n            (\"d0_restored_each_call\", true),\n            (\"frame_limit\", stage_session::LIMIT),\n            (\"shared_rng_restored_each_call\", true),\n            (\"status\", DebugStr(s.progress.status)),\n        )), serializer)\n    }\n}\n\nfn clear_stage() {\n    STAGE_GENERATION.fetch_add(1, Ordering::AcqRel);\n    *STAGE.lock() = None;\n}\n\nfn cancel_stage_initialization() {\n    let mut guard = STAGE.lock();\n    // Losing pilot identity must not expose the extra phase-2 manager body to\n    // shared RNG. A timeout also remains refused until the actual scene ends.\n    if let Some(session) = guard.as_mut() {\n        if session.progress.status == stage_session::Status::Pending {\n            session.progress.status = stage_session::Status::Cancelled;\n        }\n    }\n}\n\nfn stage_evidence(binding: Binding) -> Option<StageSession> {\n    let stage = *STAGE.lock();\n    stage.filter(|s| s.binding.scene == binding.scene)\n}\n\nunsafe fn random_address() -> Option<usize> {\n    let base = BASE.load(Ordering::Acquire);\n    ptr(ptr(ptr(base + 0x52c35b0)?)?).map(|state| state + 0x50)\n}\n\nunsafe fn service_address() -> Option<(usize, usize)> {\n    let owner = ptr(BASE.load(Ordering::Acquire) + 0x52b6fd8)?;\n    Some((owner, ptr(owner)?))\n}\n\nunsafe fn human_only(local: Entry, peer: Entry, service: usize) -> bool {\n    [local, peer].iter().all(|entry| {\n        (0..8).contains(&entry.slot)\n            && read::<usize>(entry.ctrl + 0x60) == 0\n            && read::<u8>(entry.ctrl + 0x70) == 0\n            && read::<u8>(entry.info + 0x92) == 0\n            && read::<u8>(service + 0x80 + entry.slot as usize) == 0\n    })\n}\n\n// Called only with a current validated online pair and a fully validated request\n// or measured menu level. first_pair and DefaultOff never call start themselves.\nunsafe fn stage_admission(\n    binding: Binding,\n    local: Entry,\n    peer: Entry,\n    n: Native,\n    intent: StageIntent,\n) -> Result<Option<StageSession>, &'static str> {\n    if binding.scene.scope != Scope::LanOnline1v1 {\n        return Ok(None);\n    }\n    let snapshot = stage_snapshot(n.service);\n    let humans = human_only(local, peer, n.service);\n    let mut guard = STAGE.lock();\n    if let Some(session) = guard.as_mut() {\n        if session.progress.status == stage_session::Status::Invalid\n            || session.binding.scene != binding.scene\n            || (session.progress.status != stage_session::Status::Ready\n                && session.binding != binding)\n            || session.service != n.service\n            || session.random_address != n.random\n            || session.initial.stage_id != snapshot.stage_id\n        {\n            return Err(\"stage_ai_identity_changed\");\n        }\n        // Never suppress RNG draws belonging to a real native CPU/subfighter.\n        if snapshot.d0 & 1 != 0 || !humans {\n            *guard = None;\n            return Ok(None);\n        }\n        session.intent = intent;\n        if session.progress.status != stage_session::Status::Cancelled {\n            return Ok(Some(*session));\n        }\n        *guard = None;\n    }\n    if snapshot.stage_id == -1 || snapshot.stage_id == 0x138 {\n        return Ok(None);\n    }\n    if let Some(progress) =\n        stage_session::Session::start(intent.enabled(), humans, snapshot.phase, snapshot.d0)\n    {\n        let session = StageSession {\n            generation: STAGE_GENERATION.fetch_add(1, Ordering::AcqRel) + 1,\n            binding,\n            service: n.service,\n            random_address: n.random,\n            random: read(n.random),\n            initial: snapshot,\n            last_phase: snapshot.phase,\n            progress,\n            intent,\n        };\n        *guard = Some(session);\n        return Ok(Some(session));\n    }\n    Ok(None)\n}\n\nunsafe fn stage_live(session: StageSession, svc: usize) -> Option<(usize, usize)> {\n    if current_scene()? != session.binding.scene {\n        return None;\n    }\n    let manager = manager()?;\n    if FighterManager::is_result_mode(manager) || FighterManager::entry_count(manager) != 2 {\n        return None;\n    }\n    let (owner, data) = service_address()?;\n    let random = random_address()?;\n    if owner != svc\n        || data != session.service\n        || random != session.random_address\n        || read::<i32>(data + 0x150) != session.initial.stage_id\n    {\n        return None;\n    }\n    // The native manager keeps running after a stock/BOID or pilot-owner change.\n    // Once initialized its RNG lease belongs to this scene/service, not a fighter.\n    if session.progress.status == stage_session::Status::Ready {\n        return Some((data, random));\n    }\n    let mask = FIM_MASK.load(Ordering::Acquire) as u8;\n    let (binding, local, peer) = pair(session.binding.scene, mask, manager).ok()?;\n    if binding != session.binding {\n        return None;\n    }\n    let n = native(local, binding.slot).ok()?;\n    (n.service == data && n.random == random && human_only(local, peer, data))\n        .then_some((data, random))\n}\n\nfn invalidate_stage(generation: u64) {\n    let mut guard = STAGE.lock();\n    if let Some(session) = guard.as_mut().filter(|s| s.generation == generation) {\n        session.progress.status = stage_session::Status::Invalid;\n    }\n    clear_output();\n}\n\n#[skyline::hook(offset = 0x30c710)]\nunsafe fn ai_process_begin(svc: usize) {\n    // A recursive call is already inside the outer call's RNG transaction.\n    if STAGE_CALLING.swap(true, Ordering::AcqRel) {\n        original!()(svc);\n        return;\n    }\n    let session = *STAGE.lock();\n    let Some(session) = session else {\n        original!()(svc);\n        STAGE_CALLING.store(false, Ordering::Release);\n        return;\n    };\n    if matches!(\n        session.progress.status,\n        stage_session::Status::Failed\n            | stage_session::Status::Cancelled\n            | stage_session::Status::Invalid\n    ) {\n        original!()(svc);\n        STAGE_CALLING.store(false, Ordering::Release);\n        return;\n    }\n    let Some((service, random)) = stage_live(session, svc) else {\n        invalidate_stage(session.generation);\n        original!()(svc);\n        STAGE_CALLING.store(false, Ordering::Release);\n        return;\n    };\n    let saved_d0: u8 = read(service + 0xd0);\n    if saved_d0 & 1 != 0 {\n        clear_stage();\n        original!()(svc);\n        STAGE_CALLING.store(false, Ordering::Release);\n        return;\n    }\n    let paused = menu_busy();\n    let action = {\n        let mut guard = STAGE.lock();\n        guard\n            .as_mut()\n            .filter(|s| s.generation == session.generation)\n            .map_or(stage_session::Action::Pass, |s| {\n                s.progress.before(s.intent.enabled(), paused)\n            })\n    };\n    if action == stage_session::Action::Pass {\n        original!()(svc);\n        STAGE_CALLING.store(false, Ordering::Release);\n        return;\n    }\n    let shared: [u8; 20] = read(random);\n    write(random, session.random);\n    // Online d1 remains set, so native process_begin rechecks stage analysis\n    // even after reaching phase 2. Maintain its AI-present input for every\n    // leased manager call, including Ready/Isolate; restore before returning.\n    write(service + 0xd0, saved_d0 | 1);\n    original!()(svc);\n    // Re-resolve owners after original: never dereference a cached service/RNG\n    // after a transition. Restore only storage that is still the live singleton.\n    let same_random = random_address() == Some(random);\n    let private = same_random.then(|| read::<[u8; 20]>(random));\n    if same_random {\n        write(random, shared);\n    }\n    let same_service = service_address() == Some((svc, service));\n    if same_service {\n        write(service + 0xd0, saved_d0);\n    }\n    let phase = same_service.then(|| read::<i32>(service + 0x1fc));\n    let mut completed = session;\n    if phase == Some(2) && action == stage_session::Action::Initialize {\n        completed.progress.status = stage_session::Status::Ready;\n    }\n    if same_service && same_random && stage_live(completed, svc).is_some() {\n        let mut guard = STAGE.lock();\n        if let Some(s) = guard\n            .as_mut()\n            .filter(|s| s.generation == session.generation)\n        {\n            s.random = private.unwrap();\n            s.last_phase = phase.unwrap();\n            if completed.progress.status == stage_session::Status::Ready {\n                // Owner cancellation cannot undo the native phase-2 transition.\n                s.progress.status = stage_session::Status::Ready;\n            } else {\n                s.progress.after(phase.unwrap());\n            }\n        }\n    } else {\n        invalidate_stage(session.generation);\n    }\n    STAGE_CALLING.store(false, Ordering::Release);\n}\n\nfn menu_busy() -> bool {\n",
+     "new": "        valid: ptr(service + 0xc8).map(|stage| read(stage)),\n        stage_id: read(service + 0x150),\n    }\n}\n\nfn menu_busy() -> bool {\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "/// is off, not installed, or paused for a menu or a playback.\npub(crate) fn emitting() -> bool {\n    installed() && EMITTING.load(Ordering::Acquire)\n}\n\npub(super) fn clear_output() {\n",
+     "new": "/// is off, not installed, or paused for a menu or a playback.\npub(crate) fn emitting() -> bool {\n    installed() && EMITTING.load(Ordering::Acquire)\n        && PRACTICE.current().is_some_and(|s| EMIT_SCENE.load(Ordering::Acquire) == s.serial())\n}\n\npub(super) fn clear_output() {\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "enum Scope {\n    #[default]\n    OfflineTraining,\n    #[serde(rename = \"lan_online_1v1\")]\n    LanOnline1v1,\n}\n\n#[derive(Clone, Copy, Debug, serde::Serialize, PartialEq, Eq)]\nstruct Scene {\n    scope: Scope,\n    initialized: bool,\n    melee: u8,\n",
+     "new": "enum Scope {\n    #[default]\n    OfflineTraining,\n    WaitingPractice,\n}\n\n#[derive(Clone, Copy, Debug, serde::Serialize, PartialEq, Eq)]\nstruct Scene {\n    session: u64,\n    scope: Scope,\n    initialized: bool,\n    melee: u8,\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "}\nimpl Scene {\n    fn key(self) -> u64 {\n        1 | (u64::from(self.scope == Scope::LanOnline1v1) << 1)\n            | (u64::from(self.initialized) << 2)\n            | (u64::from(self.melee) << 3)\n            | (u64::from(self.mode) << 11)\n    }\n}\n\n",
+     "new": "}\nimpl Scene {\n    fn key(self) -> u64 {\n        self.session\n    }\n}\n\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "}\n\nunsafe fn current_scene() -> Option<Scene> {\n    let mode = crate::runtime::lobby::game_mode::current();\n    if crate::runtime::compat::common::is_native_training_mode() {\n        return Some(Scene {\n            scope: Scope::OfflineTraining,\n            initialized: mode.is_some_and(|m| m.initialized),\n            melee: mode.map_or(0, |m| m.melee),\n            mode: mode.map_or(0, |m| m.mode),\n        });\n    }\n    let mode = mode?;\n    (mode.initialized && mode.melee == 0x0e && mode.mode == 0x07010101).then_some(Scene {\n        scope: Scope::LanOnline1v1,\n        initialized: true,\n        melee: mode.melee,\n        mode: mode.mode,\n    })\n}\n\nunsafe fn manager() -> Option<*mut smash::app::FighterManager> {\n",
+     "new": "}\n\nunsafe fn current_scene() -> Option<Scene> {\n    let session = crate::runtime::scene::receipt()?;\n    let scope = match session.scene() {\n        scene::Scene::Training => Scope::OfflineTraining,\n        scene::Scene::Lobby => Scope::WaitingPractice,\n    };\n    let mode = crate::runtime::lobby::game_mode::current()?;\n    Some(Scene { session: session.serial(), scope, initialized: mode.initialized, melee: mode.melee, mode: mode.mode })\n}\n\nunsafe fn manager() -> Option<*mut smash::app::FighterManager> {\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "\nunsafe fn pair(\n    scene: Scene,\n    mask: u8,\n    manager: *mut smash::app::FighterManager,\n) -> Result<(Binding, Entry, Entry), &'static str> {\n    // Preserve the practice loader exclusion used by the original common\n",
+     "new": "\nunsafe fn pair(\n    scene: Scene,\n    manager: *mut smash::app::FighterManager,\n) -> Result<(Binding, Entry, Entry), &'static str> {\n    // Preserve the practice loader exclusion used by the original common\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    if crate::runtime::roster::character_roster::busy() {\n        return Err(\"character_roster_loading\");\n    }\n    let (local, peer, slot) = if scene.scope == Scope::OfflineTraining {\n        (\n            entry(manager, 0)?.ok_or(\"offline_entry0_missing\")?,\n            entry(manager, 1)?.ok_or(\"offline_entry1_missing\")?,\n            0,\n        )\n    } else {\n        if mask.count_ones() != 1 {\n            return Err(\"fim_slot_not_unique\");\n        }\n        if FighterManager::entry_count(manager) != 2 {\n            return Err(\"online_not_1v1\");\n        }\n        let slot = mask.trailing_zeros() as u8;\n        let mut entries: [Option<Entry>; 2] = [None, None];\n        let mut count = 0;\n        for index in 0..8 {\n            if let Some(value) = entry(manager, index)? {\n                if count == 2 {\n                    return Err(\"online_extra_entry\");\n                }\n                entries[count] = Some(value);\n                count += 1;\n            }\n        }\n        if count != 2 {\n            return Err(\"online_entry_pair_missing\");\n        }\n        let first = entries[0].ok_or(\"online_entry_pair_missing\")?;\n        let second = entries[1].ok_or(\"online_entry_pair_missing\")?;\n        let first_matches = first.slot == i32::from(slot);\n        let second_matches = second.slot == i32::from(slot);\n        if first_matches == second_matches {\n            return Err(\"local_slot_not_unique_entry\");\n        }\n        let (local, peer) = if first_matches {\n            (first, second)\n        } else {\n            (second, first)\n        };\n        (local, peer, slot)\n    };\n    if local.boid == peer.boid {\n        return Err(\"shared_battle_object\");\n    }\n",
+     "new": "    if crate::runtime::roster::character_roster::busy() {\n        return Err(\"character_roster_loading\");\n    }\n    let peer_entry = match scene.scope {\n        Scope::OfflineTraining => 1,\n        Scope::WaitingPractice => i32::from(crate::model::cpu::role::LOBBY_CPU_ENTRY),\n    };\n    let local = entry(manager, 0)?.ok_or(\"practice_player_missing\")?;\n    let peer = entry(manager, peer_entry)?.ok_or(\"practice_cpu_missing\")?;\n    let slot = 0;\n    if local.boid == peer.boid {\n        return Err(\"shared_battle_object\");\n    }\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    clear_output();\n    FIM_MASK.store(0, Ordering::Release);\n    reject_pending(state, \"scene_exit\");\n    clear_stage();\n    if let Some(run) = state.active.take() {\n        unsafe {\n            finish(run, None, \"scene_exit\");\n",
+     "new": "    clear_output();\n    FIM_MASK.store(0, Ordering::Release);\n    reject_pending(state, \"scene_exit\");\n    if let Some(run) = state.active.take() {\n        unsafe {\n            finish(run, None, \"scene_exit\");\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    json!({\"run\":request.run,\"event\":reason,\n        \"scope\":request.scope,\"binding\":run.binding,\"observed_fim_mask\":run.observed_fim_mask,\n        \"arming_cpu_flags\":run.arming_cpu_flags,\"emit\":request.emit,\"native_rank\":run.native_rank,\n        \"stage_initialization\":run.stage_initialization.map(Evidence),\n        \"samples\":run.samples,\"nonneutral\":run.nonneutral,\"first_outputs\":&*run.first_outputs,\n        \"start_x\":run.start.p1_x,\"end_x\":run.end.p1_x,\n        \"start_damage\":run.start.p1_damage,\"end_damage\":run.end.p1_damage,\n",
+     "new": "    json!({\"run\":request.run,\"event\":reason,\n        \"scope\":request.scope,\"binding\":run.binding,\"observed_fim_mask\":run.observed_fim_mask,\n        \"arming_cpu_flags\":run.arming_cpu_flags,\"emit\":request.emit,\"native_rank\":run.native_rank,\n        \"stage_initialization\":null,\n        \"samples\":run.samples,\"nonneutral\":run.nonneutral,\"first_outputs\":&*run.first_outputs,\n        \"start_x\":run.start.p1_x,\"end_x\":run.end.p1_x,\n        \"start_damage\":run.start.p1_damage,\"end_damage\":run.end.p1_damage,\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "}\n\n#[inline(never)] // stream/stack, as `receipt_value`\nfn rejected_value(request: RequestFacts, reason: &str, stage: Option<StageSession>) -> serde_json::Value {\n    json!({\"run\":request.run,\"event\":reason,\"scope\":request.scope,\n        \"armed\":false,\"samples\":0,\"stage_initialization\":stage.map(Evidence)})\n}\n\nfn write_receipt(run: RunId, reason: &str, value: &serde_json::Value) {\n",
+     "new": "}\n\n#[inline(never)] // stream/stack, as `receipt_value`\nfn rejected_value(request: RequestFacts, reason: &str) -> serde_json::Value {\n    json!({\"run\":request.run,\"event\":reason,\"scope\":request.scope,\n        \"armed\":false,\"samples\":0,\"stage_initialization\":null})\n}\n\nfn write_receipt(run: RunId, reason: &str, value: &serde_json::Value) {\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    if dropped > 0 {\n        crate::engine::compat::logging::diagnostic(format_args!(\"[CpuPilot] receipts_dropped={dropped} (outbox full)\"));\n    }\n    if READ_WANTED.swap(false, Ordering::AcqRel) {\n        read_request();\n    }\n}\n\n",
+     "new": "    if dropped > 0 {\n        crate::engine::compat::logging::diagnostic(format_args!(\"[CpuPilot] receipts_dropped={dropped} (outbox full)\"));\n    }\n    let wanted = READ_WANTED.swap(0, Ordering::AcqRel);\n    if let Some(origin) = PRACTICE.current().filter(|s| s.serial() == wanted) {\n        read_request(origin);\n    }\n}\n\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "            Outgoing::Receipt { facts, reason, trace } => {\n                return Some((facts.request.run, reason, receipt_value(&facts, reason, &trace)));\n            }\n            Outgoing::Rejected { request, reason, stage, command } => {\n                drop(command);\n                return Some((request.run, reason, rejected_value(request, reason, stage)));\n            }\n            Outgoing::Discard(command) => drop(command),\n        }\n",
+     "new": "            Outgoing::Receipt { facts, reason, trace } => {\n                return Some((facts.request.run, reason, receipt_value(&facts, reason, &trace)));\n            }\n            Outgoing::Rejected { request, reason, command } => {\n                drop(command);\n                return Some((request.run, reason, rejected_value(request, reason)));\n            }\n            Outgoing::Discard(command) => drop(command),\n        }\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "\n/// Read, validate and plan a new request (one whose run id differs from the last one posted) for the hook to take.\n#[inline(never)] // stream/stack, as `receipt_value`\nfn read_request() {\n    let Some((request, kind)) = request() else { return };\n    let Some(run) = RunId::of(&request.run) else { return };\n    {\n",
+     "new": "\n/// Read, validate and plan a new request (one whose run id differs from the last one posted) for the hook to take.\n#[inline(never)] // stream/stack, as `receipt_value`\nfn read_request(origin: Session) {\n    let Some((request, kind)) = request() else { return };\n    let Some(run) = RunId::of(&request.run) else { return };\n    {\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    };\n    // SAFETY: `plan` reads the game's rank table under the main base `init` validated (static data, any thread).\n    let planned = unsafe { plan(kind, &request.run) };\n    let replaced = POSTED.lock().replace(Posted { request: facts, planned });\n    drop(replaced);\n}\n\n",
+     "new": "    };\n    // SAFETY: `plan` reads the game's rank table under the main base `init` validated (static data, any thread).\n    let planned = unsafe { plan(kind, &request.run) };\n    let replaced = POSTED.lock().replace(Posted { origin, request: facts, planned });\n    drop(replaced);\n}\n\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "        ..\n    }) = state.pending_request.take()\n    {\n        let stage = state.observed_binding.and_then(stage_evidence);\n        post(Outgoing::Rejected { request, reason, stage, command });\n    }\n}\n\n",
+     "new": "        ..\n    }) = state.pending_request.take()\n    {\n        post(Outgoing::Rejected { request, reason, command });\n    }\n}\n\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    state.polls = state.polls.wrapping_add(1);\n    if state.polls % 60 == 1 {\n        // The heartbeat reads the file (`service`); the hook takes what it planned.\n        READ_WANTED.store(true, Ordering::Release);\n    }\n    let Some(Posted { request, planned }) = POSTED.try_lock().and_then(|mut posted| posted.take()) else {\n        return;\n    };\n    if request.scope != binding.scene.scope\n        || request.local_slot.is_some_and(|slot| slot != binding.slot)\n    {\n        if let Ok((_, _, Some(command))) = planned {\n",
+     "new": "    state.polls = state.polls.wrapping_add(1);\n    if state.polls % 60 == 1 {\n        // The heartbeat reads the file (`service`); the hook takes what it planned.\n        READ_WANTED.store(binding.scene.key(), Ordering::Release);\n    }\n    let Some(Posted { origin, request, planned }) = POSTED.try_lock().and_then(|mut posted| posted.take()) else {\n        return;\n    };\n    if !PRACTICE.owns(origin) || origin.serial() != binding.scene.key()\n        || request.scope != binding.scene.scope\n        || request.local_slot.is_some_and(|slot| slot != binding.slot)\n    {\n        if let Ok((_, _, Some(command))) = planned {\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "            peer: entry_details(peer),\n            service_slot_operation: read::<u8>(n.service + 0x80 + usize::from(n.slot & 7)),\n        },\n        stage_initialization: stage_evidence(binding),\n        native_rank: rank,\n        raw_frames,\n        command,\n",
+     "new": "            peer: entry_details(peer),\n            service_slot_operation: read::<u8>(n.service + 0x80 + usize::from(n.slot & 7)),\n        },\n        native_rank: rank,\n        raw_frames,\n        command,\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    let Some(manager) = manager() else {\n        clear_output();\n        reject_pending(&mut state, \"identity_changed\");\n        cancel_stage_initialization();\n        if let Some(run) = state.active.take() {\n            finish(run, None, \"identity_changed\");\n        }\n",
+     "new": "    let Some(manager) = manager() else {\n        clear_output();\n        reject_pending(&mut state, \"identity_changed\");\n        if let Some(run) = state.active.take() {\n            finish(run, None, \"identity_changed\");\n        }\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "        return;\n    };\n    let mask = FIM_MASK.load(Ordering::Acquire) as u8;\n    let pair = pair(scene, mask, manager);\n    let (binding, local, peer) = match pair {\n        Ok(pair) => pair,\n        Err(reason) => {\n            clear_output();\n            reject_pending(&mut state, \"identity_changed\");\n            cancel_stage_initialization();\n            if let Some(run) = state.active.take() {\n                finish(run, None, \"identity_changed\");\n            }\n            gate(\n",
+     "new": "        return;\n    };\n    let mask = FIM_MASK.load(Ordering::Acquire) as u8;\n    let pair = pair(scene, manager);\n    let (binding, local, peer) = match pair {\n        Ok(pair) => pair,\n        Err(reason) => {\n            clear_output();\n            reject_pending(&mut state, \"identity_changed\");\n                if let Some(run) = state.active.take() {\n                finish(run, None, \"identity_changed\");\n            }\n            gate(\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    {\n        // A new object/slot/pointer pair must acquire fresh ownership evidence,\n        // even if result/scope transitions happened between observed callbacks.\n        if scene.scope == Scope::OfflineTraining {\n            state.scene = None;\n            reset_admission(&mut state, Some(scene), false);\n        } else {\n            clear_output();\n            FIM_MASK.store(0, Ordering::Release);\n            reject_pending(&mut state, \"identity_changed\");\n            cancel_stage_initialization();\n            if let Some(run) = state.active.take() {\n                finish(run, None, \"identity_changed\");\n            }\n            state.observed_binding = None;\n        }\n        gate(\n            &mut state,\n            \"pair_identity_changed\",\n",
+     "new": "    {\n        // A new object/slot/pointer pair must acquire fresh ownership evidence,\n        // even if result/scope transitions happened between observed callbacks.\n        state.scene = None;\n        reset_admission(&mut state, Some(scene), false);\n        gate(\n            &mut state,\n            \"pair_identity_changed\",\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "                .is_ok_and(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot)\n        {\n            reject_pending(&mut state, \"identity_changed\");\n            cancel_stage_initialization();\n            finish(run, native.ok(), \"identity_changed\");\n            gate(\n                &mut state,\n                \"binding_changed\",\n",
+     "new": "                .is_ok_and(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot)\n        {\n            reject_pending(&mut state, \"identity_changed\");\n                finish(run, native.ok(), \"identity_changed\");\n            gate(\n                &mut state,\n                \"binding_changed\",\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "        Err(reason) => {\n            clear_output();\n            reject_pending(&mut state, \"identity_changed\");\n            cancel_stage_initialization();\n            gate(&mut state, reason, || Obj(((\"binding\", binding),)));\n            return;\n        }\n    };\n",
+     "new": "        Err(reason) => {\n            clear_output();\n            reject_pending(&mut state, \"identity_changed\");\n                gate(&mut state, reason, || Obj(((\"binding\", binding),)));\n            return;\n        }\n    };\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "            || Obj(((\"binding\", binding),)),\n        );\n        return;\n    }\n    if scene.scope == Scope::LanOnline1v1 {\n        // A validated request can now authorize initialization while phase is 1.\n        // GO/menu/identity guards still precede polling, as in the original path.\n        poll_request(&mut state, binding, n);\n        let request_owner = state.pending_request.is_some()\n            || state\n                .active\n                .as_ref()\n                .is_some_and(|run| matches!(&run.source, RunSource::Request(_)));\n        let menu_level = state\n            .menu\n            .observe(MENU_DESIRED.load(Ordering::Acquire), request_owner);\n        let intent = if request_owner {\n            StageIntent::Request\n        } else if let Some(level) = menu_level {\n            match measured_ranks(level) {\n                Ok(_) => StageIntent::Menu,\n                Err(reason) => {\n                    gate(&mut state, reason, || Obj(((\"menu_level\", level),)));\n                    StageIntent::None\n                }\n            }\n        } else {\n            StageIntent::None\n        };\n        match stage_admission(binding, local, peer, n, intent) {\n            Ok(Some(session)) if session.progress.status == stage_session::Status::Failed => {\n                clear_output();\n                reject_pending(&mut state, \"stage_ai_not_ready\");\n                gate(&mut state, \"stage_ai_not_ready\", || Evidence(session));\n                return;\n            }\n            Err(reason) => {\n                reject_pending(&mut state, reason);\n                if let Some(run) = state.active.take() {\n                    finish(run, None, \"identity_changed\");\n                }\n                clear_stage();\n                clear_output();\n                gate(&mut state, reason, || Obj(((\"binding\", binding),)));\n                return;\n            }\n            Ok(Some(session)) if session.progress.status == stage_session::Status::Pending => {\n                clear_output();\n                gate(&mut state, \"stage_ai_pending\", || Evidence(session));\n                return;\n            }\n            // ready() below remains the sole native AI readiness gate. This\n            // snapshot is carried into the armed and final request receipts.\n            _ => {}\n        }\n    }\n    let cpu = peer.module;\n    // Native AI may be inactive at DEAD/REBIRTH. Let an already commanding\n",
+     "new": "            || Obj(((\"binding\", binding),)),\n        );\n        return;\n    }\n    let cpu = peer.module;\n    // Native AI may be inactive at DEAD/REBIRTH. Let an already commanding\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    gate(\n        &mut state,\n        \"admission_ready\",\n        || Obj(((\"binding\", binding), (\"fim_mask\", mask), (\"stage_initialization\", stage_evidence(binding).map(Evidence)))),\n    );\n    if scene.scope == Scope::OfflineTraining {\n        // Preserve offline request polling after every original ready gate.\n        poll_request(&mut state, binding, n);\n    }\n    if let Some(plan) = state.pending_request.take() {\n        state.active = Some(arm(plan, (binding, local, peer, mask), n, module));\n    }\n",
+     "new": "    gate(\n        &mut state,\n        \"admission_ready\",\n        || Obj(((\"binding\", binding), (\"fim_mask\", mask))),\n    );\n    poll_request(&mut state, binding, n);\n    if let Some(plan) = state.pending_request.take() {\n        state.active = Some(arm(plan, (binding, local, peer, mask), n, module));\n    }\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "            run.first_outputs.push(decision);\n        }\n    }\n    // Recheck ownership after native think; FIM can observe another slot concurrently.\n    if run.binding.scene.scope == Scope::LanOnline1v1\n        && FIM_MASK.load(Ordering::Acquire) != 1usize << run.binding.slot\n    {\n        let run = state.active.take().unwrap();\n        finish(run, Some(n), \"identity_changed\");\n        return;\n    }\n    EMIT_SLOT.store(usize::from(run.binding.slot), Ordering::Release);\n",
+     "new": "            run.first_outputs.push(decision);\n        }\n    }\n    if current_scene() != Some(run.binding.scene) {\n        let run = state.active.take().unwrap();\n        finish(run, None, \"scene_exit\");\n        return;\n    }\n    EMIT_SLOT.store(usize::from(run.binding.slot), Ordering::Release);\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "    if let Some(state) = state_guard.as_mut() {\n        reset_admission(state, scene, result);\n    }\n    // Observe only exact online battle scope, never waiting practice or results.\n    if scene.is_some_and(|s| s.scope == Scope::LanOnline1v1)\n        && !result\n        && (0..8).contains(&player_idx)\n    {\n        FIM_MASK.fetch_or(1usize << player_idx, Ordering::AcqRel);\n    } else if scene.is_none() || result || scene.is_some_and(|s| s.scope != Scope::LanOnline1v1) {\n        FIM_MASK.store(0, Ordering::Release);\n    }\n    if let Some(state) = state_guard.as_mut() {\n        // This proves FIM reaches the feature even if an upstream fighter-hook\n",
+     "new": "    if let Some(state) = state_guard.as_mut() {\n        reset_admission(state, scene, result);\n    }\n    if player_idx == 0 && scene.is_some() && !result {\n        FIM_MASK.store(1, Ordering::Release);\n    }\n    if let Some(state) = state_guard.as_mut() {\n        // This proves FIM reaches the feature even if an upstream fighter-hook\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "        clear_output();\n        return;\n    };\n    let mask = FIM_MASK.load(Ordering::Acquire);\n    if scene.scope == Scope::LanOnline1v1 && mask.count_ones() != 1 {\n        clear_output();\n        if let Some(mut state) = STATE.try_lock() {\n            reject_pending(&mut state, \"identity_changed\");\n            cancel_stage_initialization();\n            if let Some(run) = state.active.take() {\n                finish(run, None, \"identity_changed\");\n            }\n        }\n        return;\n    }\n    if menu_busy() {\n        clear_output();\n        if let Some(mut state) = STATE.try_lock() {\n",
+     "new": "        clear_output();\n        return;\n    };\n    if menu_busy() {\n        clear_output();\n        if let Some(mut state) = STATE.try_lock() {\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "        clear_output();\n        return;\n    }\n    if !(0..8).contains(&player_idx) || EMIT_SLOT.load(Ordering::Acquire) != player_idx as usize {\n        return;\n    }\n    if scene.scope == Scope::LanOnline1v1 && mask != 1usize << player_idx {\n        clear_output();\n        return;\n    }\n    if EMITTING.load(Ordering::Acquire) {\n        const _: () = assert!(std::mem::size_of::<MappedInputs>() == 8);\n        *out = std::mem::transmute::<u64, MappedInputs>(PENDING.load(Ordering::Acquire));\n    }\n",
+     "new": "        clear_output();\n        return;\n    }\n    if player_idx != 0 || EMIT_SLOT.load(Ordering::Acquire) != 0 {\n        return;\n    }\n    if emitting() {\n        const _: () = assert!(std::mem::size_of::<MappedInputs>() == 8);\n        *out = std::mem::transmute::<u64, MappedInputs>(PENDING.load(Ordering::Acquire));\n    }\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "/// runs in `main` before `init` (WP-B). Shadow until the group is flipped: the body checks in `init`\n/// still decide.\nconst SEAMS: &[&str] = &[\n    \"cpu_pilot.ai_process_begin\",\n    \"cpu_pilot.ai_think\",\n    \"cpu_pilot.ai_set_rank\",\n    \"cpu_pilot.ai_reset\",\n",
+     "new": "/// runs in `main` before `init` (WP-B). Shadow until the group is flipped: the body checks in `init`\n/// still decide.\nconst SEAMS: &[&str] = &[\n    \"cpu_pilot.ai_think\",\n    \"cpu_pilot.ai_set_rank\",\n    \"cpu_pilot.ai_reset\",\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "        ));\n        return;\n    }\n    // Body bytes remain stable even after the existing set_cpu_controls hook installs.\n    let expected: &[(usize, &[u8])] = &[\n        (0x6b8420, &[0xa8, 0x03, 0x00, 0xb4, 0x95, 0x2e, 0x40, 0xf9]),\n        (0x2da1a0, &[0xf6, 0x57, 0x15, 0xa9, 0xf4, 0x4f, 0x16, 0xa9]),\n        // Owned 13.0.5 ELF, process_begin +0x30; beyond hook-patched entry bytes.\n        (\n            0x30c740,\n            &[\n                0x08, 0x24, 0x40, 0x39, 0x68, 0x94, 0x02, 0x34, 0x08, 0x00, 0x40, 0xf9, 0x09, 0xfd,\n                0x41, 0xb9,\n            ],\n        ),\n    ];\n    let legacy = expected.iter().all(|&(offset, bytes)| {\n        let stock =\n",
+     "new": "        ));\n        return;\n    }\n    // Validate the native AI functions used by the practice adapter.\n    let expected: &[(usize, &[u8])] = &[\n        (0x6b8420, &[0xa8, 0x03, 0x00, 0xb4, 0x95, 0x2e, 0x40, 0xf9]),\n        (0x2da1a0, &[0xf6, 0x57, 0x15, 0xa9, 0xf4, 0x4f, 0x16, 0xa9]),\n    ];\n    let legacy = expected.iter().all(|&(offset, bytes)| {\n        let stock =\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "        return;\n    }\n    BASE.store(base, Ordering::Release);\n    skyline::install_hooks!(ai_process_begin);\n    crate::engine::compat::logging::diagnostic(format_args!(\"[CpuPilot] offline_probe_ready\"));\n}\n",
+     "new": "        return;\n    }\n    BASE.store(base, Ordering::Release);\n    crate::engine::compat::logging::diagnostic(format_args!(\"[CpuPilot] offline_probe_ready\"));\n}\n",
+     "reason": "Bind the integrated pilot and every file request to the practice receipt. Remove real-match stage initialization and its native hook."
+    },
+    {
+     "old": "\nfn menu_busy() -> bool {\n    use crate::{engine::rr_host, model::recording::{fallback_waits, RecorderUse}};\n    let recorder = match (rr_host::slot_running(), rr_host::taking()) {\n        (true, _) => RecorderUse::Playback,\n        (false, true) => RecorderUse::Take,\n        (false, false) => RecorderUse::Idle,\n",
+     "new": "\nfn menu_busy() -> bool {\n    use crate::{engine::rr_host, model::recording::{fallback_waits, RecorderUse}};\n    let recorder = match (rr_host::slot_running() || rr_host::cpu_playback_blocks_drill() || rr_host::player_playback_blocks_preview(), rr_host::taking()) {\n        (true, _) => RecorderUse::Playback,\n        (false, true) => RecorderUse::Take,\n        (false, false) => RecorderUse::Idle,\n",
+     "reason": "Remove obsolete online-hook descriptions and clear the pilot read request at retirement."
+    },
+    {
+     "old": "    fallback_waits(menu, recorder)\n}\n\n/// Whether `init` installed the pilot's hook (the main base is set only after the guards passed and the hook went in).\npub(crate) fn installed() -> bool {\n    BASE.load(Ordering::Acquire) != 0\n}\n",
+     "new": "    fallback_waits(menu, recorder)\n}\n\n/// Whether the integrated adapter owns practice P1 and its native calls passed validation.\npub(crate) fn installed() -> bool {\n    BASE.load(Ordering::Acquire) != 0\n}\n",
+     "reason": "Remove obsolete online-hook descriptions and clear the pilot read request at retirement."
+    },
+    {
+     "old": "        && PRACTICE.current().is_some_and(|s| EMIT_SCENE.load(Ordering::Acquire) == s.serial())\n}\n\npub(super) fn clear_output() {\n    EMITTING.store(false, Ordering::Release);\n    PENDING.store(0, Ordering::Release);\n    EMIT_SLOT.store(usize::MAX, Ordering::Release);\n",
+     "new": "        && PRACTICE.current().is_some_and(|s| EMIT_SCENE.load(Ordering::Acquire) == s.serial())\n}\n\npub(super) fn end_practice() {\n    READ_WANTED.store(0, Ordering::Release);\n    clear_output();\n}\n\nfn clear_output() {\n    EMITTING.store(false, Ordering::Release);\n    PENDING.store(0, Ordering::Release);\n    EMIT_SLOT.store(usize::MAX, Ordering::Release);\n",
+     "reason": "Remove obsolete online-hook descriptions and clear the pilot read request at retirement."
+    },
+    {
+     "old": "    }\n    let peer_entry = match scene.scope {\n        Scope::OfflineTraining => 1,\n        Scope::WaitingPractice => i32::from(crate::model::cpu::role::LOBBY_CPU_ENTRY),\n    };\n    let local = entry(manager, 0)?.ok_or(\"practice_player_missing\")?;\n    let peer = entry(manager, peer_entry)?.ok_or(\"practice_cpu_missing\")?;\n",
+     "new": "    }\n    let peer_entry = match scene.scope {\n        Scope::OfflineTraining => 1,\n        Scope::WaitingPractice => crate::model::cpu::role::LOBBY_CPU_ENTRY,\n    };\n    let local = entry(manager, 0)?.ok_or(\"practice_player_missing\")?;\n    let peer = entry(manager, peer_entry)?.ok_or(\"practice_cpu_missing\")?;\n",
+     "reason": "Remove obsolete online-hook descriptions and clear the pilot read request at retirement."
+    },
+    {
+     "old": "        return;\n    }\n    let scene = current_scene();\n    let mut state = STATE.lock();\n    let result = scene.is_some() && result_mode() == Some(true);\n    reset_admission(&mut state, scene, result);\n",
+     "new": "        return;\n    }\n    let scene = current_scene();\n    // Only the game-frame callback owns STATE. The input callback uses try_lock.\n    let mut state = STATE.lock();\n    let result = scene.is_some() && result_mode() == Some(true);\n    reset_admission(&mut state, scene, result);\n",
+     "reason": "Remove obsolete online-hook descriptions and clear the pilot read request at retirement."
+    },
+    {
+     "old": "        Err(reason) => {\n            clear_output();\n            reject_pending(&mut state, \"identity_changed\");\n                if let Some(run) = state.active.take() {\n                finish(run, None, \"identity_changed\");\n            }\n            gate(\n",
+     "new": "        Err(reason) => {\n            clear_output();\n            reject_pending(&mut state, \"identity_changed\");\n            if let Some(run) = state.active.take() {\n                finish(run, None, \"identity_changed\");\n            }\n            gate(\n",
+     "reason": "Remove obsolete online-hook descriptions and clear the pilot read request at retirement."
+    },
+    {
+     "old": "                .is_ok_and(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot)\n        {\n            reject_pending(&mut state, \"identity_changed\");\n                finish(run, native.ok(), \"identity_changed\");\n            gate(\n                &mut state,\n                \"binding_changed\",\n",
+     "new": "                .is_ok_and(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot)\n        {\n            reject_pending(&mut state, \"identity_changed\");\n            finish(run, native.ok(), \"identity_changed\");\n            gate(\n                &mut state,\n                \"binding_changed\",\n",
+     "reason": "Remove obsolete online-hook descriptions and clear the pilot read request at retirement."
+    },
+    {
+     "old": "        Err(reason) => {\n            clear_output();\n            reject_pending(&mut state, \"identity_changed\");\n                gate(&mut state, reason, || Obj(((\"binding\", binding),)));\n            return;\n        }\n    };\n",
+     "new": "        Err(reason) => {\n            clear_output();\n            reject_pending(&mut state, \"identity_changed\");\n            gate(&mut state, reason, || Obj(((\"binding\", binding),)));\n            return;\n        }\n    };\n",
+     "reason": "Remove obsolete online-hook descriptions and clear the pilot read request at retirement."
+    },
+    {
+     "old": "    }\n}\n\n/// Seam-table rows (`native_seams::rows_a1`, group `cpu_pilot`): the one hook this module installs and\n/// the three game functions ssbu-cpu-pilot-core's `native` calls (think, set_rank, AI reset). The core\n/// library leaves the version and 64-byte guards to its host (`core/src/native.rs`); the version guard\n/// runs in `main` before `init` (WP-B). Shadow until the group is flipped: the body checks in `init`\n/// still decide.\nconst SEAMS: &[&str] = &[\n    \"cpu_pilot.ai_think\",\n    \"cpu_pilot.ai_set_rank\",\n",
+     "new": "    }\n}\n\n/// Native functions used by the practice adapter.\nconst SEAMS: &[&str] = &[\n    \"cpu_pilot.ai_think\",\n    \"cpu_pilot.ai_set_rank\",\n",
+     "reason": "Remove obsolete online-hook descriptions and clear the pilot read request at retirement."
     }
    ]
   },
@@ -13917,7 +14192,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "d61dd301ec24e38e0bb14ac76ed7b9ed37c00019ba44eb98b8120cd143b749c8",
+   "dest_sha256": "3f76fe5b61dfd755e5e84f5248830d7de176584be65cfe2d6d770d66091ee397",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -16215,6 +16490,81 @@
      "old": "    } else if training::recording_or_playback() {\n        Some(\"Finish recording or playback before swapping\")",
      "new": "    } else if crate::model::state::costume_restore::recording_blocks_swap(saved_costume, training::recording_or_playback()) {\n        Some(\"Finish recording or playback before swapping\")",
      "reason": "Operator ruling 00:26:20Z: an accepted SavedCostume load discards the take; a refused load and ordinary swap preserve it."
+    },
+    {
+     "old": "\nfn retry_editor_return(role: Role, kind: u32) -> bool {\n    let Some(target) = EDITOR_RETURN.lock().observe(role as usize, kind) else { return false; };\n    let accepted = match role {\n        Role::Player => request_player_kind(target),\n        Role::Cpu => request_cpu_kind(target),\n    };\n    if accepted {\n        EDITOR_RETURN.lock().accepted(role as usize, target);\n    }\n",
+     "new": "\nfn retry_editor_return(role: Role, kind: u32) -> bool {\n    let Some(target) = EDITOR_RETURN.lock().observe(role as usize, kind) else { return false; };\n    let accepted = request_owned_kind(role, target, Requester::Clip);\n    if accepted {\n        EDITOR_RETURN.lock().accepted(role as usize, target);\n    }\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "\n#[derive(Clone, Copy, Debug, PartialEq)]\nstruct Scope {\n    mode: u32,\n    owner: u32,\n}\n",
+     "new": "\n#[derive(Clone, Copy, Debug, PartialEq)]\nstruct Scope {\n    session: crate::runtime::scene::Session,\n    mode: u32,\n    owner: u32,\n}\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "}\n\nfn user_form_pick(requester: Requester, look: FighterLook) -> bool {\n    requester == Requester::User && look.fighter.form().is_some()\n}\n\nfn resolve_form_palette(role: Role, look: FighterLook, inherited: u8) -> Option<u8> {\n",
+     "new": "}\n\nfn user_form_pick(requester: Requester, look: FighterLook) -> bool {\n    requester.user_choice() && look.fighter.form().is_some()\n}\n\nfn resolve_form_palette(role: Role, look: FighterLook, inherited: u8) -> Option<u8> {\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "}\n\n/// Placement excludes all swaps. The preceding palette phase admits only its own request.\nfn state_blocks_roster(restores_costume: bool) -> bool {\n    training::save_states::is_loading() || (training::save_states::costume_pending() && !restores_costume)\n}\n",
+     "new": "}\n\n/// Placement excludes all swaps. The preceding palette phase admits only its own request.\nconst RECORDING_BUSY: &str = \"Finish recording or playback before swapping\";\n\nfn recording_blocks(owner: Requester) -> bool {\n    crate::model::state::costume_restore::recording_blocks_swap(owner.owns_reload(), crate::engine::rr_host::roster_occupied())\n}\n\nfn state_blocks_roster(restores_costume: bool) -> bool {\n    training::save_states::is_loading() || (training::save_states::costume_pending() && !restores_costume)\n}\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "    scope_with(role, || lobby::active())\n}\nfn scope_with(role: Role, read_active: impl FnOnce() -> bool) -> Option<Scope> {\n    let mode = game_mode::current()?;\n    if !mode.initialized {\n        return None;\n    }\n    if mode.melee == 0x20 && mode.mode == 0x04040000 {\n        Some(Scope {\n            mode: mode.mode,\n            owner: role as u32,\n        })\n    } else if read_active() {\n        Some(Scope {\n            mode: mode.mode,\n            owner: if role == Role::Player { 0 } else { 4 },\n        })\n",
+     "new": "    scope_with(role, || lobby::active())\n}\nfn scope_with(role: Role, read_active: impl FnOnce() -> bool) -> Option<Scope> {\n    let session = crate::runtime::scene::receipt()?;\n    let mode = game_mode::current()?;\n    if !mode.initialized {\n        return None;\n    }\n    if mode.melee == 0x20 && mode.mode == 0x04040000 {\n        Some(Scope {\n            session,\n            mode: mode.mode,\n            owner: role as u32,\n        })\n    } else if read_active() {\n        Some(Scope {\n            session,\n            mode: mode.mode,\n            owner: if role == Role::Player { 0 } else { 4 },\n        })\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "    // FAIL 2: a user's request leaves one line on every path, including the ones that drop it.\n    let refresh = matches!(selection, Selection::RefreshPartners);\n    let saved_costume = owner == Requester::SavedCostume;\n    let user = !restoring && !refresh && owner == Requester::User;\n    if !admitted(role.enabled_with(&read_menu), once, refresh) {\n        if user {\n            trace!(\"[CharacterRoster] request ignored role={:?} selection={:?}: this role's roster cycle is off\", role, selection);\n",
+     "new": "    // FAIL 2: a user's request leaves one line on every path, including the ones that drop it.\n    let refresh = matches!(selection, Selection::RefreshPartners);\n    let saved_costume = owner == Requester::SavedCostume;\n    let user = !restoring && !refresh && owner.user_choice();\n    if !admitted(role.enabled_with(&read_menu), once, refresh) {\n        if user {\n            trace!(\"[CharacterRoster] request ignored role={:?} selection={:?}: this role's roster cycle is off\", role, selection);\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "    };\n    let occupied = if busy() {\n        Some(crate::engine::mii::ordinary_cpu::SWAP_BUSY_NOTICE)\n    } else if crate::model::state::costume_restore::recording_blocks_swap(saved_costume, training::recording_or_playback()) {\n        Some(\"Finish recording or playback before swapping\")\n    } else if state_blocks_roster(saved_costume) {\n        Some(\"Wait for the save-state restore to finish\")\n    } else if lobby::native_ui_busy() {\n",
+     "new": "    };\n    let occupied = if busy() {\n        Some(crate::engine::mii::ordinary_cpu::SWAP_BUSY_NOTICE)\n    } else if recording_blocks(owner) {\n        Some(RECORDING_BUSY)\n    } else if state_blocks_roster(saved_costume) {\n        Some(\"Wait for the save-state restore to finish\")\n    } else if lobby::native_ui_busy() {\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "    }\n    // A newer request takes the place of one still waiting.\n    if let Some(replaced) = state.pending {\n        clip_dropped(role, replaced.selection, !replaced.restoring && replaced.requester == Requester::User);\n    }\n    state.pending = Some(Request {\n        scope,\n",
+     "new": "    }\n    // A newer request takes the place of one still waiting.\n    if let Some(replaced) = state.pending {\n        clip_dropped(role, replaced.selection, !replaced.restoring && replaced.requester.user_choice());\n    }\n    state.pending = Some(Request {\n        scope,\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "}\npub fn request_cpu_kind_in(context: &CpuRequestContext, kind: u32) -> bool {\n    request_cpu_kind_with(kind, |fighter| {\n        queue_admitted_with(Role::Cpu, Selection::direct(fighter), false, false, Requester::User, || context.menu, || context.scope)\n    })\n}\nfn request_cpu_kind_with(kind: u32, enqueue_fighter: impl FnOnce(TrioFighter) -> Admission) -> bool {\n",
+     "new": "}\npub fn request_cpu_kind_in(context: &CpuRequestContext, kind: u32) -> bool {\n    request_cpu_kind_with(kind, |fighter| {\n        queue_admitted_with(Role::Cpu, Selection::direct(fighter), false, false, Requester::RecordingSwitch, || context.menu, || context.scope)\n    })\n}\nfn request_cpu_kind_with(kind: u32, enqueue_fighter: impl FnOnce(TrioFighter) -> Admission) -> bool {\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "/// (that setting keeps the plugin from cycling P1 on its own; it is not changed).\n/// True when a loader accepted the request; otherwise its notice says why.\npub fn request_player_kind(kind: u32) -> bool {\n    let Some(fighter) = TrioFighter::from_kind(kind) else {\n        return false;\n    };\n    if state_for(Role::Player).lock().pending.is_some() {\n        return false;\n    }\n    matches!(queue_admitted(Role::Player, Selection::direct(fighter), false, true), Admission::Accepted | Admission::Superseded)\n}\n\n/// The clip editor's B (`roster_requests`): a user's direct request for `kind` that still waits, with no load begun for\n/// it, is removed. False when there is none: the roster has begun, dropped or never held it.\npub(crate) fn withdraw_direct(player: bool, kind: u32) -> bool {\n    let mut state = state_for(if player { Role::Player } else { Role::Cpu }).lock();\n    let waits = state.pending.is_some_and(|request| !request.restoring && request.requester == Requester::User\n        && matches!(request.selection, Selection::Direct(fighter) if fighter.kind() == kind));\n    if waits {\n        state.pending = None;\n",
+     "new": "/// (that setting keeps the plugin from cycling P1 on its own; it is not changed).\n/// True when a loader accepted the request; otherwise its notice says why.\npub fn request_player_kind(kind: u32) -> bool {\n    request_owned_kind(Role::Player, kind, Requester::User)\n}\n\npub(super) fn request_owned_kind(role: Role, kind: u32, owner: Requester) -> bool {\n    let Some(fighter) = TrioFighter::from_kind(kind) else {\n        return false;\n    };\n    if state_for(role).lock().pending.is_some() {\n        return false;\n    }\n    matches!(queue_owned(role, Selection::direct(fighter), false, role == Role::Player, owner), Admission::Accepted | Admission::Superseded)\n}\n\n/// The clip editor's B (`roster_requests`): a user's direct request for `kind` that still waits, with no load begun for\n/// it, is removed. False when there is none: the roster has begun, dropped or never held it.\npub(crate) fn withdraw_direct(player: bool, kind: u32) -> bool {\n    let mut state = state_for(if player { Role::Player } else { Role::Cpu }).lock();\n    let waits = state.pending.is_some_and(|request| !request.restoring && request.requester.user_choice()\n        && matches!(request.selection, Selection::Direct(fighter) if fighter.kind() == kind));\n    if waits {\n        state.pending = None;\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "                crate::runtime::roster::kirby_hats::fighter_committed(role as usize, active.target.kind());\n            }\n            publish_partners(role, active.forms);\n            let requester = if active.requester == Requester::User { live_owner(role, active.target.kind()) } else { active.requester };\n            role.sync_selection(active.target, requester);\n            mii_hud_portrait::before_refresh(entry, owner, active.target.kind());\n            refresh_hud(entry, owner, active.target.kind());\n",
+     "new": "                crate::runtime::roster::kirby_hats::fighter_committed(role as usize, active.target.kind());\n            }\n            publish_partners(role, active.forms);\n            let requester = if active.requester.user_choice() { live_owner(role, active.target.kind()) } else { active.requester };\n            role.sync_selection(active.target, requester);\n            mii_hud_portrait::before_refresh(entry, owner, active.target.kind());\n            refresh_hud(entry, owner, active.target.kind());\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "    }\n    let mut state = state_for(role).lock();\n    let refresh = matches!(request.selection, Selection::RefreshPartners);\n    let user_request = !request.restoring && request.requester == Requester::User;\n    if request.epoch != state.epoch || scope(role) != Some(request.scope) || !admitted(role.enabled(), request.once, refresh) {\n        state.pending = None;\n        clip_dropped(role, request.selection, user_request);\n",
+     "new": "    }\n    let mut state = state_for(role).lock();\n    let refresh = matches!(request.selection, Selection::RefreshPartners);\n    let user_request = !request.restoring && request.requester.user_choice();\n    if request.epoch != state.epoch || scope(role) != Some(request.scope) || !admitted(role.enabled(), request.once, refresh) {\n        state.pending = None;\n        clip_dropped(role, request.selection, user_request);\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "    }\n    state.pending = None;\n    let current = ready_kind(entry, owner);\n    if menu::captures_input()\n        || lobby::native_ui_busy()\n        || button_config::has_pending_request()\n        || training::save_states::is_loading()\n        || training::recording_or_playback()\n        || current.is_none()\n    {\n        drop(state);\n",
+     "new": "    }\n    state.pending = None;\n    let current = ready_kind(entry, owner);\n    if recording_blocks(request.requester) {\n        drop(state);\n        if !request.restoring { notify(role, RECORDING_BUSY.into()); }\n        clip_dropped(role, request.selection, user_request);\n        return;\n    }\n    if menu::captures_input()\n        || lobby::native_ui_busy()\n        || button_config::has_pending_request()\n        || training::save_states::is_loading()\n        || current.is_none()\n    {\n        drop(state);\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "        if request.scope.waiting() {\n            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, target.kind());\n        }\n        let requester = if request.requester == Requester::User { live_owner(role, target.kind()) } else { request.requester };\n        role.sync_selection(target, requester);\n        if persists_selection(requester) {\n            notify_selection(role, target, slot);\n",
+     "new": "        if request.scope.waiting() {\n            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, target.kind());\n        }\n        let requester = if request.requester.user_choice() { live_owner(role, target.kind()) } else { request.requester };\n        role.sync_selection(target, requester);\n        if persists_selection(requester) {\n            notify_selection(role, target, slot);\n",
+     "reason": "Require the current practice receipt and recording-owner admission for every roster request and its final native handoff."
+    },
+    {
+     "old": "pub(super) fn request_owned_kind(role: Role, kind: u32, owner: Requester) -> bool {",
+     "new": "pub(super) fn request_recording_kind(player: bool, kind: u32, owner: Requester) -> bool {\n    request_owned_kind(if player { Role::Player } else { Role::Cpu }, kind, owner)\n}\n\nfn request_owned_kind(role: Role, kind: u32, owner: Requester) -> bool {",
+     "reason": "The recording mailbox identifies the role and the origin of its reload."
     }
    ]
   },
@@ -26206,7 +26556,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "32f3136e52fccfa8bad523b0f20637047694fce6e625b0ebf9c45f679441034e",
+   "dest_sha256": "7d3a861ef0876181f5e318fcc6f1f3975d9287bb897e6f40d566702fa6d67200",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -27634,6 +27984,46 @@
      "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
      "old": "    let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={\n        let s=STATE.lock();\n        let (Some(o),Some(catalog),false)=(s.owner.as_ref(),s.catalog.as_ref(),s.departed) else {return None;};\n        let identity=o.live.target.publish(o.origin_saved).map_or(\n            Identity::Fighter(logical_kind(&o.expected)),|c|Identity::Saved(c.canonical()));\n        let live=if o.live.cursor.is_none() && o.live.target==Target::ORIGINAL {Live::Original}\n            else {Live::Numbered {identity,cursor:o.live.cursor}};\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            o.origin.original_kind,o.origin_saved,live,Arc::clone(catalog),s.restore,o.live.cursor)\n    };\n",
      "new": "    let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={\n        let s=STATE.lock();\n        let (Some(o),Some(catalog),false)=(s.owner.as_ref(),s.catalog.as_ref(),s.departed) else {return None;};\n        let live=cycle_live(o.live,o.origin_saved,o.origin.original_kind,logical_kind(&o.expected));\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            o.origin.original_kind,o.origin_saved,live,Arc::clone(catalog),s.restore,o.live.cursor)\n    };\n"
+    },
+    {
+     "old": "if blocker(false).is_some()",
+     "new": "if blocker(false,request.owner()).is_some()",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "unsafe fn begin_blocker()->Option<Blocker> {blocker(true)}",
+     "new": "unsafe fn begin_blocker(owner:Requester)->Option<Blocker> {blocker(true,owner)}",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "unsafe fn blocker(install:bool)->Option",
+     "new": "unsafe fn blocker(install:bool,owner:Requester)->Option",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "else if training::recording_or_playback()",
+     "new": "else if super::recording_blocks(owner)",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "unsafe fn permitted()->bool {begin_blocker().is_none()}",
+     "new": "unsafe fn permitted(owner:Requester)->bool {begin_blocker(owner).is_none()}",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "    let blocker=begin_blocker();",
+     "new": "    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        refuse_request(queued, super::RECORDING_BUSY);\n        notify(Role::Cpu, super::RECORDING_BUSY.into());\n        return false;\n    }\n    let blocker=begin_blocker(queued.owner());",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "if !permitted(){return false;}",
+     "new": "if !permitted(request.owner()){return false;}",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "    if s.request.is_some() {s.reload_wait=ReloadWait::NEW;s.replay_result=None;true}",
+     "new": "    s.request=s.request.map(|r|r.owned(Requester::RecordingSwitch));\n    if s.request.is_some() {s.reload_wait=ReloadWait::NEW;s.replay_result=None;true}",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
     }
    ]
   },
@@ -28637,7 +29027,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "0b1aa2460927db966f1eee23f1052d264c61c823f6b1f0efa2c61d0a2cf1e7b2",
+   "dest_sha256": "9436287dbdb275aa7d5cc952279a0552cff552d88118c76cdb395cdb21c34f9d",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -30005,6 +30395,36 @@
      "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
      "old": "    let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={\n        let s=STATE.lock();\n        let (Some(o),Some(catalog))=(s.owner.as_ref(),s.catalog.as_ref()) else {return None;};\n        let identity=o.active.map_or(Identity::Fighter(logical_kind(&o.expected)),|c|Identity::Saved(c.canonical()));\n        let live=if at_origin(&o.origin,&o.expected,o.active,o.origin_saved,o.cursor) {Live::Original}\n            else {Live::Numbered {identity,cursor:o.cursor}};\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            o.origin.original_kind,o.origin_saved,live,Arc::clone(catalog),s.restore,o.cursor)\n    };\n",
      "new": "    let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={\n        let s=STATE.lock();\n        let (Some(o),Some(catalog))=(s.owner.as_ref(),s.catalog.as_ref()) else {return None;};\n        let live=cycle_live(&o.origin,&o.expected,o.active,o.origin_saved,o.cursor,logical_kind(&o.expected));\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            o.origin.original_kind,o.origin_saved,live,Arc::clone(catalog),s.restore,o.cursor)\n    };\n"
+    },
+    {
+     "old": "    if !permitted_but_install() {return None;}",
+     "new": "    if !permitted_but_install(request.owner()) {return None;}",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "unsafe fn permitted()->bool {permitted_but_install() && !INSTALL.active()}",
+     "new": "unsafe fn permitted(owner:Requester)->bool {permitted_but_install(owner) && !INSTALL.active()}",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "unsafe fn permitted_but_install()->bool",
+     "new": "unsafe fn permitted_but_install(owner:Requester)->bool",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "!training::recording_or_playback()",
+     "new": "!super::recording_blocks(owner)",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "    if !permitted() {return false;}\n    let pending",
+     "new": "    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        clear_request(queued);\n        notify(Role::Player, super::RECORDING_BUSY.into());\n        return false;\n    }\n    if !permitted(queued.owner()) {return false;}\n    let pending",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "if !permitted(){return false;}",
+     "new": "if !permitted(request.owner()){return false;}",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
     }
    ]
   },
@@ -30067,7 +30487,7 @@
    "dest": "src/runtime/mii/mii_saved_alpha.rs",
    "crate": "root",
    "src_sha256": "11c19c8277d129eeb64184454664d43c1a1fa00a2ea086c79667923de78649a8",
-   "dest_sha256": "a71bd3fbe69d788fb659e21c64175b230f91d3a72326cdc23e55da4ceb049b50",
+   "dest_sha256": "c0256687e7496df75449511bcb2a75d575f911d2c583b21d6dee413537324705",
    "edits": [
     {
      "old": "pub(super) fn init(base: usize) {",
@@ -30427,6 +30847,21 @@
      "old": "        &descriptor,\n        pose,\n    );\n    true\n",
      "new": "        &descriptor,\n        pose,\n        None, // The saved-Mii publisher already staged the native descriptor.\n    );\n    true\n",
      "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "            if i == 0 && super::mii_ordinary_player::menu_close",
+     "new": "            if super::recording_blocks(Requester::User) {\n                notify(if i == 0 { Role::Player } else { Role::Cpu }, super::RECORDING_BUSY.into());\n                continue;\n            }\n            if i == 0 && super::mii_ordinary_player::menu_close",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "        && !training::recording_or_playback()",
+     "new": "        && !super::recording_blocks(Requester::User)",
+     "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "old": "    if unified(i) || !permitted(i)\n",
+     "new": "    if super::recording_blocks(Requester::User) {\n        let mut state = ALPHA.lock();\n        let refused = state.intent[i].take().is_some();\n        refresh_work(&state);\n        drop(state);\n        if refused { notify(if i == 0 { Role::Player } else { Role::Cpu }, super::RECORDING_BUSY.into()); }\n        return false;\n    }\n    if unified(i) || !permitted(i)\n",
+     "reason": "Release the practice slot using its still-valid native owner; expire pending resets and reject stale roster intents."
     }
    ]
   },

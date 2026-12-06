@@ -49,6 +49,7 @@ mod role_adapter;
 static DEPARTED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn end_practice() {
+    unsafe { release_shield_multiplier(); }
     DEPARTED.store(true, Ordering::Release);
     forget_player_position();
 }
@@ -602,7 +603,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
     let current_frame = receipt.is_some_and(|receipt|
         with(|cpu| role_adapter::current_frame(cpu, scene_now, receipt)).unwrap_or(false));
     if entry == 0 {
-        // Also outside Training: leaving it restores the game's multiplier.
+        // A disabled override returns the borrowed parameter within practice.
         damage_multiplier_frame(training);
         // rc.13 Taunts: also outside Training, where it publishes "deny nothing".
         taunt_frame(fighter, accessor, training && current_frame);
@@ -1176,12 +1177,16 @@ pub unsafe fn cpu_quake_pos_hook(accessor: usize, kind: i32, pos: *const [f32; 3
 
 /// The game's `CommonParams` object, captured when the game fills it from its parameter file (0 until then).
 static COMMON_PARAMS: AtomicUsize = AtomicUsize::new(0);
+// The native fill callback invalidates a loan before the game's next object is populated.
+// Bit 32 distinguishes an original value of zero from no loan.
+static SHIELD_ORIGINAL: AtomicU64 = AtomicU64::new(0);
 
 /// Inline hook on the `mov x19, x0` of the function that fills `CommonParams`: x0 is the object.
 #[skyline::hook(offset = sites_pkg2::COMMON_PARAMS_FILL_OFFSET, inline)]
 pub unsafe fn cpu_common_params_hook(ctx: &mut skyline::hooks::InlineCtx) {
     let _scope = HookScope::enter();
     let params = ctx.registers[0].x() as usize;
+    SHIELD_ORIGINAL.store(0, Ordering::Release);
     COMMON_PARAMS.store(params, Ordering::Release);
     cpu_event!("common_params object={params:#x}");
 }
@@ -1240,20 +1245,29 @@ pub unsafe fn cpu_camera_setup_hook(unused: usize, values: *const [f32; 3]) {
     write_camera_centre(manager, centre);
 }
 
-/// Once per frame (the player entry's frame): the shield damage multiplier, 0.0 while Training is active and
-/// the shield is Infinite, otherwise the game's own value, also outside Training (SPEC-cpu-05 section 4).
+/// Return only the value this session borrowed, while the native owner is current.
+unsafe fn release_shield_multiplier() {
+    let original = SHIELD_ORIGINAL.swap(0, Ordering::AcqRel);
+    let params = COMMON_PARAMS.load(Ordering::Acquire);
+    if original == 0 || params == 0 { return; }
+    let field = (params + sites_pkg2::SHIELD_DAMAGE_MUL_FIELD) as *mut f32;
+    if field.read_volatile() == 0.0 {
+        field.write_volatile(f32::from_bits(original as u32));
+    }
+}
+
 unsafe fn damage_multiplier_frame(training: bool) {
     let params = COMMON_PARAMS.load(Ordering::Acquire);
-    if params == 0 {
-        return;
-    }
+    if params == 0 { return; }
     let field = (params + sites_pkg2::SHIELD_DAMAGE_MUL_FIELD) as *mut f32;
     let current = field.read_volatile();
-    if let Some(Some(want)) = with(|cpu| cpu.damage_multiplier(training, current)) {
-        if want != current {
-            field.write_volatile(want);
-            cpu_event!("shield_damage_mul write={want:.3} was={current:.3} training={training}");
-        }
+    let infinite = with(|cpu| cpu.settings.shield_state == crate::model::cpu::settings::ShieldMode::Infinite);
+    if !training || infinite != Some(true) {
+        release_shield_multiplier();
+    } else if current != 0.0 {
+        SHIELD_ORIGINAL.store((1 << 32) | u64::from(current.to_bits()), Ordering::Release);
+        field.write_volatile(0.0);
+        cpu_event!("shield_damage_mul write=0 was={current:.3} training=true");
     }
 }
 

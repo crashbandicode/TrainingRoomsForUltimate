@@ -3,9 +3,7 @@
 //! declared roster and lobby facades. Switch only.
 //!
 //! The fallback runs only while the standalone CPU pilot plugin is ABSENT (decision Q11, the fork's handoff design): with the pilot
-//! present nothing is installed and P1 is driven once, by the pilot. The hook is the carried seam row `cpu_pilot.ai_process_begin`
-//! (`main+0x30c710`, guarded by `seam_install::gate`); the game calls the carried code makes through `smash::` are guarded by the
-//! rows of `sites_pkg6` and of packages 2-4 (`tests/pkg6_smash_calls.rs`).
+//! present, the external pilot retains ownership. The fallback uses the existing practice frame and input callbacks.
 
 use smash::app::BattleObjectModuleAccessor;
 
@@ -20,7 +18,7 @@ use crate::runtime::ui::state::PILOT_PRESENT;
 
 pub(crate) mod cpu_pilot;
 
-pub(crate) fn end_practice() { cpu_pilot::clear_output(); }
+pub(crate) fn end_practice() { cpu_pilot::end_practice(); }
 
 /// Number of rows of `sites_pkg6`.
 pub(crate) const N: usize = SITES.len();

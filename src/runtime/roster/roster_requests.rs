@@ -11,6 +11,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crate::model::drop_ring::DropRing;
+use crate::engine::mii::ordinary_player::Requester;
 use crate::runtime::scene::{Session, PRACTICE};
 
 const PLAYER: u64 = 0;
@@ -220,10 +221,10 @@ pub(crate) fn service() {
         }
         let kind = payload as u32;
         match what {
-            CPU => _ = super::character_roster::request_cpu_kind(kind),
-            PLAYER => _ = super::character_roster::request_player_kind(kind),
+            CPU => _ = super::character_roster::request_recording_kind(false, kind, Requester::RecordingSwitch),
+            PLAYER => _ = super::character_roster::request_recording_kind(true, kind, Requester::RecordingSwitch),
             PLAYER_REPLIED => {
-                let queued = super::character_roster::request_player_kind(kind);
+                let queued = super::character_roster::request_recording_kind(true, kind, Requester::RecordingSwitch);
                 REPLIES.push([stamp, u64::from(kind), u64::from(queued)]);
                 replied = true;
             }
@@ -236,8 +237,7 @@ pub(crate) fn service() {
                 let asked = CLIP_REPLY.load(Ordering::Acquire);
                 if asked & TICKET == ticket && step(ticket, &[ASKED], ADMITTED) {
                     let kind = (asked >> 32) as u32;
-                    let queued = if ticket & ROLE_CPU == 0 { super::character_roster::request_player_kind(kind) }
-                        else { super::character_roster::request_cpu_kind(kind) };
+                    let queued = super::character_roster::request_recording_kind(ticket & ROLE_CPU == 0, kind, Requester::Clip);
                     if !queued { step(ticket, &[ADMITTED], REFUSED); }
                 }
                 replied = true;

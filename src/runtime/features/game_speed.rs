@@ -581,9 +581,9 @@ fn release_lobby_slot() {
     if keeper.held().is_none() {
         return;
     }
-    // The practice P1's destroy comes while the mode words are still the waiting room (Eden rc8b-qp2: the release
-    // 2.3 s before the match scene); a clear after the scene left the practice writes nothing, as `lobby_frame`.
-    let in_practice = scene::lobby_term();
+    // Admission has closed at departure. Only the same native waiting room and the
+    // keeper's exact table and slot contents allow release of its borrowed slot.
+    let in_practice = scene::waiting_room_now();
     let table = if in_practice { slow_table(base) } else { 0 };
     let mut native = NativeTable(table);
     let bytes: Option<&mut dyn Bytes> = if in_practice && field::object(table) { Some(&mut native) } else { None };
