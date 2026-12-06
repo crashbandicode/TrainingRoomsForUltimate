@@ -884,3 +884,18 @@ fn waiting_panel_reentry_does_not_write_the_next_row_or_read_the_retired_panel()
         assert_eq!(applied.as_slice(), if may_read_panel { &[0, 1][..] } else { &[0][..] });
     }
 }
+
+#[test]
+fn the_pilot_rank_returns_to_a_surviving_practice_controller_only() {
+    let pilot = include_str!("../src/runtime/p1/cpu_pilot.rs");
+    let start = pilot.find("#[derive(Clone, Copy)]\nstruct PilotVisit").unwrap();
+    let end = pilot[start..].find("unsafe fn finish(").unwrap() + start;
+    let depart = pilot.split_once("pub(super) fn end_practice(").unwrap().1.split_once("\n}").unwrap().0;
+    let depart = format!("fn end_practice({depart}\n}}");
+    let fixture = include_str!("support/pilot_rank_lifetime.rs")
+        .replace("// ACTUAL_VISIT_AND_RANK", &pilot[start..end])
+        .replace("// ACTUAL_DEPARTURE", &depart)
+        .replace("// ACTUAL_TRANSACTION", include_str!("../src/runtime/p1/transaction.rs"))
+        .replace("// ACTUAL_LOAN", include_str!("../src/runtime/features/native_loan.rs"));
+    super::roster_request_handoff::run_fixture("session-pilot-rank-runtime", &fixture);
+}
