@@ -599,7 +599,7 @@ fn the_recorder_reads_player_ones_record_after_the_pilot_wrote_it() {
     let hook = body(include_str!("../src/runtime/features/recording_host.rs"), "pub unsafe fn on_player_poll(");
     assert!(hook.contains("rr_host::on_player_poll_seeded(out,"), "the recorder forwards this mapped record");
     let host = body(include_str!("../src/model/rr_host.rs"), "pub unsafe fn on_player_poll_seeded(");
-    assert!(host.contains("push_capture(ROLE_PLAYER, to_frame(*out));"), "the take stores that record");
+    assert!(host.contains("push_capture_for(ROLE_PLAYER, to_frame(*out), poll.take);"), "the take stores that record");
 }
 
 /// One start for every entry point: the Record chord (the pop-up and Record drill arm a take the chord starts). The chord receives the practice receipt and

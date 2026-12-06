@@ -335,7 +335,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
 fn recorder_pad_tint_and_kinetic_writes_recheck_the_issuing_receipt() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     for (function, expressions) in [
-        ("recorder::on_p1_poll", &["let mut next = before", "recording_host::on_player_poll(session, &mut next)",
+        ("recorder::on_p1_poll", &["let mut next = before", "recording_host::on_player_poll(session, &mut next, poll)",
             "next != before && scene::receipt() == Some(session)", "*out = next"][..]),
         ("recording_host::on_player_poll", &["on_player_poll_seeded", "apply_start_speed(session,"][..]),
         ("recording_host::take_cpu_frame", &["take_cpu_frame_seeded", "apply_start_speed(session,"][..]),

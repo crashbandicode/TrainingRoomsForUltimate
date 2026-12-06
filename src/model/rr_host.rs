@@ -275,12 +275,15 @@ static RECORD_ROLE: AtomicU8 = AtomicU8::new(ROLE_PLAYER);
 static ASK_FIGHTER: AtomicBool = AtomicBool::new(true);
 static LAST_ROLE: AtomicU8 = AtomicU8::new(ROLE_PLAYER);
 static CAP_ROLE: AtomicU8 = AtomicU8::new(0);
-// Upper word identifies the capture revision, including a foreign workflow restore. A delayed
-// worker can take its own length without draining the next session's take.
+// The upper word changes on every opening and discard, including successive takes in one practice.
 static CAP_LEN: AtomicU64 = AtomicU64::new(0);
 static CAPTURE_REVISION: AtomicU32 = AtomicU32::new(0);
 fn capture_revision() -> u32 { CAPTURE_REVISION.load(Ordering::Acquire) }
 fn capture_base(generation: u32) -> u64 { u64::from(generation) << 32 }
+fn new_capture_frames() {
+    let _ = CAP_LEN.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word|
+        Some(capture_base(((word >> 32) as u32).wrapping_add(1))));
+}
 fn capture_len() -> usize { CAP_LEN.load(Ordering::Acquire) as u32 as usize }
 static PLAYED: AtomicU32 = AtomicU32::new(0);
 static FED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
@@ -1080,7 +1083,7 @@ pub fn on_chords(record: bool, play_player: bool, play_cpu: bool) {
         let role = if direct { ROLE_PLAYER } else { RECORD_ROLE.load(Ordering::Acquire) };
         if CAP_ROLE.load(Ordering::Acquire) == 0 {
             if direct { begin_direct_input(); }
-            CAP_LEN.store(base, Ordering::Relaxed);
+            new_capture_frames();
             LAST_ROLE.store(role, Ordering::Relaxed);
             CAP_ROLE.store(role, Ordering::Release);
             RECORD_EDGE.store(base | 1, Ordering::Release);
@@ -1114,7 +1117,7 @@ pub fn clear_playback(cause: crate::model::input_delay::Clear) {
 fn discard_capture() {
     CAPTURE_REVISION.fetch_add(1, Ordering::AcqRel);
     CAP_ROLE.store(0, Ordering::Release);
-    CAP_LEN.store(capture_base(capture_revision()), Ordering::Release);
+    new_capture_frames();
     RECORD_EDGE.store(0, Ordering::Release);
     DIRECT_INPUT.store(false, Ordering::Release);
     DRILL_ARMED.store(false, Ordering::Release);
@@ -1510,10 +1513,12 @@ fn play_start_speed(book: &Book, id: &str, placement: Placement) -> Option<Start
 
 /// One captured frame. `side` is 1 for Player 1 and 2 for the CPU. A mismatch is ignored.
 pub fn push_capture(side: u8, frame: InputFrame) {
-    if CAP_ROLE.load(Ordering::Acquire) != side {
-        return;
-    }
-    let word = CAP_LEN.load(Ordering::Relaxed);
+    push_capture_for(side, frame, CAP_LEN.load(Ordering::Acquire) >> 32);
+}
+
+fn push_capture_for(side: u8, frame: InputFrame, take: u64) {
+    let word = CAP_LEN.load(Ordering::Acquire);
+    if word >> 32 != take || CAP_ROLE.load(Ordering::Acquire) != side { return; }
     let len = word as u32 as usize;
     if len >= MAX_FRAMES {
         return;
@@ -1575,19 +1580,37 @@ pub(crate) fn take_cpu_frame_seeded(seed: impl FnOnce()) -> Option<InputFrame> {
     frame
 }
 
+/// The raw take and conversion at entry to the mapped P1 poll, before CPU ownership or native sampling.
+#[derive(Clone, Copy)]
+pub struct PlayerPoll {
+    session: Session,
+    take: u64,
+    make_pass: u64,
+}
+
+impl PlayerPoll {
+    pub fn capture(session: Session) -> Self {
+        Self { session, take: CAP_LEN.load(Ordering::Acquire) >> 32, make_pass: MAKE_PASS.load(Ordering::Acquire) }
+    }
+}
+
 /// Player 1's poll. Injects one posted frame, then stores the output when Player 1 is the recorded role. Returns whether
 /// a frame of a Player run was injected (its first one may owe a start speed, `take_start_speed`).
 ///
 /// # Safety
 /// `out` is null or a live mapped-input record for this poll.
 pub unsafe fn on_player_poll(out: *mut MappedInputs) -> bool {
-    on_player_poll_seeded(out, || {})
+    #[cfg(test)]
+    let origin = test_slot_origin();
+    #[cfg(not(test))]
+    let Some(origin) = slot_clock().current() else { return false };
+    on_player_poll_seeded(out, PlayerPoll::capture(origin), || {})
 }
 
 /// # Safety
 /// `out` is null or the live mapped-input record for this poll.
-pub unsafe fn on_player_poll_seeded(out: *mut MappedInputs, seed: impl FnOnce()) -> bool {
-    if out.is_null() {
+pub unsafe fn on_player_poll_seeded(out: *mut MappedInputs, poll: PlayerPoll, seed: impl FnOnce()) -> bool {
+    if out.is_null() || !slot_clock().owns(poll.session) {
         return false;
     }
     let delay_before = DELAY_OWED[role_index(Role::Player)].load(Ordering::Acquire);
@@ -1598,11 +1621,14 @@ pub unsafe fn on_player_poll_seeded(out: *mut MappedInputs, seed: impl FnOnce())
     } else if DELAY_OWED[role_index(Role::Player)].load(Ordering::Acquire) < delay_before {
         *out = to_mapped(InputFrame::default());
     }
-    if CAP_ROLE.load(Ordering::Acquire) == ROLE_PLAYER {
-        push_capture(ROLE_PLAYER, to_frame(*out));
+    let Some(_commit) = slot_clock().reset_dispatch(poll.session) else { return false };
+    if CAP_ROLE.load(Ordering::Acquire) == ROLE_PLAYER && CAP_LEN.load(Ordering::Acquire) >> 32 == poll.take {
+        push_capture_for(ROLE_PLAYER, to_frame(*out), poll.take);
+        if DIRECT_INPUT.load(Ordering::Acquire) { INPUT_POLLS[1].fetch_add(1, Ordering::Release); }
     }
-    if injected.is_some() && make_role() == ROLE_PLAYER { INPUT_POLLS[0].fetch_add(1, Ordering::Release); }
-    if CAP_ROLE.load(Ordering::Acquire) == ROLE_PLAYER && DIRECT_INPUT.load(Ordering::Acquire) { INPUT_POLLS[1].fetch_add(1, Ordering::Release); }
+    if injected.is_some() && poll.make_pass as u8 == ROLE_PLAYER && MAKE_PASS.load(Ordering::Acquire) == poll.make_pass {
+        INPUT_POLLS[0].fetch_add(1, Ordering::Release);
+    }
     injected.is_some()
 }
 
@@ -3299,9 +3325,9 @@ fn taken_frames(generation: u32) -> (Role, Vec<InputFrame>) {
     } else {
         Role::Player
     };
-    let base = capture_base(generation);
+    let take = CAP_LEN.load(Ordering::Acquire) & !u64::from(u32::MAX);
     let word = CAP_LEN.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word|
-        (word >> 32 == u64::from(generation)).then_some(base)).unwrap_or(base);
+        (generation == capture_revision() && word & !u64::from(u32::MAX) == take).then_some(take)).unwrap_or(take);
     let len = word as u32 as usize;
     let frames = (0..len)
         .map(|index| unpack(CAP_FRAMES[index].load(Ordering::Acquire)))
@@ -5699,7 +5725,7 @@ mod tests {
             Role::Cpu => take_cpu_frame_seeded(seed),
             Role::Player => {
                 let mut out = MappedInputs::default();
-                unsafe { on_player_poll_seeded(&mut out, seed) }.then(|| to_frame(out))
+                unsafe { on_player_poll_seeded(&mut out, PlayerPoll::capture(test_slot_origin()), seed) }.then(|| to_frame(out))
             }
         };
         if role == Role::Player {
@@ -6920,6 +6946,41 @@ mod tests {
         let saved = macros.load(&listed.entries[0].id).unwrap();
         let stored: Vec<_> = saved.frames.iter().map(|f| (f.buttons, f.lstick_x, f.lstick_y)).collect();
         assert_eq!(stored, given);
+    }
+    fn a_suspended_p1_mapping_cannot_append_to_a_replacement_take() {
+        let _hold = hold();
+        for retire_practice in [false, true] {
+            reset_host();
+            let root = scratch(if retire_practice { "p1-poll-new-session" } else { "p1-poll-new-take" });
+            let clock = slot_clock();
+            let a = test_slot_origin();
+            set_record_role(Role::Player);
+            on_chords(true, false, false);
+            let suspended = PlayerPoll::capture(a);
+            let mut late = MappedInputs { buttons: 9, ..MappedInputs::NEUTRAL };
+            assert!(!cpu_role_poll_for(a, &mut late));
+            let b = if retire_practice {
+                let end = clock.player_destroyed().unwrap();
+                clear_playback(crate::model::input_delay::Clear::Session);
+                clock.finish(end);
+                reap_interrupted();
+                test_slot_origin()
+            } else {
+                on_chords(true, false, false);
+                a
+            };
+            on_chords(true, false, false);
+            let _ = service_at(&root, &none(), "2026-11-06", state(13), state(7));
+            assert!(!unsafe { on_player_poll_seeded(&mut late, suspended, || {}) });
+            let mut kept = MappedInputs { buttons: 1, ..MappedInputs::NEUTRAL };
+            assert!(!unsafe { on_player_poll_seeded(&mut kept, PlayerPoll::capture(b), || {}) });
+            on_chords(true, false, false);
+            let _ = service_at(&root, &none(), "2026-11-06", state(13), state(7));
+            let macros = Library::new(root.join(MACROS_DIR));
+            let list = macros.list().unwrap();
+            assert_eq!(list.entries.len(), 1);
+            assert_eq!(macros.load(&list.entries[0].id).unwrap().frames, [to_frame(kept)]);
+        }
     }
     fn a_take_is_busy_from_its_record_edge_until_its_stop_is_serviced() {
         let _hold = hold();

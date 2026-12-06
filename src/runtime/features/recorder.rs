@@ -239,6 +239,7 @@ pub unsafe fn on_p1_poll(session: scene::Session, out: *mut MappedInputs) {
     // Nested in the input hook that calls it, so an allocation of the poll stage is charged here (R5 attribution).
     let _scope = HookScope::enter_hook(HookId::RecorderPoll);
     bump(COUNT_POLL);
+    let poll = rr_host::PlayerPoll::capture(session);
     let before = *out;
     let mut next = before;
     if SWALLOW.load(Ordering::Relaxed) > 0 {
@@ -247,7 +248,7 @@ pub unsafe fn on_p1_poll(session: scene::Session, out: *mut MappedInputs) {
     }
     // CPU-role menu record owns this poll: lockout, standby, then the player's frame.
     if !recording_host::cpu_role_poll_for(session, &mut next) && !rr_host::slot_running() {
-        recording_host::on_player_poll(session, &mut next);
+        recording_host::on_player_poll(session, &mut next, poll);
     }
     if next != before && scene::receipt() == Some(session) {
         *out = next;

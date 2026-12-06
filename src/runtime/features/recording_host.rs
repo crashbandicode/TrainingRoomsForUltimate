@@ -272,8 +272,8 @@ pub(crate) fn take_cpu_frame(session: scene::Session) -> Option<InputFrame> {
 
 /// # Safety
 /// `out` is null or a live mapped-input record for this poll.
-pub unsafe fn on_player_poll(session: scene::Session, out: *mut MappedInputs) {
-    if rr_host::on_player_poll_seeded(out, || seed_both(super::recorder::cpu_body(), rr_host::play_seed)) {
+pub unsafe fn on_player_poll(session: scene::Session, out: *mut MappedInputs, poll: rr_host::PlayerPoll) {
+    if rr_host::on_player_poll_seeded(out, poll, || seed_both(super::recorder::cpu_body(), rr_host::play_seed)) {
         observe_start(crate::engine::library::Role::Player);
         apply_start_speed(session, crate::engine::library::Role::Player);
     }
