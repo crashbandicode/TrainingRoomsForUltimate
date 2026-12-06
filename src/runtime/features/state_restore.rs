@@ -3,16 +3,18 @@
 //! the player's held item with the turnip face override, and the Pikmin autonomy gate. No allocation, no
 //! lock held across a game call. NOT YET SWITCH-RUN.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 
 use crate::model::sites_pkg3 as s;
 pub use crate::model::state::charge::Line;
-use crate::model::state::{charge, items, steve as steve_layout};
+use crate::model::state::{charge, steve as steve_layout};
 use crate::model::state::ids::{Table, C, UNRESOLVED};
 use crate::model::state::record::Steve;
 use crate::runtime::alloc::HookScope;
 use crate::runtime::game::natives;
-use crate::runtime::state_natives as n;
+use crate::runtime::{scene, state_natives as n};
+
+mod turnip;
 
 fn id(ids: &Table, c: C) -> Option<i32> {
     ids.resolved(c).then(|| ids.get(c))
@@ -264,24 +266,12 @@ pub unsafe fn sora_spell(origin: crate::runtime::scene::Session, accessor: usize
 
 // ---- the held item ----------------------------------------------------------------------------------
 
-/// The turnip face override (`0` none, else the face 1..=8), read by the sixteen probability hooks.
-static TURNIP_CHOSEN: AtomicU32 = AtomicU32::new(0);
+static TURNIP_CHOSEN: turnip::Override = turnip::Override::new();
 
-/// The turnip face override now (package 6's character items read it around their own grant).
-pub fn chosen_face() -> Option<u32> {
-    face()
-}
-
-/// Set (or clear) the turnip face override (package 6's character items, around their own grant).
-pub fn set_chosen_face(face: Option<u32>) {
-    TURNIP_CHOSEN.store(face.unwrap_or(0), Ordering::Release);
-}
-
-fn face() -> Option<u32> {
-    match TURNIP_CHOSEN.load(Ordering::Acquire) {
-        0 => None,
-        face => Some(face),
-    }
+/// The face applies only inside the stock grant and initial item action.
+pub(in crate::runtime) fn with_chosen_face<R>(origin: scene::Session, face: Option<u8>, grant: impl FnOnce() -> R) -> R {
+    let _selected = face.and_then(|face| TURNIP_CHOSEN.enter(&scene::PRACTICE, origin, face));
+    grant()
 }
 
 macro_rules! prob_hooks {
@@ -290,10 +280,8 @@ macro_rules! prob_hooks {
             #[skyline::hook(offset = s::$offset)]
             pub unsafe fn $name() -> f32 {
                 let _scope = HookScope::enter();
-                match items::face_probability($n, face()) {
-                    Some(probability) => probability,
-                    None => call_original!(),
-                }
+                let origin = scene::receipt().filter(|&owner| super::states::origin_live(owner));
+                TURNIP_CHOSEN.probability(&scene::PRACTICE, origin, $n, || call_original!())
             }
         )*
 

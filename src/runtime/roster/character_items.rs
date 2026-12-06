@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use smash::app::{self, lua_bind::*, sv_battle_object};
 use smash::lib::lua_const::*;
 use crate::engine::items::character_items::{valid_variation, HeldItemSnapshot, ITEM_NAMES};
-use {crate::runtime::compat::sync::assign, crate::runtime::compat::sync::read};
+use crate::runtime::features::state_restore;
 
 use crate::runtime::compat::common::{self, consts::FighterId, try_get_module_accessor};
-use crate::runtime::lobby::training::{self, character_specific::items::{ALL_CHAR_ITEMS, TURNIP_CHOSEN}};
+use crate::runtime::lobby::training::{self, character_specific::items::ALL_CHAR_ITEMS};
 use crate::runtime::roster::character_roster::sources;
 use crate::engine::swap::source_lifetime::Holder;
 
@@ -260,24 +260,24 @@ unsafe fn grant(origin: Session, body: *mut app::BattleObjectModuleAccessor, spe
         return Err("The turnip's fighter data is not ready".into());
     }
     if !current_player(origin, body) { return Ok(None); }
-    let previous = read(&TURNIP_CHOSEN);
-    if turnip { assign(&TURNIP_CHOSEN, Some((spec.variation + 1) as u32)); }
     // Replace only P1's held item. No CPU article or unrelated global item is taken.
     if current_player(origin, body) && ItemModule::is_have_item(body, 0) && current_player(origin, body) {
         ItemModule::remove_item(body, 0);
     }
-    if current_player(origin, body) {
-        ItemModule::have_item(body, app::ItemKind(spec.kind), spec.variation, 0, false, false);
-    }
-    if turnip {
-        if current_player(origin, body) && held(body).is_some_and(|(_, item)| app::utility::get_kind(&mut *item) == spec.kind)
-            && current_player(origin, body) {
+    if !current_player(origin, body) { return Ok(None); }
+    state_restore::with_chosen_face(origin, turnip.then_some((spec.variation + 1) as u8), || {
+        if current_player(origin, body) {
+            ItemModule::have_item(body, app::ItemKind(spec.kind), spec.variation, 0, false, false);
+        }
+        if turnip && current_player(origin, body)
+            && held(body).is_some_and(|(_, item)| app::utility::get_kind(&mut *item) == spec.kind)
+            && current_player(origin, body)
+        {
             let action = if spec.kind == *ITEM_KIND_DAISYDAIKON { *ITEM_DAISYDAIKON_ACTION_SPECIAL_INIT }
                 else { *ITEM_PEACHDAIKON_ACTION_SPECIAL_INIT };
             ItemModule::set_have_item_action(body, action, power, 0);
         }
-        assign(&TURNIP_CHOSEN, previous);
-    }
+    });
     // SPECIAL_INIT is a native action boundary; resolve the live held object
     // again rather than publishing the accessor obtained before that action.
     if !current_player(origin, body) { return Ok(None); }
