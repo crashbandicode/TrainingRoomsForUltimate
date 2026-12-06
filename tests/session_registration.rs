@@ -157,7 +157,10 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("cpu_pilot::poll_request", &["Posted { origin, request, planned }", "!PRACTICE.owns(origin)", "origin.serial() != binding.scene.key()"][..]),
         ("cpu::on_frame", &["let origin = crate::runtime::scene::receipt()", "macros::frame_before(a0)", "original(a0",
             "macros::frame_after(a0)", "if origin.is_none() || crate::runtime::scene::receipt() != origin { return result; }",
-            "macros::practice_frame_after(a0)", "fighter_frame(a0, receipt)", "p1::frame(a0)"][..]),
+            "macros::practice_frame_after(a0)", "fighter_frame(a0, receipt, origin)", "p1::frame(a0)"][..]),
+        ("cpu::damage_multiplier_frame", &["SHIELD_ACCESS.enter", "scene::receipt() != Some(origin)", "COMMON_FILL.load",
+            "field.read_volatile()", "COMMON_PARAMS.load(Ordering::Acquire) != params", "scene::receipt() != Some(origin)",
+            "SHIELD_ORIGINAL.remember", "field.write_volatile(0.0)"][..]),
         ("cpu::fighter_frame", &["role_adapter::current_frame", "if training && current_frame", "input_display::sample_frame(accessor)"][..]),
     ] {
         ordered(fun(&graph, name), expressions);

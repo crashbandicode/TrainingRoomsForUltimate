@@ -2395,7 +2395,7 @@ mod tests {
         let ran = on_frame.split("let result = original(a0, a1, a2, a3, a4, a5, a6, a7);").nth(1).unwrap();
         let gate = ran.find("if origin.is_none() || crate::runtime::scene::receipt() != origin").unwrap();
         let report = ran.find("unsafe { super::placement::ran(a0) };").unwrap();
-        let actuate = ran.find("fighter_frame(a0, receipt)").unwrap();
+        let actuate = ran.find("fighter_frame(a0, receipt, origin)").unwrap();
         assert!(gate < report && report < actuate, "report the native frame only to the admitted practice hold");
         // The hold itself stays the three writes it was: the report changes nothing it does.
         let hold = placement.split("pub(super) unsafe fn hold(").nth(1).unwrap().split("\n}").next().unwrap();

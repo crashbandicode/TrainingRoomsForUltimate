@@ -49,7 +49,7 @@ mod role_adapter;
 static DEPARTED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn end_practice() {
-    unsafe { release_shield_multiplier(); }
+    SHIELD_ACCESS.retire(|| unsafe { release_shield_multiplier() });
     DEPARTED.store(true, Ordering::Release);
     hide_cpu::end_practice();
     forget_player_position();
@@ -562,7 +562,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
     let _scope = HookScope::enter_hook(HookId::CpuFrame);
     if ready {
         // SAFETY: `a0` is the fighter object the game just ran a frame of.
-        unsafe { fighter_frame(a0, receipt) };
+        unsafe { fighter_frame(a0, receipt, origin) };
         unsafe { crate::runtime::features::mashout::frame(a0) };
         // SPEC-core-06: the hitbox visualizer's pass (a readiness boundary: nothing until boot installed it), after the combo and
         // before the save states (SPEC-core-01 §5.2).
@@ -619,7 +619,7 @@ fn primary_entry(lobby: bool) -> u8 {
     }
 }
 
-unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
+unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: Option<crate::runtime::scene::Session>) {
     if fighter == 0 {
         return;
     }
@@ -635,7 +635,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
         with(|cpu| role_adapter::current_frame(cpu, scene_now, receipt)).unwrap_or(false));
     if entry == 0 {
         // A disabled override returns the borrowed parameter within practice.
-        damage_multiplier_frame(training);
+        if let Some(origin) = origin { damage_multiplier_frame(origin, training); }
         // rc.13 Taunts: also outside Training, where it publishes "deny nothing".
         taunt_frame(fighter, accessor, training && current_frame);
         // The player entry: remember where it stands (a body's In / Out is relative to it).
@@ -1209,6 +1209,9 @@ pub unsafe fn cpu_quake_pos_hook(accessor: usize, kind: i32, pos: *const [f32; 3
 /// The game's `CommonParams` object, captured when the game fills it from its parameter file (0 until then).
 static COMMON_PARAMS: AtomicUsize = AtomicUsize::new(0);
 // Every loader fill invalidates the previous object before the game initializes the new one.
+static SHIELD_ACCESS: super::native_loan::BorrowAccess = super::native_loan::BorrowAccess::new();
+static COMMON_FILL: AtomicU64 = AtomicU64::new(0);
+static BORROW_FILL: AtomicU64 = AtomicU64::new(0);
 static SHIELD_ORIGINAL: super::native_loan::Word = super::native_loan::Word::new();
 
 /// Inline hook on the `mov x19, x0` of the function that fills `CommonParams`: x0 is the object.
@@ -1216,8 +1219,8 @@ static SHIELD_ORIGINAL: super::native_loan::Word = super::native_loan::Word::new
 pub unsafe fn cpu_common_params_hook(ctx: &mut skyline::hooks::InlineCtx) {
     let _scope = HookScope::enter();
     let params = ctx.registers[0].x() as usize;
-    SHIELD_ORIGINAL.restore(0, || 0, |_| {});
     COMMON_PARAMS.store(params, Ordering::Release);
+    COMMON_FILL.fetch_add(1, Ordering::AcqRel);
     cpu_event!("common_params object={params:#x}");
 }
 
@@ -1279,22 +1282,32 @@ pub unsafe fn cpu_camera_setup_hook(unused: usize, values: *const [f32; 3]) {
 unsafe fn release_shield_multiplier() {
     let params = COMMON_PARAMS.load(Ordering::Acquire);
     let field = (params + sites_pkg2::SHIELD_DAMAGE_MUL_FIELD) as *mut u32;
-    SHIELD_ORIGINAL.restore(if params == 0 { 0 } else { field as usize },
+    let current_fill = COMMON_FILL.load(Ordering::Acquire);
+    let same_owner = params != 0 && current_fill == BORROW_FILL.load(Ordering::Acquire);
+    SHIELD_ORIGINAL.restore(if same_owner { field as usize } else { 0 },
         || field.read_volatile(), |original| field.write_volatile(original));
 }
 
-unsafe fn damage_multiplier_frame(training: bool) {
+unsafe fn damage_multiplier_frame(origin: crate::runtime::scene::Session, training: bool) {
+    let Some(_borrow) = SHIELD_ACCESS.enter(|| release_shield_multiplier()) else { return };
+    let infinite = with(|cpu| cpu.settings.shield_state == crate::model::cpu::settings::ShieldMode::Infinite);
+    if !training || infinite == Some(false) {
+        release_shield_multiplier();
+        return;
+    }
+    if infinite != Some(true) || crate::runtime::scene::receipt() != Some(origin) { return; }
+    let fill = COMMON_FILL.load(Ordering::Acquire);
     let params = COMMON_PARAMS.load(Ordering::Acquire);
     if params == 0 { return; }
     let field = (params + sites_pkg2::SHIELD_DAMAGE_MUL_FIELD) as *mut f32;
     let current = field.read_volatile();
-    let infinite = with(|cpu| cpu.settings.shield_state == crate::model::cpu::settings::ShieldMode::Infinite);
-    if !training || infinite == Some(false) {
-        release_shield_multiplier();
-    } else if current != 0.0 && infinite == Some(true) {
-        SHIELD_ORIGINAL.remember(field as usize, current.to_bits(), 0);
-        field.write_volatile(0.0);
+    if current == 0.0 || COMMON_FILL.load(Ordering::Acquire) != fill
+        || COMMON_PARAMS.load(Ordering::Acquire) != params || crate::runtime::scene::receipt() != Some(origin) { return; }
+    if BORROW_FILL.swap(fill, Ordering::AcqRel) != fill {
+        SHIELD_ORIGINAL.restore(0, || 0, |_| {});
     }
+    SHIELD_ORIGINAL.remember(field as usize, current.to_bits(), 0);
+    field.write_volatile(0.0);
 }
 
 fn is_guard_button(button: i32) -> bool {
