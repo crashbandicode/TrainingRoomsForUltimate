@@ -143,7 +143,7 @@ def new_log(offset):
 
 
 
-def install_guard(ctx, *, waiting=False):
+def install_guard(ctx, *, waiting=False, trace_only=False):
     active_profile = profile(ctx)
     config = json.loads((Path(ctx.runner.out).parent / "config.json").read_bytes())
     expected = {item["name"]: item["sha256"] for item in config["instances"][0]["plugins"]}
@@ -157,8 +157,8 @@ def install_guard(ctx, *, waiting=False):
         raise RuntimeError("Mounted plugin hashes do not match the claimed full lineup")
     pinned = ctx.runner.plan.get("target", {}).get("plugin", {}).get("nro_sha256")
     if not pinned or pinned != actual["libtraining_rooms.nro"]:
-        raise RuntimeError("The running setup must pin the exact Session Gate diagnostic NRO")
-    routes.configure_boot(ctx, volume=0, gdb_port=ctx.instance.get("gdb_port"))
+        raise RuntimeError("The running setup must pin the exact installed Session Gate NRO")
+    routes.configure_boot(ctx, volume=0, gdb_port=None if trace_only else ctx.instance.get("gdb_port"))
     if waiting:
         interface = config.get("network_interface")
         if not interface or interface == "lo":
@@ -682,7 +682,6 @@ def solo_room(ctx):
 def end_waiting(ctx):
     before = solo_room(ctx)
     baseline = inventory(ctx)
-    log = save_log_offset(ctx)
     film.fullscreen(ctx)
     with film.take(ctx, "waiting-depart-and-reentry", cap=210, stop_after_body=True, backend="native") as cue:
         active = start_take(ctx, "player", "lobby")
@@ -706,11 +705,12 @@ def end_waiting(ctx):
         routes.wireless_room(ctx, ready_cap=90, fighter="Mario")
         same_boot(before, solo_room(ctx))
         inactive = menu(ctx, scene="lobby", **RECAPTURE)
+        same_boot(before, inactive)
         reopened = read_library(ctx, "lobby", inactive)
         cue("fresh-waiting-is-idle")
     return save(ctx, "waiting-depart-and-reentry", {"active": sample(active), "returned": sample(returned),
                 "outside": sample(outside), "reentry": sample(inactive), "library": reopened,
-                "log": new_log(log), "files": unchanged(ctx, baseline, "waiting-depart")})
+                "files": unchanged(ctx, baseline, "waiting-depart")})
 
 
 KO_SAVE_OPTIONS = {"save_state_enable": [1, 0], "save_state_autoload": [1, 0]}
