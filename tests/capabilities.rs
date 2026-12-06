@@ -1399,10 +1399,6 @@ fn projectile_accessor_failure_leaves_hitbox_and_btt_melee_installed() {
     assert!(a.reach(a.graph.find("cpu::on_frame")[0]).1.contains(service));
     assert_eq!(BOUNDARIES.iter().find(|b| b.function == service).unwrap().owner, Some(Feature::NamedMacros));
     assert!(a.reach(a.graph.find(service)[0]).0.contains(&row.offset));
-    let entry_row = capabilities::find("fighter_manager_get_entry").unwrap();
-    assert!(a.reach(a.graph.find(service)[0]).0.contains(&entry_row.offset));
-    let missing_entry = |site: &model::sites::Site| site.name != entry_row.name;
-    assert_eq!(capabilities::blocked_by(Feature::NamedMacros, &missing_entry), Some(entry_row.name));
     let boundary = BOUNDARIES.iter().find(|boundary| boundary.function == walker).unwrap();
     assert_eq!(boundary.owner, Some(Feature::BttProjectiles));
     assert_eq!(boundary.gate, Gate::Flag("READY"));
@@ -1410,6 +1406,27 @@ fn projectile_accessor_failure_leaves_hitbox_and_btt_melee_installed() {
     assert!(a.reach(walk).0.contains(&row.offset), "the guarded walker depends on the poisoned accessor");
     let worker = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/ui/worker.rs")).unwrap();
     assert!(worker.contains("btt_projectiles_ready: crate::runtime::features::btt_projectiles::ready()"));
+}
+
+#[test]
+fn the_entry_manager_guard_belongs_to_the_practice_service_and_pilot_that_call_it() {
+    let a = Analysis::new();
+    let row = capabilities::find("fighter_manager_get_entry").unwrap();
+    let usable = |site: &model::sites::Site| site.name != row.name;
+    let (direct, boundaries) = a.reach(a.graph.find("cpu::on_frame")[0]);
+    assert!(!direct.contains(&row.offset));
+    assert!(capabilities::unit_usable(Feature::CpuCore, &usable));
+    for (entry, owner, reader) in [
+        ("macros::practice_frame_after", Feature::NamedMacros, "recorder::body_of_while"),
+        ("p1::incoming", Feature::P1Cpu, "p1::player_body"),
+    ] {
+        assert!(boundaries.contains(entry), "{entry}");
+        assert_eq!(BOUNDARIES.iter().find(|b| b.function == entry).unwrap().owner, Some(owner));
+        let chain = witness(&a, a.graph.find(entry)[0], row.offset);
+        assert!(chain.iter().any(|f| f == reader), "{entry}: {chain:?}");
+        assert_eq!(chain.last().map(String::as_str), Some("natives::fighter_entry"));
+        assert_eq!(capabilities::blocked_by(owner, &usable), Some(row.name));
+    }
 }
 
 #[test]

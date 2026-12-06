@@ -135,7 +135,7 @@ pub static CROSS_NEEDS: [(Feature, &[&str]); 17] = [
     (Feature::Lockon, &["attack_data", "damage_of", "damage_record_dealt", "damage_record_hit_ids", "damage_record_layout", "fighter_manager_get_entry", "state_work_off_flag"]),
     (Feature::BttProjectiles, &["article_get_from_no", "attack_data", "attack_is_attack", "orb_joint_position", "state_article_object_id", "state_object_is_active", "state_object_module_accessor"]),
     (Feature::CpuCommon, &["transition_term_hook", "work_set_float"]),
-    (Feature::CpuCore, &["fighter_information", "fighter_manager_get_entry", "is_operation_cpu"]),
+    (Feature::CpuCore, &["fighter_information", "is_operation_cpu"]),
     (Feature::CpuMash, &["fighter_manager_get_entry", "motion_kind", "stop_is_stop", "transition_term_hook"]),
     (Feature::DeveloperDebug, &["lua_const_lookup", "utility_get_category", "utility_get_kind"]),
     (
