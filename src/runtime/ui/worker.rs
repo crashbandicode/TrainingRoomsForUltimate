@@ -69,8 +69,8 @@ pub fn push_reset() {
 static POPUP_REQUEST: hos_lock::TripleBuffer<Option<(crate::runtime::scene::Session, u32)>> =
     hos_lock::TripleBuffer::new(None);
 
-pub fn push_popup(generation: u32) {
-    if let Some(origin) = crate::runtime::scene::receipt() {
+pub fn push_popup(origin: crate::runtime::scene::Session, generation: u32) {
+    if crate::runtime::scene::receipt() == Some(origin) {
         POPUP_REQUEST.write(Some((origin, generation)));
         wake();
     }

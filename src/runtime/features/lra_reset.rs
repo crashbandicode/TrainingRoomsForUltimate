@@ -59,7 +59,7 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
     match pending {
         Some(p) => {
             // Ask the foreground editor to close; the helper ignores plain Training and parked reloads.
-            crate::runtime::macros::post_editor_press(0, false, crate::model::chords::bit::B);
+            if let Some(origin) = scene::receipt() { crate::runtime::macros::post_editor_press(origin, 0, false, crate::model::chords::bit::B); }
             PENDING_ABORTS.store(p.aborts, Ordering::Release);
             PENDING_GENERATION.store(p.generation, Ordering::Release);
             PENDING_NOTIFIED.store(p.notified, Ordering::Release);

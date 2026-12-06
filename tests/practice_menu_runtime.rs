@@ -139,7 +139,7 @@ fn the_saved_popup_role_is_adopted_at_boot() {
 #[test]
 fn the_standalone_recording_popup_uses_its_own_practice_receipt() {
     let input = src("src/runtime/ui/input.rs");
-    assert!(item(&input, "pub fn on_p1_poll(").contains("worker::push_popup(generation);"),
+    assert!(item(&input, "pub fn on_p1_poll(").contains("worker::push_popup(origin, generation);"),
         "RecordingPopup must post its native input generation and practice receipt");
 
     let worker = src("src/runtime/ui/worker.rs");

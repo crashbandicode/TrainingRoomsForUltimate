@@ -152,7 +152,7 @@ pub(crate) fn after_layout_draw() {
         return;
     }
     if crate::runtime::ui::facts::try_publish_scene_facts().is_err() { return; }
-    port::post_clip_draw();
+    if let Some(origin) = crate::runtime::scene::receipt() { port::post_clip_draw(origin); }
 }
 
 /// The replay editor holds the input while its panel (or the capture browser) is up: the owner bit the input stages read.
@@ -172,10 +172,10 @@ pub(crate) fn sync_owner() {
     }
 }
 
-pub(crate) fn post_editor_press(buttons: u32, gamecube: bool, press: u32) {
+pub(crate) fn post_editor_press(origin: crate::runtime::scene::Session, buttons: u32, gamecube: bool, press: u32) {
     if !ready() || !named_macros::hook_queries().clip_foreground { return; }
     use port::input::{Buttons, Controller, ControllerStyle};
-    port::post_clip_input(Controller {
+    port::post_clip_input(origin, Controller {
         current_buttons: Buttons(buttons),
         just_down: Buttons(press),
         just_release: Buttons(0),
@@ -187,7 +187,7 @@ pub(crate) fn post_editor_press(buttons: u32, gamecube: bool, press: u32) {
 ///
 /// # Safety
 /// `controller` is the live `Controller` of the mapping call (or 0); `out` the record the game just mapped.
-pub(crate) unsafe fn on_p1_input(controller: usize, out: *mut crate::model::input_delay::MappedInputs) {
+pub(crate) unsafe fn on_p1_input(origin: crate::runtime::scene::Session, controller: usize, out: *mut crate::model::input_delay::MappedInputs) {
     if controller == 0 || !ready() { return; }
     let input = port::input::Controller::read(controller);
     // Query-before-guard ordering cannot miss an arm preceding a closed publish.
@@ -199,8 +199,8 @@ pub(crate) unsafe fn on_p1_input(controller: usize, out: *mut crate::model::inpu
     match route {
         ClipInputRoute::Pass => return,
         // A parked editor still owns B cancellation; only the worker reads RELOAD.
-        ClipInputRoute::Forward if !reset_commanded(controller) => port::post_clip_input(input),
+        ClipInputRoute::Forward if !reset_commanded(controller) => port::post_clip_input(origin, input),
         ClipInputRoute::Consume | ClipInputRoute::Forward => {}
     }
-    *out = crate::model::input_delay::MappedInputs::NEUTRAL;
+    if crate::runtime::scene::receipt() == Some(origin) { *out = crate::model::input_delay::MappedInputs::NEUTRAL; }
 }

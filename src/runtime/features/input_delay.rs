@@ -75,11 +75,11 @@ fn note(out: usize, slot: i64, state: usize) {
     let controller = if state == 0 { 0 } else { unsafe { ((state + 0x10) as *const usize).read() } };
     pending.set_controller(&NativeTls, controller);
     // Chords read the raw controller before the delay, so they are never delayed (SPEC-input-04 §5).
-    if slot == 0 && controller != 0 && scene::is_training() {
+    if let Some(origin) = origin.filter(|_| slot == 0 && controller != 0 && scene::is_training()) {
         unsafe { crate::runtime::developer_reload::on_poll(slot, controller) };
         // Capture the raw menu poll before chords::on_poll suppresses modal Plus.
         // The same existing controller-holder argument and guarded sites apply.
-        ui::input::on_p1_poll(state);
+        ui::input::on_p1_poll(origin, state);
         unsafe { chords::on_poll(controller) };
     } else if slot == 0 {
         // rc.15: P1's poll outside Training or during a hot swap: the chord stage records the gap.
@@ -169,7 +169,7 @@ fn apply() {
         unsafe {
             // The Replay Window's own controls (nothing unless its editor is in the foreground).
             if scene::receipt() != Some(session) { return; }
-            crate::runtime::macros::on_p1_input(controller, out);
+            crate::runtime::macros::on_p1_input(session, controller, out);
             // The recorder may write a played frame into the record or neutralise it. The display reads what the
             // fighter acts on, so it goes after: a played macro shows on the strip and Make combo captures its
             // events (Eden rc6-covrec-diag1: a made combo was saved with no events).

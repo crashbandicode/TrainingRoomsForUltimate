@@ -69,7 +69,7 @@ fn editor_reset_posts_b_through_foreground_press_while_waiting() {
     let after_step = reset.split("let step = lra_reset::defer_step(&mut pending, facts);").nth(1).unwrap();
     let pending_arm = after_step.split("match pending {").nth(1).unwrap()
         .split("Some(p) => {").nth(1).unwrap().split("\n        }").next().unwrap();
-    assert!(pending_arm.contains("crate::runtime::macros::post_editor_press(0, false, crate::model::chords::bit::B)"));
+    assert!(pending_arm.contains("crate::runtime::macros::post_editor_press(origin, 0, false, crate::model::chords::bit::B)"));
     assert!(pending_arm.find("post_editor_press").unwrap() < pending_arm.find("PENDING_ABORTS.store").unwrap());
     let macros = include_str!("../src/runtime/macros/mod.rs");
     let press = macros.split("fn post_editor_press(").nth(1).unwrap().split("\n}").next().unwrap();
@@ -83,7 +83,7 @@ fn reset_poll_is_consumed_before_forwarding_to_editor() {
     let input = include_str!("../src/runtime/macros/mod.rs");
     let mapping = input.split("fn on_p1_input(").nth(1).unwrap().split("\n}").next().unwrap();
     assert!(mapping.contains("use crate::runtime::features::input_delay::reset_commanded;"));
-    assert!(mapping.contains("ClipInputRoute::Forward if !reset_commanded(controller) => port::post_clip_input(input)"));
+    assert!(mapping.contains("ClipInputRoute::Forward if !reset_commanded(controller) => port::post_clip_input(origin, input)"));
     assert!(mapping.contains("ClipInputRoute::Consume | ClipInputRoute::Forward => {}"));
     assert!(mapping.contains("*out = crate::model::input_delay::MappedInputs::NEUTRAL"));
 }
@@ -841,4 +841,14 @@ fn state06_hub_trigger_facts_match_the_guarded_words() {
     assert_eq!(lra_reset::ENTRY_COUNT, 8);
     assert!(sites::feature_usable(sites::Feature::ResetHub, |_| true));
     assert!(!sites::feature_usable(sites::Feature::ResetHub, |s| s.name != "is_operation_cpu"));
+}
+
+
+#[test]
+fn clip_worker_and_native_pad_require_the_originating_mapping() {
+    let port = include_str!("../src/runtime/macros/port.rs");
+    assert!(port.contains("PRACTICE.owns(event.origin) || event.revision !="));
+    assert!(port.contains("scene::receipt() != Some(origin) { return; }"));
+    let adapter = include_str!("../src/runtime/macros/mod.rs");
+    assert!(adapter.contains("scene::receipt() == Some(origin) { *out ="));
 }
