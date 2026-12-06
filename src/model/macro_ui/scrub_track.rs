@@ -1045,7 +1045,7 @@ mod tests {
         assert!(push.contains("TAKE.push(len, usize::from(side == ROLE_CPU));"));
         assert!(host.contains("let track = TAKE.take(frames.len());") && host.contains("capture.set_track(track);"));
         let states = std::fs::read_to_string(format!("{root}/src/runtime/features/states.rs")).unwrap();
-        assert!(states.contains("let frame = crate::runtime::macros::replay_capture::state(")
+        assert!(states.contains("let Some(frame) = crate::runtime::macros::replay_capture::state_if_current(")
             && states.contains("if capture { crate::engine::macro_ui::scrub_track::TAKE.live(role.index(), &frame); }"));
     }
 
@@ -1354,7 +1354,7 @@ mod tests {
         assert!(gate.contains("if capture || play {"));
         assert!(gate.contains("if capture { crate::engine::macro_ui::scrub_track::TAKE.live(role.index(), &frame); }"));
         assert!(gate.contains("if play { crate::engine::rr_host::play_live(role.index(), &frame); }"));
-        assert_eq!(states.matches("replay_capture::state(").count(), 1);
+        assert_eq!(states.matches("replay_capture::state_if_current(").count(), 1);
         // So a take's start reads both bodies once: its first frame has its state.
         let host = std::fs::read_to_string(format!("{root}/src/runtime/features/recording_host.rs")).unwrap();
         let model = std::fs::read_to_string(format!("{root}/src/model/rr_host.rs")).unwrap();

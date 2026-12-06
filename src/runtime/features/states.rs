@@ -823,6 +823,16 @@ unsafe fn unwind_buff_actor(origin: scene::Session, raw: &Raw) {
     if marker != 0 { wing::unwind(origin, raw.role.index(), (marker - 1) as u32); }
 }
 
+unsafe fn pose_fields(accessor: usize, live: &dyn Fn() -> bool) -> Option<[f32; 4]> {
+    use crate::model::state::read_while_current;
+    Some([
+        read_while_current(live, || natives::pos_x(accessor))?,
+        read_while_current(live, || natives::pos_y(accessor))?,
+        read_while_current(live, || natives::damage(accessor, 0))?,
+        read_while_current(live, || natives::lr(accessor))?,
+    ])
+}
+
 /// Run the save-state step for one fighter (the object the game just ran a frame of). Called by the
 /// shared frame wrapper inside its hook scope.
 ///
@@ -854,15 +864,21 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
     }
     let kind = ((fighter + FIGHTER_KIND_FIELD) as *const i32).read();
     let nana = kind == konst(C::KindNana);
+    let Some(actor) = super::placement::Actor::from_live_accessor(origin, accessor) else { return; };
+    let current = || actor.live();
+    use crate::model::state::read_while_current;
+    let Some(status) = read_while_current(&current, || natives::status_kind(accessor)) else { return; };
+    let Some(prev_status) = read_while_current(&current, || natives::prev_status_kind(accessor, 0)) else { return; };
+    let Some(situation) = read_while_current(&current, || natives::situation_kind(accessor)) else { return; };
     let raw = Raw {
         entry,
         role,
         kind,
         accessor,
-        object_id: natives::battle_object_id(accessor),
-        status: natives::status_kind(accessor),
-        prev_status: natives::prev_status_kind(accessor, 0),
-        situation: natives::situation_kind(accessor),
+        object_id: actor.object,
+        status,
+        prev_status,
+        situation,
         fighter,
     };
     if !origin_live(origin) { return; }
@@ -894,13 +910,11 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
     let live = if nana {
         None
     } else {
+        let Some([x, y, percent, lr]) = pose_fields(accessor, &current) else { return; };
         Some((role.index(), crate::engine::rr_host::StartPose {
             fighter_kind: raw.kind,
             situation_kind: raw.situation,
-            x: natives::pos_x(accessor),
-            y: natives::pos_y(accessor),
-            percent: natives::damage(accessor, 0),
-            lr: natives::lr(accessor),
+            x, y, percent, lr,
             start_state: crate::model::state::record::StartState::Standard,
         }))
     };
@@ -908,7 +922,7 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
         let capture = crate::engine::rr_host::capture_role() != 0;
         let play = crate::engine::rr_host::play_sampling();
         if capture || play {
-            let frame = crate::runtime::macros::replay_capture::state(&mut *(accessor as *mut smash::app::BattleObjectModuleAccessor));
+            let Some(frame) = crate::runtime::macros::replay_capture::state_if_current(&mut *(accessor as *mut smash::app::BattleObjectModuleAccessor), &current) else { return; };
             if capture { crate::engine::macro_ui::scrub_track::TAKE.live(role.index(), &frame); }
             if play { crate::engine::rr_host::play_live(role.index(), &frame); }
         }

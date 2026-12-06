@@ -279,7 +279,7 @@ mod tests {
         let editor = include_str!("../../runtime/macros/replay_capture.rs");
         assert!(states.contains("play_sampling()"));
         assert!(host.contains("take_cpu_frame_seeded(") && host.contains("on_player_poll_seeded("));
-        assert_eq!(host.matches("seed_both(super::recorder::cpu_body(), rr_host::play_seed)").count(), 2);
+        assert_eq!(host.matches("seed_both(session, super::recorder::cpu_body(), rr_host::play_seed)").count(), 2);
         assert!(host.contains("rr_host::post_record_start_for(ticket, start, identities, seeds)"));
         assert!(host.contains("store(slot, frame);"));
         assert!(host.contains("play_track_service("));

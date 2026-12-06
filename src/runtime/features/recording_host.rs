@@ -39,12 +39,18 @@ pub(super) unsafe fn placed_record_start(ticket: rr_host::CaptureStart, start: r
     record_start(ticket, super::recorder::cpu_body(), Some(start))
 }
 
-unsafe fn seed_both(cpu: Option<super::recorder::Body>, store: impl Fn(usize, Option<crate::engine::macros::ReplayFrame>)) {
+unsafe fn seed_both(session: scene::Session, cpu: Option<super::recorder::Body>, store: impl Fn(usize, Option<crate::engine::macros::ReplayFrame>)) {
+    if scene::receipt() != Some(session) { return; }
     for (slot, body) in [super::recorder::body_of(0), cpu].into_iter().enumerate() {
-        let frame = body.map(|body| {
+        if scene::receipt() != Some(session) { return; }
+        let frame = if let Some(body) = body {
+            let actor = super::placement::Actor { origin: session, accessor: body.accessor, object: body.object_id };
+            if !actor.live() { return; }
             let module = &mut *(body.accessor as *mut smash::app::BattleObjectModuleAccessor);
-            crate::runtime::macros::replay_capture::state(module)
-        });
+            let Some(frame) = crate::runtime::macros::replay_capture::state_if_current(module, &|| actor.live()) else { return; };
+            Some(frame)
+        } else { None };
+        if scene::receipt() != Some(session) { return; }
         store(slot, frame);
     }
 }
@@ -83,7 +89,8 @@ unsafe fn record_start(ticket: rr_host::CaptureStart, cpu: Option<super::recorde
         identities[slot] = super::move_names::fighter_id(body.accessor, kind);
         if !live() { return false; }
         let module = &mut *(body.accessor as *mut smash::app::BattleObjectModuleAccessor);
-        seeds[slot] = Some(crate::runtime::macros::replay_capture::state(module));
+        seeds[slot] = crate::runtime::macros::replay_capture::state_if_current(module, &live);
+        if seeds[slot].is_none() { return false; }
     }
     if !bodies.into_iter().flatten().all(|body| record_body_live(ticket, body)) || !record_start_live(ticket) {
         return false;
@@ -259,7 +266,7 @@ pub unsafe fn cpu_role_poll_for(origin: scene::Session, out: *mut MappedInputs) 
 
 /// The CPU run's frame for this game frame (the AI epilogue, game thread); its first one after a warp gets the start speed.
 pub(crate) fn take_cpu_frame(session: scene::Session) -> Option<InputFrame> {
-    let frame = rr_host::take_cpu_frame_seeded(|| unsafe { seed_both(super::recorder::cpu_body(), rr_host::play_seed); });
+    let frame = rr_host::take_cpu_frame_seeded(|| unsafe { seed_both(session, super::recorder::cpu_body(), rr_host::play_seed); });
     if frame.is_some() {
         // SAFETY: called from the AI epilogue on the game thread (`recorder::host_cpu`).
         unsafe {
@@ -273,7 +280,7 @@ pub(crate) fn take_cpu_frame(session: scene::Session) -> Option<InputFrame> {
 /// # Safety
 /// `out` is null or a live mapped-input record for this poll.
 pub unsafe fn on_player_poll(session: scene::Session, out: *mut MappedInputs, poll: rr_host::PlayerPoll) {
-    if rr_host::on_player_poll_seeded(out, poll, || seed_both(super::recorder::cpu_body(), rr_host::play_seed)) {
+    if rr_host::on_player_poll_seeded(out, poll, || seed_both(session, super::recorder::cpu_body(), rr_host::play_seed)) {
         observe_start(crate::engine::library::Role::Player);
         apply_start_speed(session, crate::engine::library::Role::Player);
     }

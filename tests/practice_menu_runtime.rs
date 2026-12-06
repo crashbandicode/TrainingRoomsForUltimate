@@ -37,7 +37,9 @@ fn member<'a>(text: &'a str, head: &str) -> &'a str {
 #[test]
 fn the_samplers_read_the_animation_and_its_frame() {
     let replay = src("src/runtime/macros/replay_capture.rs");
-    let state = item(&replay, "fn state(");
+    assert!(item(&replay, "fn state(").contains("state_if_current(module, &|| true)"));
+    let state = item(&replay, "fn state_if_current(");
+    assert_eq!(state.matches("read_while_current(live, ||").count(), 9);
     assert!(state.contains("sampled_pose("));
     assert!(!state.contains("natives::motion_kind("));
     assert!(!state.contains("natives::motion_frame("));

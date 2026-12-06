@@ -1545,25 +1545,35 @@ fn pose_reads_granted() -> bool {
 }
 
 /// The fighter's animation and its frame now, or no pose when either read is refused (scrub-moves SM5 B).
-unsafe fn sampled_pose(accessor: usize) -> PackedPose {
-    if !pose_reads_granted() {
-        return PackedPose::NONE;
-    }
-    PackedPose::pack(Pose { motion: natives::motion_kind(accessor), frame: natives::motion_frame(accessor) })
+unsafe fn sampled_pose(accessor: usize, live: &dyn Fn() -> bool) -> Option<PackedPose> {
+    use crate::model::state::read_while_current;
+    if !pose_reads_granted() { return Some(PackedPose::NONE); }
+    let motion = read_while_current(live, || natives::motion_kind(accessor))?;
+    let frame = read_while_current(live, || natives::motion_frame(accessor))?;
+    Some(PackedPose::pack(Pose { motion, frame }))
 }
 
+/// Native replay observation is allowed in the stock replay scene.
 pub(crate) unsafe fn state(module: &mut BattleObjectModuleAccessor) -> ReplayFrame {
+    state_if_current(module, &|| true).expect("unconditional replay observation")
+}
+
+/// A practice sample ends as soon as its issuing owner or body is retired.
+#[inline(never)]
+pub(crate) unsafe fn state_if_current(module: &mut BattleObjectModuleAccessor, live: &dyn Fn() -> bool) -> Option<ReplayFrame> {
+    use crate::model::state::read_while_current;
     let accessor = module as *mut BattleObjectModuleAccessor as usize;
-    ReplayFrame { pose: sampled_pose(accessor),
+    Some(ReplayFrame { pose: sampled_pose(accessor, live)?,
         input: InputFrame::default(), start: StartState {
-        fighter_kind: app::utility::get_kind(module),
-        costume: WorkModule::get_int(module, *FIGHTER_INSTANCE_WORK_ID_INT_COLOR) as u32,
-        facing: PostureModule::lr(module),
-        situation: StatusModule::situation_kind(module),
-        status: StatusModule::status_kind(module),
-        speed_x: KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN),
-        speed_y: KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN),
-    }, x: PostureModule::pos_x(module), y: PostureModule::pos_y(module) }
+        fighter_kind: read_while_current(live, || app::utility::get_kind(module))?,
+        costume: read_while_current(live, || WorkModule::get_int(module, *FIGHTER_INSTANCE_WORK_ID_INT_COLOR))? as u32,
+        facing: read_while_current(live, || PostureModule::lr(module))?,
+        situation: read_while_current(live, || StatusModule::situation_kind(module))?,
+        status: read_while_current(live, || StatusModule::status_kind(module))?,
+        speed_x: read_while_current(live, || KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN))?,
+        speed_y: read_while_current(live, || KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN))?,
+    }, x: read_while_current(live, || PostureModule::pos_x(module))?,
+       y: read_while_current(live, || PostureModule::pos_y(module))? })
 }
 
 unsafe fn live_sum_speed3f(module: &mut BattleObjectModuleAccessor, reserve: i32) -> [f32; 3] {

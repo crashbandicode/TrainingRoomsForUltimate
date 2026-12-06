@@ -41,14 +41,15 @@ pub(super) unsafe fn observe(origin: crate::runtime::scene::Session, raw: &Raw, 
     if !waiting {
         return;
     }
+    let actor = crate::runtime::features::placement::Actor { origin, accessor: raw.accessor, object: raw.object_id };
+    let live = || actor.live();
+    let Some([x, y, percent, lr]) = super::pose_fields(raw.accessor, &live) else { return; };
+    let Some(stage) = crate::model::state::read_while_current(&live, || natives::stage_id()) else { return; };
     let pose = Pose {
-        x: natives::pos_x(raw.accessor),
-        y: natives::pos_y(raw.accessor),
-        lr: natives::lr(raw.accessor),
-        percent: natives::damage(raw.accessor, 0),
+        x, y, lr, percent,
         kind: raw.kind,
         situation: raw.situation,
-        stage: natives::stage_id(),
+        stage,
     };
     let mut quick = QUICK.lock();
     if super::PRACTICE.owns(origin) { quick.observe(entries, raw.role.index(), true, pose); }
