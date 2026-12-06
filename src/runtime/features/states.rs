@@ -508,52 +508,75 @@ fn take_pair(pair: &mut [SavedState; 2]) -> [SavedState; 2] {
 /// may allocate and free; the frame step only moves them). A plugin thread never takes `STATE` (tests/hook_locks.rs),
 /// so the player's frame step applies the post under it, which also makes it the hand-off's one consumer at a time.
 struct BoundPost {
+    origin: crate::engine::rr_host::Work,
     pair: [SavedState; 2],
     miis: [Option<crate::engine::mii::lifetime::Configuration>; 2],
 }
 
+static BOUND_RETRY: AtomicBool = AtomicBool::new(false);
 static BOUND_POST: crate::model::box_handoff::BoxHandoff<BoundPost> = crate::model::box_handoff::BoxHandoff::new();
 
 impl BoundPost {
     /// What a taken post leaves in its box: never-saved records, no Mii (no heap).
-    fn emptied() -> Self {
-        BoundPost { pair: [SavedState::never_saved(), SavedState::never_saved()], miis: [None, None] }
+    fn emptied(origin: crate::engine::rr_host::Work) -> Self {
+        BoundPost { origin, pair: [SavedState::never_saved(), SavedState::never_saved()], miis: [None, None] }
     }
 }
 
 /// The bound save becomes the active slot (`rr_host::bound_sync`, on the recording worker): Load, Auto-load on death
 /// and their mirroring, damage and buffs act on that slot, so they act on the bound save. `None` (nothing bound)
 /// empties the slot, and an empty slot loads nothing (`Machine::begin_load`). A newer post replaces one not yet applied.
-pub fn post_bound(pair: Option<[SavedState; 2]>) {
+pub fn post_bound(origin: crate::engine::rr_host::Work, pair: Option<[SavedState; 2]>) {
+    if !origin.live() {
+        crate::engine::rr_host::request_bound_copy();
+        return;
+    }
     let mut pair = pair.unwrap_or_else(|| [SavedState::never_saved(), SavedState::never_saved()]);
     let miis = [setups::saved_identity(&pair[0]), setups::saved_identity(&pair[1])];
     for record in &mut pair {
         record.mii = None;
     }
-    BOUND_POST.post(Some(Box::new(BoundPost { pair, miis })));
+    if origin.live() {
+        BOUND_POST.post(Some(Box::new(BoundPost { origin, pair, miis })));
+    } else {
+        crate::engine::rr_host::request_bound_copy();
+    }
 }
 
 /// The player's frame step: the posted bound save goes into the active slot, unless a save or a load holds the slot
 /// now (then it waits for a later frame).
-fn apply_bound_post() {
+fn apply_bound_post(origin: scene::Session) -> bool {
     if !BOUND_POST.pending() || costume_restore::pending() {
-        return;
+        return !BOUND_RETRY.load(Ordering::Acquire);
     }
-    with(|state| {
+    with_origin(origin, |state| {
         if state.machine.setup_busy() {
-            return;
+            return !BOUND_RETRY.load(Ordering::Acquire);
         }
-        let Some(post) = BOUND_POST.take(|post| core::mem::replace(post, BoundPost::emptied())) else { return };
+        let Some(post) = BOUND_POST.take(|post| {
+            (post.origin.session == origin && post.origin.live())
+                .then(|| {
+                    let source = post.origin;
+                    core::mem::replace(post, BoundPost::emptied(source))
+                })
+        }) else { return !BOUND_RETRY.load(Ordering::Acquire); };
+        let Some(post) = post else {
+            BOUND_RETRY.store(true, Ordering::Release);
+            crate::engine::rr_host::request_bound_copy();
+            return false;
+        };
         let slot = usize::from(state.settings.slot).min(SLOTS - 1);
         let settings = state.settings;
         if !state.machine.bind_setup(slot, post.pair, false, &settings, &mut state.rng) {
-            return;
+            return !BOUND_RETRY.load(Ordering::Acquire);
         }
         state.saved_miis[0][slot] = post.miis[0];
         state.saved_miis[1][slot] = post.miis[1];
         state_diag!("[TrainingRooms] state bound_slot slot={} player_x={} cpu_x={}", slot + 1,
             state.machine.record(Role::Player, slot).x, state.machine.record(Role::Cpu, slot).x);
-    });
+        BOUND_RETRY.store(false, Ordering::Release);
+        true
+    }).unwrap_or(false)
 }
 
 /// Cancel every pending load (scene departure, hot swap: SPEC-state-01 §6.11).
@@ -1034,7 +1057,7 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
             },
         );
     let costume_pending = costume_restore::pending();
-    let (save_chord, load_chord, ticket, course_load) = if save_state_step && !costume_pending {
+    let (save_chord, load_chord, ticket, course_load, bound_ready) = if save_state_step && !costume_pending {
         // The chord engine is pull-based (SPEC-input-04 §2): this per-fighter step consumes the Save and Load chords
         // and latches them for the first eligible fighter (a Load only on a non-CPU-operated, non-Nana body).
         if chords::consume_for(origin, crate::model::chords::Request::SaveState) {
@@ -1049,19 +1072,17 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
         let save_chord = SAVE_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin)).is_some();
         // The Load chord is read only on a non-CPU-operated, non-Nana fighter's callback.
         let can_load = !nana && !reset_hub::cpu_operated(fighter);
-        let load_chord = can_load && LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin)).is_some();
         let ticket = super::btt::COURSE.state();
-        if can_load {
-            apply_bound_post();
-        }
-        let course_load = can_load && ticket & CourseStart::MASK == CourseStart::SYNCED && !BOUND_POST.pending()
+        let bound_ready = if can_load { apply_bound_post(origin) } else { !BOUND_RETRY.load(Ordering::Acquire) };
+        let load_chord = can_load && bound_ready && LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin)).is_some();
+        let course_load = can_load && bound_ready && ticket & CourseStart::MASK == CourseStart::SYNCED && !BOUND_POST.pending()
             && super::btt::COURSE.advance(ticket);
-        (save_chord, load_chord, ticket, course_load)
+        (save_chord, load_chord, ticket, course_load, bound_ready)
     } else {
-        (false, false, 0, false)
+        (false, false, 0, false, !BOUND_RETRY.load(Ordering::Acquire))
     };
     let stage_id = natives::stage_id();
-    let suspend_autoload = costume_pending || super::edge_juggle::running();
+    let suspend_autoload = costume_pending || !bound_ready || super::edge_juggle::running();
     let out = with_origin(origin, |state| {
         if !nana {
             retire_replaced_buff_actor(state, &raw);

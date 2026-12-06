@@ -296,10 +296,10 @@ pub fn service() {
     if !rr_host::migrated() {
         let tick = rr_host::service_at(root, &Default::default(), &rr_host::today(), player, cpu);
         if origin.live() { apply(&tick, origin); }
-        sync_bound(root);
+        sync_bound(root, origin);
         return;
     }
-    sync_bound(root);
+    sync_bound(root, origin);
     sync_slots(root);
     place_commit(root);
     // The model decides what this pass does: a take's positions, then whatever waits.
@@ -357,16 +357,17 @@ fn place_open(open: &rr_host::PlaceOpen) {
 
 /// Save writes the bound save; the save-state machine's active slot holds the bound save (RECORDING.md, "Save states
 /// only warp").
-fn sync_bound(root: &Path) {
+fn sync_bound(root: &Path, origin: rr_host::Work) {
     let course = super::btt::COURSE.state();
     #[cfg(feature = "diag")]
     rr_host::write_saved_with(root, super::writer::diag_bound_hold);
     #[cfg(not(feature = "diag"))]
     rr_host::write_saved_with(root, || {});
+    if !origin.live() { return; }
     if let Some(pair) = rr_host::bound_sync(root) {
-        super::states::post_bound(pair);
+        super::states::post_bound(origin, pair);
     }
-    if course & super::btt::CourseStart::MASK == super::btt::CourseStart::REBOUND {
+    if origin.live() && course & super::btt::CourseStart::MASK == super::btt::CourseStart::REBOUND {
         super::btt::COURSE.advance(course);
     }
 }

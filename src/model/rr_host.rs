@@ -1825,6 +1825,11 @@ pub fn save_captured(pair: [SavedState; 2]) {
 /// moves the fighters, so nothing is written into the bound save. The slot gets the bound save back; the post waits
 /// until the restore has landed (`states::apply_bound_post`).
 pub fn setup_restored() {
+    request_bound_copy();
+}
+
+/// A game callback refused an obsolete delivery, or a Setup temporarily held the active slot.
+pub fn request_bound_copy() {
     SLOT_RESYNC.store(true, Ordering::Release);
     BOUND_DIRTY.store(true, Ordering::Release);
 }

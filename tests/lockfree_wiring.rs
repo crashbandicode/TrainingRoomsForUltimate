@@ -442,9 +442,9 @@ fn the_save_states_take_the_workers_posts_without_its_locks() {
     }
     ordered(body(states, "request_named_load"), &["if origin.live()", "NAMED_LOAD.post(Some(Box::new((origin, make_pass, pair)))"]);
     ordered(body(states, "post_bound"), &["BOUND_POST.post(Some(Box::new("]);
-    ordered(body(states, "on_fighter_frame"), &["take_named_load(origin)", "preview::take_home(origin)", "refuse_pending(origin, !nana", "apply_bound_post();"]);
+    ordered(body(states, "on_fighter_frame"), &["take_named_load(origin)", "preview::take_home(origin)", "refuse_pending(origin, !nana", "apply_bound_post(origin)"]);
     ordered(body(states, "take_named_load"), &["NAMED_TAKE.lock()", "NAMED_LOAD.take(|(origin, make_pass, pair)|", "origin.live()", "take_pair(pair)", "begin_temporary(origin.session, pair)"]);
-    ordered(body(states, "apply_bound_post"), &["BOUND_POST.pending()", "with(|state|", "setup_busy()", "BOUND_POST.take("]);
+    ordered(body(states, "apply_bound_post"), &["BOUND_POST.pending()", "with_origin(origin, |state|", "setup_busy()", "BOUND_POST.take(", "post.origin.session == origin", "post.origin.live()"]);
     ordered(body(states, "clear_session"), &["NAMED_TAKE.lock()", "NAMED_LOAD.discard()"]);
     ordered(body(states, "take_pair"), &["core::mem::replace(pair, [SavedState::never_saved(), SavedState::never_saved()])"]);
     let host = include_str!("../src/runtime/features/recording_host.rs");

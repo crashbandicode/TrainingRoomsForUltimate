@@ -118,7 +118,7 @@ fn switching_save_states_off_keeps_the_active_direct_buff() {
 fn disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff() {
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\nfn refuse_pending(");
     let requests = body(frame, "let (save_chord, load_chord, ticket, course_load) = if save_state_step && !costume_pending {", "} else {");
-    for admission in ["SAVE_IN_FLIGHT.store(", "LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))", "apply_bound_post();", "COURSE.advance(ticket)"] {
+    for admission in ["SAVE_IN_FLIGHT.store(", "LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))", "apply_bound_post(origin)", "COURSE.advance(ticket)"] {
         assert!(requests.contains(admission), "{admission} belongs to the save-state gate");
     }
     assert!(at(frame, "settings.enable &= save_state_step") < at(frame, "state.machine.frame("));
@@ -199,7 +199,7 @@ fn the_course_binding_preserves_direct_work_until_course_load_acceptance() {
     assert!(!machine.buff_hold());
 
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\nfn refuse_pending(");
-    assert!(at(frame, "apply_bound_post();") < at(frame, "!BOUND_POST.pending()"));
+    assert!(at(frame, "apply_bound_post(origin)") < at(frame, "!BOUND_POST.pending()"));
     assert!(at(frame, "!BOUND_POST.pending()") < at(frame, "COURSE.advance(ticket)"));
 }
 

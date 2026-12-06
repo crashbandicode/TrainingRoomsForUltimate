@@ -179,6 +179,8 @@ fn save_restore_native_work_keeps_the_pre_original_practice_receipt() {
         ("states::request_roles", &["PRACTICE.owns(origin)", "live.states.buffs.selected", "update_buff_request(origin"][..]),
         ("states::update_buff_request", &["BUFF_REQUEST.post_if_empty(&PRACTICE, origin", "BUFF_REQUEST.update(&PRACTICE, origin"][..]),
         ("states::admit_buff_requests", &[".update(&PRACTICE, origin", "state.machine.begin_buffs"][..]),
+        ("recording_host::sync_bound", &["if !origin.live()", "rr_host::bound_sync(root)", "states::post_bound(origin, pair)"][..]),
+        ("states::apply_bound_post", &["with_origin(origin", "BOUND_POST.take", "post.origin.session == origin", "post.origin.live()", "request_bound_copy()", "state.machine.bind_setup"][..]),
         ("states::adopt", &["state.machine.cancel_save_states()", "capture.begin()"][..]),
         ("states::adopt_reload", &["with_origin(origin", "capture.begin()", "core::mem::swap(&mut s.machine"][..]),
     ] {
