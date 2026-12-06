@@ -146,6 +146,6 @@ pub fn crouch_applies(t: &Table, s: &CpuSettings, status: i32) -> bool {
 }
 
 /// The full-hop jump button answer: held while the jump is in its squat, released never.
-pub fn full_hop_button(t: &Table, mash: &Mash, status: i32, on_query: bool, playback_running: bool) -> Option<bool> {
-    (mash.rolled.full_hop && t.is(C::StatusJumpSquat, status) && !playback_running).then_some(on_query)
+pub fn full_hop_button(t: &Table, mash: &Mash, status: i32, on_query: bool, pad_input_owned: bool) -> Option<bool> {
+    (mash.rolled.full_hop && t.is(C::StatusJumpSquat, status) && !pad_input_owned).then_some(on_query)
 }

@@ -565,10 +565,10 @@ fn a_live_cpu_take_yields_ledge_wait_and_preserves_the_other_bodies() {
             let facts = hanging(CLIFF_WAIT, CLIFF_CATCH, 30, true, false);
             cpu.frame(key, &facts);
             assert!(!cpu.ledge_transition_term(key, CLIFF_WAIT, TERM_CLIMB, true, false));
-            assert!(!key.driven_by_cpu_take(primary, false));
-            assert!(key.driven_by_cpu_take(primary, true));
-            assert!(!FighterKey::new(i32::from(primary), true).unwrap().driven_by_cpu_take(primary, true));
-            assert!(!FighterKey::new(i32::from(primary) + 1, false).unwrap().driven_by_cpu_take(primary, true));
+            assert!(!key.receives_owned_pad(primary, false));
+            assert!(key.receives_owned_pad(primary, true));
+            assert!(!FighterKey::new(i32::from(primary), true).unwrap().receives_owned_pad(primary, true));
+            assert!(!FighterKey::new(i32::from(primary) + 1, false).unwrap().receives_owned_pad(primary, true));
             let rng = cpu.rng.clone();
             assert_eq!(cpu.driven_frame(key), model::cpu::facts::FrameOut::default());
             assert_eq!(cpu.fighters[key.index()].ledge.case, None);
@@ -600,19 +600,19 @@ fn a_cpu_take_delivers_inward_jump_and_outward_pads_through_wait_or_delay() {
             drive.begin();
             for _ in 0..LOCKOUT_FRAMES {
                 assert_eq!(drive.phase(), Phase::Lockout);
-                assert!(key.driven_by_cpu_take(primary, drive.active()));
+                assert!(key.receives_owned_pad(primary, drive.active()));
                 assert_eq!(drive.control().write, Some(Inject::NEUTRAL));
             }
             assert_eq!(drive.phase(), Phase::Standby);
-            assert!(key.driven_by_cpu_take(primary, drive.active()));
+            assert!(key.receives_owned_pad(primary, drive.active()));
             let mut player = first;
             assert_eq!(drive.poll(&mut player), Some(first));
             assert_eq!(player, MappedInputs::NEUTRAL);
             assert_eq!(drive.phase(), Phase::Recording);
-            assert!(key.driven_by_cpu_take(primary, drive.active()));
+            assert!(key.receives_owned_pad(primary, drive.active()));
             assert_eq!(drive.control().write, Some(inject_values(first, 1)));
             drive.stop();
-            assert!(!key.driven_by_cpu_take(primary, drive.active()));
+            assert!(!key.receives_owned_pad(primary, drive.active()));
             assert!(!cpu.ledge_transition_term(key, CLIFF_WAIT, TERM_CLIMB, true, false));
         }
     }
@@ -637,8 +637,8 @@ fn cpu_playback_keeps_both_stick_axes_with_crouch_and_shield_tilt_enabled() {
         for override_playback in [false, true] {
             cpu.playback.running = true;
             cpu.settings.override_playback = override_playback;
-            assert_eq!(cpu.crouch_stick(key), None, "recorded CPU stick belongs to playback");
-            assert_eq!(cpu.shield_tilt_stick(key, 10.0, 0.0), None);
+            assert_eq!((cpu.crouch_stick(key), cpu.shield_tilt_stick(key, 10.0, 0.0)),
+                (None, None), "both stick queries yield to the playing CPU take");
             assert_eq!(cpu.crouch_stick(other), Some(-1.0));
             assert_eq!(cpu.shield_tilt_stick(other, 10.0, 0.0), Some(tilt));
         }

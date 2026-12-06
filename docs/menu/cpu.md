@@ -40,12 +40,10 @@ On the [direction grid](../guide/cpu-behaviour.md#direction-chips), In means tow
 
 *The CPU climbs from the ledge, then jumps instead.* [Open the clip](../media/rc11-cpu-ledge-options.mp4)
 
-When you record on the CPU, your inputs control its ledge climb, jump or drop. CPU options resume when the take ends.
-
 | Setting | Choices; default in bold | What it does |
 | --- | --- | --- |
-| <a id="ledge-options"></a>Ledge Options | **Neutral Getup, Roll, Jump, Getup Attack**; Wait; [Playback Slots 1-5](recording.md#playback-slot) | Picks once per ledge grab; empty leaves the choice to the game. |
-| <a id="ledge-delay"></a>Ledge Delay | 0-300 frames, step 10; **no wait** | Waits before acting on the ledge. |
+| <a id="ledge-options"></a>Ledge Options | **Neutral Getup, Roll, Jump, Getup Attack**; Wait; [Playback Slots 1-5](recording.md#playback-slot) | Picks once per grab. Empty uses native behaviour. You control the ledge during CPU takes. |
+| <a id="ledge-delay"></a>Ledge Delay | 0-300 frames, step 10; **no wait** | Delays the CPU’s ledge choice while it acts on its own. |
 | <a id="tech-options"></a>Tech Options | No Tech, Roll Forwards, Roll Backwards, Tech In Place; **all** | Chooses how to recover on contact with a surface. |
 | <a id="mistech-options"></a>Mistech Options | Neutral Getup, Getup Attack, Roll Forwards, Roll Backwards; **all** | Chooses a getup after a missed tech or trip. |
 | <a id="hide-tech-animations"></a>Hide Tech Animations | On, **Off** | Hides part of the tech or missed-tech animation; getups stay visible. |
@@ -59,7 +57,7 @@ When you record on the CPU, your inputs control its ledge climb, jump or drop. C
 | Setting | Choices; default in bold | What it does |
 | --- | --- | --- |
 | <a id="shield-1"></a>Shield | **None**, Infinite, Hold, Constant | Infinite prevents breaks in Training; Constant stops passive shrink; Hold shrinks after first hit. |
-| <a id="shield-tilt"></a>Shield Tilt | One direction; **none** | Tilts the shield; unlike DI, only one chip can be selected. |
+| <a id="shield-tilt"></a>Shield Tilt | One direction; **none** | Tilts the shield in one direction. During playback the recorded stick sets the tilt. |
 | <a id="oos-offset"></a>OoS Offset | 0-30 shield hits; **none** | Skips shield hits before responding to Shieldstun. Zero allows a response after the first hit. |
 | <a id="reaction-time"></a>Reaction Time | 0-30 frames; **no wait** | Adds a delay after shieldstun, picked per shield hit. |
 
@@ -83,7 +81,7 @@ Use [delay rows](../guide/cpu-behaviour.md#delay-rows) to select individual valu
 | <a id="full-hop"></a>Full Hop | **Yes**, No, Random | Chooses full or short hops, including jumps before aerials. |
 | <a id="fast-fall"></a>Fast Fall | Yes, **No**, Random | Fast falls after reaching the jump's peak. |
 | <a id="fast-fall-delay"></a>Fast Fall Delay | 0-30 frames; **no wait** | Delays a selected fast fall. |
-| <a id="crouch"></a>Crouch | On, **Off** | Crouches instead of standing idle. |
+| <a id="crouch"></a>Crouch | On, **Off** | Crouches while idle. During playback the CPU uses the recorded stick. |
 
 ## Player 1 control
 

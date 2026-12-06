@@ -418,7 +418,7 @@ pub(super) fn controller_role(session: crate::runtime::scene::Session, accessor:
 }
 
 fn live_cpu_take(scene: Scene, key: FighterKey) -> bool {
-    key.driven_by_cpu_take(primary_entry(scene == Scene::Lobby), crate::engine::rr_host::cpu_take_owns_pad())
+    key.receives_owned_pad(primary_entry(scene == Scene::Lobby), crate::engine::rr_host::cpu_take_owns_pad())
 }
 
 fn available_role(scene: Scene, accessor: usize, find: impl FnOnce() -> Option<FighterKey>) -> Option<FighterKey> {

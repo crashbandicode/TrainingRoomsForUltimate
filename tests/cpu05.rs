@@ -101,7 +101,7 @@ fn cpu05_should_hold_shield() {
     assert!(should_hold(ShieldMode::None, &HoldFacts { queue_requests_shield: true, ..base }));
     // Never in playback, standby, a save-state load, or right after being airborne.
     for blocked in [
-        HoldFacts { playback_running: true, ..base },
+        HoldFacts { pad_input_owned: true, ..base },
         HoldFacts { standby: true, ..base },
         HoldFacts { save_state_loading: true, ..base },
         HoldFacts { was_airborne: true, ..base },

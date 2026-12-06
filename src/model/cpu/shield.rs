@@ -39,7 +39,7 @@ pub const SHIELD_RECOVERY_OVERRIDE: f32 = 999.0;
 /// What `should_hold` reads from the game and the other features.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HoldFacts {
-    pub playback_running: bool,
+    pub pad_input_owned: bool,
     pub standby: bool,
     pub save_state_loading: bool,
     pub was_airborne: bool,
@@ -49,7 +49,7 @@ pub struct HoldFacts {
 
 /// "Should hold shield" (SPEC-cpu-05 §5 "Holding the shield").
 pub fn should_hold(mode: ShieldMode, f: &HoldFacts) -> bool {
-    !f.playback_running
+    !f.pad_input_owned
         && !f.standby
         && !f.save_state_loading
         && !f.was_airborne

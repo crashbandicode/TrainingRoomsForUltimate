@@ -496,12 +496,18 @@ impl Cpu {
 }
 
 impl Cpu {
+    /// Uncovered button and stick queries yield to the sample that drives this body.
+    fn pad_input_owned(&self, key: FighterKey) -> bool {
+        self.fighters[key.index()].mash.delivery.owns_pad
+            || key.receives_owned_pad(self.primary_entry(), self.playback.possesses_cpu())
+    }
+
     /// Whether the body `key` should hold its shield now (SPEC-cpu-05 §5).
     fn hold_for(&self, key: FighterKey) -> bool {
         let fighter = &self.fighters[key.index()];
         let grounded = fighter.seen.situation == Situation::Ground;
         let facts = HoldFacts {
-            playback_running: self.playback.running,
+            pad_input_owned: self.pad_input_owned(key),
             standby: self.playback.standby,
             save_state_loading: self.save_loading,
             was_airborne: fighter.seen.prev_situation == Situation::Air,
@@ -513,8 +519,7 @@ impl Cpu {
     /// The guard-button hook for the body `key`; `on_query` is true for `check_button_on` and false
     /// for `check_button_off`.
     pub fn guard_button(&self, key: FighterKey, on_query: bool) -> ButtonAnswer {
-        let fighter = &self.fighters[key.index()];
-        shield::guard_button(on_query, !fighter.mash.delivery.owns_pad && self.hold_for(key))
+        shield::guard_button(on_query, self.hold_for(key))
     }
 
     /// The parameter hook: the value to answer for `shield_dec1` / `shield_recovery1`, or `None` for
@@ -531,7 +536,7 @@ impl Cpu {
     /// The tilted stick for an unclamped stick read of the body `key`.
     pub fn shield_tilt_stick(&self, key: FighterKey, player_x: f32, cpu_x: f32) -> Option<(f32, f32)> {
         let fighter = &self.fighters[key.index()];
-        if fighter.mash.delivery.owns_pad { return None; }
+        if self.pad_input_owned(key) { return None; }
         fighter.shield.tilt_stick(player_x, cpu_x)
     }
 
@@ -601,7 +606,7 @@ impl Cpu {
     /// follow you, `dx` = your x less the CPU's; Forward and Back the facing `lr`); `None` otherwise and during a playback.
     pub fn aerial_drift(&self, key: FighterKey, dx: f32, lr: f32) -> Option<Option<f32>> {
         let Fighter { mash, seen, .. } = &self.fighters[key.index()];
-        let air = seen.situation == Situation::Air && !self.playback.running && !mash.delivery.owns_pad;
+        let air = seen.situation == Situation::Air && !self.pad_input_owned(key);
         let held = air && mash.rolled.drift_status == Some(seen.status);
         let t = if dx > 0.0 { 1.0 } else { -1.0 };
         let options = [None, Some(t), Some(-t), Some(lr), Some(-lr)];
@@ -611,15 +616,14 @@ impl Cpu {
     /// `get_stick_y`: crouch.
     pub fn crouch_stick(&self, key: FighterKey) -> Option<f32> {
         let fighter = &self.fighters[key.index()];
-        if fighter.mash.delivery.owns_pad { return None; }
+        if self.pad_input_owned(key) { return None; }
         throw::crouch_applies(&self.ids, &self.settings, fighter.seen.status).then_some(-1.0)
     }
 
     /// The jump buttons for the full hop.
     pub fn full_hop_button(&self, key: FighterKey, on_query: bool) -> Option<bool> {
         let fighter = &self.fighters[key.index()];
-        if fighter.mash.delivery.owns_pad { return None; }
-        throw::full_hop_button(&self.ids, &fighter.mash, fighter.seen.status, on_query, self.playback.running)
+        throw::full_hop_button(&self.ids, &fighter.mash, fighter.seen.status, on_query, self.pad_input_owned(key))
     }
 }
 
