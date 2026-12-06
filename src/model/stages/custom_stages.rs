@@ -402,13 +402,17 @@ impl RuleSlot {
     }
 }
 
+#[cfg(any(test, target_os = "switch"))]
 const PRELOAD_PENDING: u32 = 1 << 9;
+#[cfg(any(test, target_os = "switch"))]
 pub(crate) const PRELOAD_CONSUMED: u32 = 1 << 10;
 
+#[cfg(any(test, target_os = "switch"))]
 pub(crate) fn preload_words(initialized: bool, melee: u8, consumed: bool) -> u32 {
     PRELOAD_PENDING | ((initialized as u32) << 8) | u32::from(melee) | if consumed { PRELOAD_CONSUMED } else { 0 }
 }
 
+#[cfg(any(test, target_os = "switch"))]
 pub(crate) fn preload_live(words: u32, initialized: bool, melee: u8, practice: bool) -> bool {
     words != 0 && (practice || words == preload_words(initialized, melee, false))
 }
