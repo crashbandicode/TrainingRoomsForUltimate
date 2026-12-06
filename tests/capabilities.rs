@@ -772,6 +772,23 @@ fn pure_query_capability_pairs() {
 }
 
 #[test]
+fn edge_fighter_pair_validation_stays_with_its_collision_callers() {
+    let a = Analysis::new();
+    let [check] = a.graph.find("edge_juggle::both_fighters_live")[..] else { panic!("Edge pair validator"); };
+    for entry in ["player_attack", "attack_reaches_core", "route_guide", "ledge_hot", "recovery_pad"] {
+        let [caller] = a.graph.find(&format!("edge_juggle::{entry}"))[..] else { panic!("{entry}"); };
+        assert!(a.graph.callees(caller).contains(&check), "{entry} must validate both actual fighters");
+    }
+    let [bridge] = a.graph.find("bridge_state::try_read")[..] else { panic!("bridge read"); };
+    assert!(!a.graph.callees(bridge).contains(&check));
+    for name in ["state_object_is_active", "state_object_module_accessor"] {
+        let row = capabilities::find(name).unwrap();
+        assert!(a.reach(check).0.contains(&row.offset));
+        assert!(witness(&a, bridge, row.offset).is_empty(), "bridge reached {name}");
+    }
+}
+
+#[test]
 fn issued_tech_surface_validation_stays_with_its_native_caller() {
     let a = Analysis::new();
     let training = model::sites::IS_TRAINING_MODE_OFFSET;

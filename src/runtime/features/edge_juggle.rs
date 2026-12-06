@@ -971,7 +971,7 @@ impl PerfectBodies {
 /// P1's current attack: its motion once the status shows it, the raw input before that.
 unsafe fn player_attack(bodies: PerfectBodies) -> Option<(Option<u64>, i32)> {
     use crate::model::state::read_while_current;
-    let live = || PerfectBodies::both_fighters_live(bodies);
+    let live = || bodies.both_fighters_live();
     let input = P1_BUTTONS.load(Ordering::Acquire);
     let p1 = bodies.player.accessor;
     let status = read_while_current(&live, || natives::status_kind(p1))?;
@@ -1039,7 +1039,7 @@ unsafe fn attack_reaches_core(bodies: PerfectBodies) -> Option<bool> {
     use perfect::Capsule;
 
     let (p1, cpu) = (bodies.player.accessor, bodies.cpu.accessor);
-    let live = || PerfectBodies::both_fighters_live(bodies);
+    let live = || bodies.both_fighters_live();
     let (hits, count) = super::hitbox::object_hits_for(p1, &live);
     if !live() { return None; }
     if count == 0 { return Some(false); }
@@ -1191,7 +1191,7 @@ unsafe fn route_guide(
             lucas_lx: measured == Some(MeasuredReach::LucasLx),
         };
         row = niche_pad::NicheGuide::prepare_niche(bodies, fighter, &facts, band, inputs);
-        if !PerfectBodies::both_fighters_live(bodies) { return None; }
+        if !bodies.both_fighters_live() { return None; }
     }
     // An extension row is a need. A crossing row is one candidate of the roll.
     let needed = row.as_ref().is_some_and(|(guide, _)| guide.selected_niche_row().route == Route::Near);
@@ -1277,8 +1277,8 @@ unsafe fn ledge_hot(run: &mut Run, bodies: PerfectBodies, [x, y]: [f32; 2]) -> O
     let attack = player_attack(bodies)?.0.filter(|_| run.zone == Zone::Ledge);
     let body = run.player_reach;
     let volume = attack.is_some() && body.is_finite() && body > 0.0 && {
-        let (hits, count) = super::hitbox::object_hits_for(bodies.player.accessor, &|| PerfectBodies::both_fighters_live(bodies));
-        if !PerfectBodies::both_fighters_live(bodies) { return None; }
+        let (hits, count) = super::hitbox::object_hits_for(bodies.player.accessor, &|| bodies.both_fighters_live());
+        if !bodies.both_fighters_live() { return None; }
         hits[..count].iter().any(|&Hit(a, b, radius, _)| {
             perfect::Capsule { ends: [a, b], radius: radius + body * 0.5 }
                 .touches_segment([[x, y, 0.0], [x, y - body, 0.0]])
@@ -1461,7 +1461,7 @@ unsafe fn recovery_pad(
             match plan {
                 Ok((top, reach)) => {
                     let guide = route_guide(run, bodies, physics, pos, speed, reach, top, measured);
-                    if !PerfectBodies::both_fighters_live(bodies) { return Correction::default(); }
+                    if !bodies.both_fighters_live() { return Correction::default(); }
                     run.guide = guide;
                     if run.niche.is_some() {
                         return niche_correction(run, ai, cpu, p1, pos, natives::status_kind(cpu), stock);
