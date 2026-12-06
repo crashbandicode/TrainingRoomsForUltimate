@@ -285,7 +285,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("cpu::damage_multiplier_frame", &["SHIELD_ACCESS.enter", "scene::receipt() != Some(origin)", "COMMON_FILL.load",
             "field.read_volatile()", "COMMON_PARAMS.load(Ordering::Acquire) != params", "scene::receipt() != Some(origin)",
             "SHIELD_ORIGINAL.remember", "field.write_volatile(0.0)"][..]),
-        ("cpu::fighter_frame", &["role_adapter::current_frame", "if training && current_frame", "input_display::sample_frame(accessor)"][..]),
+        ("cpu::fighter_frame", &["role_adapter::current_frame", "if training && current_frame", "input_display::sample_frame(accessor, origin)"][..]),
     ] {
         ordered(fun(&graph, name), expressions);
     }
@@ -674,7 +674,8 @@ fn tech_hold_restore_and_shared_launch_revalidate_after_each_native_mutation() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     ordered(fun(&graph, "cpu::on_frame"), &["let origin =", "original(a0", "tech_adapter::frame(a0, receipt, origin)", "tech::frame(a0, origin)"]);
     ordered(fun(&graph, "tech_adapter::current"), &["scene::receipt()", "player()?", "receipt == owned.receipt", "scene::receipt()"]);
-    ordered(fun(&graph, "tech_adapter::hold"), &["active(owned)?", "state_natives::set_sleep", "clear_speed_all(active(owned)?", "set_pos(active(owned)?", "set_lr(active(owned)?"]);
+    ordered(fun(&graph, "tech_adapter::change_sleep"), &["body()?", "natives::battle_object_id", "scene::receipt() != Some(owned.session)", "SleepLoan {", "if body()? != p1", "state_natives::set_sleep"]);
+    ordered(fun(&graph, "tech_adapter::hold"), &["active(owned)?", "change_sleep(owned, true, || active(owned))?", "clear_speed_all(active(owned)?", "set_pos(active(owned)?", "set_lr(active(owned)?"]);
     ordered(fun(&graph, "tech_adapter::restore_pending"), &["let body =", "current(owned)", "slot.is_none()", "position(body", "let damage =", "body()",
         "state_natives::heal", "body()", "state_natives::add_damage", "body()", "set_situation_kind", "body()", "change_status_force"]);
     let native = fun(&graph, "tech_launch_native::launch");

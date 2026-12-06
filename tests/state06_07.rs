@@ -365,7 +365,7 @@ fn mashout_attempt_survives_a_cpu_transform_init() {
     assert!(dispatch.contains("mashout::reset(origin, passed)"));
     let mashout = include_str!("../src/runtime/features/mashout.rs");
     let reset = mashout.split_once("pub fn reset(").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(reset.contains("clatter_set::release()") && reset.contains("START.fetch_max("));
+    assert!(reset.contains("clatter_set::release()") && reset.contains("START.post_max(&scene::PRACTICE, origin, if passed { START_FRESH } else { START_REBIND })"));
     assert!(mashout.contains("game.p1 != p1 || game.cpu != cpu"));
     assert!(mashout.contains("game.fail(\"Fighter changed · no grade\")"));
 }

@@ -78,7 +78,7 @@ fn callers(name: &str) -> Vec<(String, String)> {
             if text[line_start..at].contains("fn ") || !text[..at].ends_with(|c: char| !c.is_alphanumeric() && c != '_' && c != '.') {
                 continue;
             }
-            let header = text[..at].rmatch_indices("\nfn ").chain(text[..at].rmatch_indices("\npub fn ")).map(|(i, _)| i).max()
+            let header = ["\nfn ", "\npub fn ", "\npub(crate) fn "].into_iter().filter_map(|prefix| text[..at].rfind(prefix)).max()
                 .map_or(String::new(), |i| text[i + 1..].lines().next().unwrap_or("").to_owned());
             out.push((file.clone(), header));
         }

@@ -600,9 +600,9 @@ fn edge_juggle_waits_for_a_knocked_out_player() {
     assert!(frame.contains("player_ko: player_ko(p1),"));
     let restart = frame.split_once("PlacementAction::RestartPlacement => {").unwrap().1
         .split_once("PlacementAction::ResetResources =>").unwrap().0;
-    assert!(restart.contains("if held_cpu.take() == Some(body)"));
-    assert!(restart.contains("state::set_sleep(cpu, false);"));
-    assert!(restart.find("state::set_sleep(cpu, false);").unwrap()
+    assert!(restart.contains("if pair_live() && held_cpu.take() == Some(body)"));
+    assert!(frame.contains("let sleep = |asleep| SLEEP.set_placement_sleep(partner, asleep, &pair_live)"));
+    assert!(restart.find("sleep(false);").unwrap()
         < restart.find("run.placement = Placement::ResetResources;").unwrap());
     let model = src("src/model/edge_juggle.rs");
     let action = item(&model, "pub fn action(self, frame: PlacementFrame)");
@@ -756,7 +756,9 @@ fn mash_out_runs_while_it_is_the_running_game() {
         assert!(!text.contains("WANTED"), "{path} still reads the removed row-On flag");
     }
     assert!(src("src/runtime/features/mashout/worker.rs").contains("let wanted = wanted();"));
-    assert!(src("src/runtime/features/mashout/interposer.rs").contains("let wanted = wanted()"));
+    let interposer = src("src/runtime/features/mashout/interposer.rs");
+    assert!(interposer.contains("scene::receipt().filter(|_| wanted() && READY.load("));
+    assert!(interposer.contains("scene::receipt() == Some(owner) && READY.load(Ordering::Acquire) && wanted()"));
 }
 
 /// rc.15 practice menu, the Parry entry (primary 23:22Z slot 6): Parry practice runs while it is the running game. Its
