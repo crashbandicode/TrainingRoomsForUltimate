@@ -1581,8 +1581,11 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
     let cpu = include_str!("../src/runtime/features/cpu.rs");
     let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
     let roles = include_str!("../src/model/cpu/role.rs").split("#[cfg(test)]").next().unwrap();
-    let owner = ["pub(crate) struct FrameOwner {", "impl FrameOwner {"]
-        .map(|name| item(cpu, name)).join("\n");
+    let frame = item(cpu, "pub(crate) struct FrameOwner {");
+    let implementations = item(cpu, "impl FrameOwner {");
+    let methods = ["pub(super) fn capture(", "fn role(", "fn decide<", "pub(crate) fn accessor("]
+        .map(|name| super::roster_request_handoff::block(implementations, name)).join("\n");
+    let owner = format!("{frame}\nimpl FrameOwner {{\n{methods}\n}}");
     let terms = [
         "pub unsafe fn cpu_transition_term_hook(", "unsafe fn trap_climb(", "fn climb_answer(",
         "pub unsafe fn cpu_motion_change_hook(", "pub unsafe fn cpu_quake_pos_hook(",

@@ -59,7 +59,7 @@ mod model {
 
 mod runtime {
     pub mod scene {
-        pub use crate::model::scene::session::{PRACTICE, Request, Session};
+        pub use crate::model::scene::session::{PRACTICE, Session};
         fn eligible() -> Option<crate::model::cpu::role::Scene> {
             crate::IS_TRAINING.load(std::sync::atomic::Ordering::Acquire).then_some(crate::model::cpu::role::Scene::Training)
         }
