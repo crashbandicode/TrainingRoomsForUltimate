@@ -1596,8 +1596,16 @@ fn native_drill_and_record_placement_writes_follow_the_issuing_fighter() {
     super::roster_request_handoff::run_fixture("session-placement-runtime", &fixture);
 }
 
+fn derived_item<'a>(source: &'a str, name: &str) -> &'a str {
+    let start = source.find(name).expect(name);
+    let derived = source[..start].rfind("#[derive(").expect(name);
+    let end = start + super::roster_request_handoff::block(source, name).len();
+    &source[derived..end]
+}
+
 #[test]
 fn native_ledge_term_decisions_keep_the_issuing_fighter() {
+    use super::roster_request_handoff::block;
     let cpu = include_str!("../src/runtime/features/cpu.rs");
     let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
     let roles = include_str!("../src/model/cpu/role.rs").split("#[cfg(test)]").next().unwrap();
@@ -1608,7 +1616,7 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
     let owner = format!("{frame}\nimpl FrameOwner {{\n{methods}\n}}");
     let terms = [
         "pub unsafe fn cpu_transition_term_hook(", "unsafe fn trap_climb(", "fn climb_answer(",
-        "fn live_cpu_take(", "fn primary_entry(",
+        "fn live_cpu_take(", "fn primary_entry(", "fn available_role(", "pub(super) fn role_of(",
         "pub unsafe fn cpu_motion_change_hook(", "pub unsafe fn cpu_quake_pos_hook(",
     ].map(|name| item(cpu, name)).join("\n");
     let taunt_rows = cpu.lines().find(|line| line.starts_with("static TAUNTS:")).unwrap();
@@ -1616,11 +1624,44 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
         .map(|name| item(cpu, name)).join("\n");
     let policy = include_str!("../src/model/taunts.rs").split("#[cfg(test)]").next().unwrap();
     let receipt = item(include_str!("../src/runtime/scene.rs"), "pub(crate) fn receipt(");
+    let recorder = include_str!("../src/model/recording.rs");
+    let record_drive = [
+        "pub fn is_neutral(", "fn clamp1(", "pub fn inject_values(", "impl Inject {",
+        "const fn phase_of(", "impl CpuRoleDrive {",
+    ].map(|name| block(recorder, name)).join("\n");
+    let recording_types = ["pub enum Mode", "pub enum Possession", "pub enum Phase",
+        "pub struct Inject", "pub struct ControlOut", "pub struct CpuRoleDrive",
+    ].map(|name| derived_item(recorder, name)).join("\n");
+    let recording_constants = recorder.lines().filter(|line| {
+        ["LOCKOUT_FRAMES", "STICK_FULL", "NEUTRAL_AXIS_LIMIT", "FLICK_JUMP"]
+            .iter().any(|name| line.starts_with(&format!("pub const {name}:")))
+    }).collect::<Vec<_>>().join("\n");
+    let role_host = include_str!("../src/model/rr_host.rs");
+    let pad_owner = block(role_host, "pub(crate) fn cpu_take_owns_pad(");
+    let ledge = include_str!("../src/model/cpu/ledge.rs");
+    let ledge_items = [
+        "pub mod option {", "fn is_playback(", "pub const fn new()", "pub fn awaits_request(",
+        "pub fn bound_released(", "pub fn transition_term(",
+    ];
+    let [options, is_playback, new, awaits, released, query] = ledge_items.map(|name| block(ledge, name));
+    let bound = ledge.lines().find(|line| line.starts_with("pub const UNREQUESTED_BOUND:")).unwrap();
+    let ledge_types = ["pub struct TermQuery", "pub struct Ledge"].map(|name| derived_item(ledge, name)).join("\n");
+    let ledge_policy = format!("{options}\n{is_playback}\n{bound}\n{ledge_types}\nimpl Ledge {{\n{new}\n{awaits}\n{released}\n{query}\n}}");
+    let mapped = include_str!("../src/model/input_delay.rs");
+    let cpu_rule = block(include_str!("../src/model/cpu/state.rs"), "pub fn ledge_transition_term(");
+    let weights = block(include_str!("../src/model/cpu/settings.rs"), "pub fn is_empty(");
     let fixture = include_str!("support/session_ledge_term_runtime.rs")
-        // The inherited ledge trials run without a live CPU Take. Keep the real admission helper.
-        .replace("pub fn slot_owed() -> bool { false }",
-                 "pub fn slot_owed() -> bool { false }
-        pub fn cpu_take_owns_pad() -> bool { false }")
+        .replace("// PAD_OWNER", pad_owner)
+        .replace("// RECORDING_MODEL", &format!("{recording_constants}\n{recording_types}\n{record_drive}"))
+        .replace("// LEDGE_POLICY", &ledge_policy)
+        .replace("// CPU_RULE", &cpu_rule.replacen("pub fn ledge_transition_term(", "fn configured_wait(", 1))
+        .replace("// WEIGHTS_EMPTY", weights)
+        .replace("// MAPPED_INPUTS", &format!("{}\n{}", derived_item(mapped, "pub struct MappedInputs"), block(mapped, "impl MappedInputs {")))
+        .replace("// CPU_IDS", include_str!("../src/model/cpu/ids.rs"))
+        .replace("// CPU_HASH", include_str!("../src/model/cpu/hash.rs"))
+        .replace("// HASH40", include_str!("../src/model/ui/hash40.rs"))
+        .replace("// COUNTERS", include_str!("../src/model/cpu/counter.rs"))
+        .replace("// PLAYBACK_STATE", derived_item(include_str!("../src/model/cpu/playback.rs"), "pub struct PlaybackState"))
         .replace("// RUNTIME_RECEIPT", receipt)
         .replace("// TAUNT_POLICY", policy)
         .replace("// TAUNT_ROWS", taunt_rows)
