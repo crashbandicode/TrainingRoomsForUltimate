@@ -1424,7 +1424,7 @@ type TargetHit<'a> = dyn FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Op
 /// # Safety
 /// `at` is a live fighter's accessor.
 #[inline(never)]
-unsafe fn pass(actor: super::placement::Actor, facts: crate::model::scene::Facts, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, hit: &mut TargetHit<'_>) -> u8 {
+unsafe fn pass(actor: super::hitbox::CollisionFighter, facts: crate::model::scene::Facts, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, hit: &mut TargetHit<'_>) -> u8 {
     let (origin, at) = (actor.origin, actor.accessor);
     let owners = published::input_owners();
     let stage = natives::stage_id();
@@ -1847,6 +1847,8 @@ pub fn set_usable(on: bool) { USABLE.store(on, Ordering::Release); }
 pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()> {
     if !USABLE.load(Ordering::Acquire) || idle() || fighter == 0 { return None; }
     let origin = origin.filter(|s| scene::receipt() == Some(*s))?;
+    let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
+    let actor = if entry == 0 { super::hitbox::CollisionFighter::capture(origin, natives::fighter_accessor(fighter)) } else { None };
     let facts = scene::facts();
     if crate::model::scene::scene(facts).is_none() {
         btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
@@ -1858,15 +1860,13 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()
         }
         return None;
     }
-    let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
-    (entry == 0).then_some(())?;
-    let at = Some(natives::fighter_accessor(fighter)).filter(|at| *at != 0)?;
-    let actor = super::placement::Actor::from_live_accessor(origin, at)?;
+    let actor = actor.filter(|body| body.collision_live())?;
+    let at = actor.accessor;
     let (top, hits, n, aerial, _) = if on() || running() { super::hitbox::p1_read(actor)? } else { Default::default() };
     let rule = super::hitbox::egg_rule();
     let mut melee = false;
     let grader = super::input_display::grader_live();
-    let fighter_id = actor.object;
+    let fighter_id = actor.life.id;
     let broke = pass(actor, facts, top, &hits[..n], rule, aerial, &mut |slot, spot, key, contact, post_sim| {
         #[cfg(feature = "diag")]
         if crate::runtime::diag_reload::path_observing() {

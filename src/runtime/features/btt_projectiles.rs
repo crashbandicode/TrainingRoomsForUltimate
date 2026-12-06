@@ -28,12 +28,12 @@ unsafe fn active_article(article: usize) -> Option<(u32, usize)> {
 /// Observe attack boundaries and owned live weapons before the target-scoring pass.
 /// # Safety
 /// Called on the game thread with a live fighter accessor.
-pub(super) unsafe fn sample(streak: &mut Streak, owner: super::placement::Actor, damaging: bool, nested: bool) -> Option<(u32, usize)> {
+pub(super) unsafe fn sample(streak: &mut Streak, owner: hitbox::CollisionFighter, damaging: bool, nested: bool) -> Option<(u32, usize)> {
     if !Streak::enabled(streak) {
         return None;
     }
-    let id = owner.object;
-    let live = || owner.live();
+    let id = owner.life.id;
+    let live = || owner.collision_live();
     use crate::model::state::read_while_current;
     let mut motion = Motion {
         status: read_while_current(&live, || game::natives::status_kind(owner.accessor))?,
@@ -128,7 +128,7 @@ pub(super) unsafe fn owns_trace_issuer(root: u32, issuer: u32, at: usize) -> Opt
 /// supply sources which ArticleModule does not expose, such as Thunder segments.
 #[inline(never)]
 pub(super) unsafe fn visit_articles(owner: usize, nested: bool, include_receipts: bool,
-    current: &dyn Fn() -> bool, visit: &mut dyn FnMut(u32, usize) -> bool) -> Option<bool> {
+    current: &dyn Fn() -> bool, visit: &mut dyn FnMut(u32, usize, &dyn Fn() -> bool) -> bool) -> Option<bool> {
     if !READY.load(Ordering::Acquire) { return Some(false); }
     if !current() { return None; }
     let root = natives::battle_object_id(owner);
@@ -137,11 +137,16 @@ pub(super) unsafe fn visit_articles(owner: usize, nested: bool, include_receipts
     let count = if include_receipts { hitbox::trace_projectile_receipts(epoch, &mut sources) } else { Some(0) };
     let sources = &mut sources[..count.unwrap_or(0)];
     let pool = crate::engine::seams::article_pool::read(owner, game::text_base());
+    let mut visit_current = |id, at| {
+        let article_live = || current() && state_natives::object_is_active(id) && current()
+            && state_natives::object_accessor(id) == at && current();
+        article_live() && visit(id, at, &article_live)
+    };
     let mut visit_native = |id, at| {
         if let Some(source) = sources.iter_mut().find(|source| source.object == id && source.accessor == at) {
             source.accessor = 0;
         }
-        visit(id, at)
+        visit_current(id, at)
     };
     let mut visit_root = |article| {
         if !current() { return false; }
@@ -177,23 +182,21 @@ pub(super) unsafe fn visit_articles(owner: usize, nested: bool, include_receipts
         {
             continue;
         }
-        if current() && state_natives::object_accessor(source.object) == at && current() && visit(source.object, at) { return Some(true); }
+        if visit_current(source.object, at) { return Some(true); }
     }
     count.map(|_| false)
 }
 
-unsafe fn hits(owner: super::placement::Actor, id: u32, at: usize, nested: bool) -> ([eggs::Hit; crate::model::hitbox::SLOTS as usize], usize) {
-    let article = super::placement::Actor { origin: owner.origin, object: id, accessor: at };
-    let live = || owner.live() && article.live();
-    if nested { hitbox::guarded_object_hits(at, &live) } else { hitbox::object_hits_for(at, &live) }
+unsafe fn hits(at: usize, nested: bool, live: &dyn Fn() -> bool) -> ([eggs::Hit; crate::model::hitbox::SLOTS as usize], usize) {
+    if nested { hitbox::guarded_object_hits(at, live) } else { hitbox::object_hits_for(at, live) }
 }
 
 /// This part of the observation runs only when the existing article-accessor guards passed.
-unsafe fn observe_articles(streak: &mut Streak, owner: super::placement::Actor, body: usize, nested: bool) {
+unsafe fn observe_articles(streak: &mut Streak, owner: hitbox::CollisionFighter, body: usize, nested: bool) {
     if !READY.load(Ordering::Acquire) { return; }
-    let _ = visit_articles(owner.accessor, nested, false, &|| owner.live(), &mut |id, at| {
+    let _ = visit_articles(owner.accessor, nested, false, &|| owner.collision_live(), &mut |id, at, live| {
         streak.projectile(body, id, || {
-            let (hits, n) = hits(owner, id, at, nested);
+            let (hits, n) = hits(at, nested, live);
             hits[..n].iter().any(|h| h.3 > 0.0)
         });
         false
@@ -203,11 +206,11 @@ unsafe fn observe_articles(streak: &mut Streak, owner: super::placement::Actor, 
 /// The damaging object and depth of a qualifying hit among the owner's live articles.
 /// # Safety
 /// Called on the game thread with a live fighter accessor.
-pub(super) unsafe fn hit(owner: super::placement::Actor, spot: [f32; 2], rule: u8, aerial: bool, enabled: bool, search: Search, nested: bool) -> Option<(u32, f32)> {
+pub(super) unsafe fn hit(owner: hitbox::CollisionFighter, spot: [f32; 2], rule: u8, aerial: bool, enabled: bool, search: Search, nested: bool) -> Option<(u32, f32)> {
     if !READY.load(Ordering::Acquire) || !enabled || search == Search::Off { return None; }
     let mut best = None;
-    let _ = visit_articles(owner.accessor, nested, false, &|| owner.live(), &mut |id, at| {
-        let (hits, n) = hits(owner, id, at, nested);
+    let _ = visit_articles(owner.accessor, nested, false, &|| owner.collision_live(), &mut |id, at, live| {
+        let (hits, n) = hits(at, nested, live);
         #[cfg(feature = "diag")]
         if hits[..n].iter().any(|h| h.3 > 0.0 && eggs::breaks(eggs::ANY, false, h, spot)) {
             crate::runtime::diag_log::diagnostic(format_args!("[Btt] projectile id={id:#x} owner={:#x} at={at:#x} hits={n} target={spot:?} rule={rule}", owner.accessor));
@@ -223,5 +226,5 @@ pub(super) unsafe fn hit(owner: super::placement::Actor, spot: [f32; 2], rule: u
         }
         false
     });
-    owner.live().then_some(best).flatten()
+    owner.collision_live().then_some(best).flatten()
 }

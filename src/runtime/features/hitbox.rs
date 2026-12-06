@@ -251,7 +251,8 @@ pub fn eggs_reset() {
 /// Player 1's pass (entry 0, Ice Climbers' Nana too) steps the run: the clock, the egg, its pills against the egg. It runs
 /// ahead of the visualizer's Off return, so it does not depend on Hitbox Visualization. Off, no run, an ended run and every
 /// other fighter make no game call.
-unsafe fn eggs_pass(fighter: usize, origin: scene::Session, kept_cursor: &mut Option<usize>) -> Option<()> {
+unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut Option<usize>) -> Option<()> {
+    let origin = actor.origin;
     let capture = crate::runtime::bridge_state::PracticeCapture::in_session(Game::Eggs, Some(origin));
     let mut state = RUN.lock();
     let seed = EGG_START.swap(false, Ordering::AcqRel).then(seed);
@@ -291,7 +292,7 @@ unsafe fn eggs_pass(fighter: usize, origin: scene::Session, kept_cursor: &mut Op
     // it: Eden wa-eggs-07bae4c1-1, E11) and the waiting room's busy native UI.
     let held = egg_input_held() || super::states::is_loading();
     (plan == eggs::Plan::Read).then_some(())?;
-    let at = Some(natives::fighter_accessor(fighter)).filter(|at| *at != 0)?;
+    let at = actor.accessor;
     let tick = run.keeper(at) && !held;
     #[cfg(feature = "diag")]
     {
@@ -300,7 +301,6 @@ unsafe fn eggs_pass(fighter: usize, origin: scene::Session, kept_cursor: &mut Op
             crate::runtime::diag_log::diagnostic(format_args!("[Eggs] held={held} owners={:#x}", crate::runtime::published::input_owners().bits()));
         }
     }
-    let actor = super::placement::Actor::from_live_accessor(origin, at)?;
     let (top, hits, n, aerial, kind) = p1_read(actor)?;
     let hits = &hits[..if held { 0 } else { n }];
     let before = streak.counts();
@@ -790,12 +790,35 @@ unsafe fn eggs_cpu_diag(run: &eggs::Run, before: u32, at: usize, damage: f32, st
 /// and its kind.
 pub(crate) type P1 = ([f32; 3], [eggs::Hit; hitbox::SLOTS as usize], usize, bool, i32);
 
+/// Native fighter lifetime from the on-init hook, including linked bodies sharing entry 0.
+/// The optional projectile module-accessor row is unnecessary for an existing fighter's own frame.
+#[derive(Clone, Copy)]
+pub(super) struct CollisionFighter {
+    pub(super) origin: scene::Session,
+    pub(super) accessor: usize,
+    pub(super) life: FighterLife,
+}
+
+impl CollisionFighter {
+    pub(super) unsafe fn capture(origin: scene::Session, accessor: usize) -> Option<Self> {
+        if accessor == 0 || scene::receipt() != Some(origin) { return None; }
+        let life = FIGHTER_GENERATIONS.stamp(natives::battle_object_id(accessor))?;
+        Some(Self { origin, accessor, life })
+    }
+
+    pub(super) unsafe fn collision_live(self) -> bool {
+        let issued = || scene::receipt() == Some(self.origin) && FIGHTER_GENERATIONS.is_current(self.life);
+        issued() && state_natives::object_is_active(self.life.id) && issued()
+            && natives::battle_object_id(self.accessor) == self.life.id
+    }
+}
+
 /// # Safety
 /// `at` is a live fighter's accessor.
-pub(super) unsafe fn p1_read(actor: super::placement::Actor) -> Option<P1> {
+pub(super) unsafe fn p1_read(actor: CollisionFighter) -> Option<P1> {
     use crate::model::state::read_while_current;
     let at = actor.accessor;
-    let live = || actor.live();
+    let live = || actor.collision_live();
     let top = read_while_current(&live, || natives::joint_position(at, hash40("top"), &[0.0; 3]))?.unwrap_or_default();
     let (hits, n) = object_hits_for(at, &live);
     let aerial = read_while_current(&live, || natives::status_kind(at))? == eggs::ATTACK_AIR;
@@ -1030,10 +1053,9 @@ unsafe fn visit_trace_slots(owner: usize, include_body: bool, current: &dyn Fn()
     let body_complete = !include_body || trace_object_for(owner, true, current, &mut visit);
     if !current() { return (false, false); }
     let mut projectile_complete = true;
-    let walk = super::btt_projectiles::visit_articles(owner, true, true, current, &mut |id, at| {
+    let walk = super::btt_projectiles::visit_articles(owner, true, true, current, &mut |_, at, article_live| {
         if !current() { return true; }
-        let article_live = || current() && smash::app::sv_battle_object::module_accessor(id) as usize == at && current();
-        projectile_complete &= trace_object_for(at, false, &article_live, &mut visit);
+        projectile_complete &= trace_object_for(at, false, article_live, &mut visit);
         !current()
     });
     (body_complete, projectile_complete && walk.is_some())
@@ -2109,9 +2131,10 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>, kept_cursor:
     if accessor == 0 { return; }
     let Some(life) = FIGHTER_GENERATIONS.stamp(natives::battle_object_id(accessor)) else { return };
     let queued = QueuedFighter { origin, life, accessor, trace_epoch: trace_receipt_epoch() };
+    let collision = CollisionFighter { origin, accessor, life };
     super::egg_zone::frame(fighter);
-    if scene::receipt() != Some(origin) { return; }
-    eggs_pass(fighter, origin, kept_cursor);
+    if scene::receipt() != Some(origin) || !FIGHTER_GENERATIONS.is_current(life) { return; }
+    eggs_pass(fighter, collision, kept_cursor);
     if !scene::PRACTICE.owns(origin) || !FIGHTER_GENERATIONS.is_current(life) { return; }
     #[cfg(feature = "diag")]
     if trace_needed() && natives::module_accessor(0) == Some(accessor) && trace_source(accessor).is_some() {

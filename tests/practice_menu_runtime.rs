@@ -1723,10 +1723,12 @@ fn btt_and_eggs_revalidate_each_end_of_the_issuing_attack() {
     let eggs = src("src/model/eggs.rs");
     let state = src("src/model/state/mod.rs");
     let projectiles = src("src/runtime/features/btt_projectiles.rs");
-    assert!(source(&projectiles, "unsafe fn hits(").contains("let live = || owner.live() && article.live();"));
+    assert!(source(&projectiles, "unsafe fn visit_articles(").contains("article_live() && visit(id, at, &article_live)"));
+    assert!(source(&projectiles, "unsafe fn hits(").contains("hitbox::object_hits_for(at, live)"));
     assert!(!runtime.contains("fn object_hits(at:"));
     assert!(source(&edge, "unsafe fn ledge_hot(").contains("object_hits_for(bodies.player.accessor, &|| bodies.current())"));
     let fixture = include_str!("support/collision_joint_lifetime.rs")
+        .replace("// ISSUING_FIGHTER", source(&runtime, "impl CollisionFighter {"))
         .replace("// EDGE_PAIR", source(&edge, "impl PerfectBodies {"))
         .replace("// EDGE_CORE", source(&edge, "unsafe fn attack_reaches_core("))
         .replace("// READER", source(&runtime, "struct CollisionReader"))

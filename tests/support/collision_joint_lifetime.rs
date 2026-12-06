@@ -155,3 +155,51 @@ mod edge {
         }
     }
 }
+
+mod ordinary_fighter {
+    use std::cell::Cell;
+    thread_local! {
+        static PRACTICE: Cell<u32> = const { Cell::new(7) };
+        static GENERATION: Cell<u32> = const { Cell::new(1) };
+        static CHANGE: Cell<bool> = const { Cell::new(false) };
+    }
+    mod scene {
+        pub type Session = u32;
+        pub fn receipt() -> Option<Session> { Some(super::PRACTICE.get()) }
+    }
+    mod natives {
+        pub unsafe fn battle_object_id(key: usize) -> u32 { key as u32 }
+    }
+    mod state_natives {
+        pub unsafe fn object_is_active(_: u32) -> bool {
+            if super::CHANGE.replace(false) { super::GENERATION.set(2); }
+            true
+        }
+    }
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    struct FighterLife { id: u32, generation: u32 }
+    struct Generations;
+    static FIGHTER_GENERATIONS: Generations = Generations;
+    impl Generations {
+        fn stamp(&self, id: u32) -> Option<FighterLife> { Some(FighterLife { id, generation: GENERATION.get() }) }
+        fn is_current(&self, life: FighterLife) -> bool { self.stamp(life.id) == Some(life) }
+    }
+    #[derive(Clone, Copy)]
+    struct CollisionFighter { origin: scene::Session, accessor: usize, life: FighterLife }
+    // ISSUING_FIGHTER
+
+    #[test]
+    fn normal_and_linked_fighter_keep_their_own_life_without_any_projectile_accessor() {
+        unsafe {
+            let leader = CollisionFighter::capture(7, 13).unwrap();
+            let linked = CollisionFighter::capture(7, 0x10017).unwrap();
+            assert!(leader.collision_live() && linked.collision_live());
+            CHANGE.set(true);
+            assert!(!linked.collision_live());
+            let new_linked = CollisionFighter::capture(7, 0x10017).unwrap();
+            assert!(new_linked.collision_live());
+            PRACTICE.set(8);
+            assert!(!new_linked.collision_live());
+        }
+    }
+}
