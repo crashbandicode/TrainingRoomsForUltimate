@@ -43,6 +43,14 @@ const SLOT: u32 = 0;
 const KIRBY: u32 = 0x06;
 static LIVE_R: AtomicUsize = AtomicUsize::new(0);
 static REGION: AtomicU32 = AtomicU32::new(1);
+static SUITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn fresh_native_fixture() -> std::sync::MutexGuard<'static, ()> {
+    let fixture = SUITE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    VIEWS[SLOT as usize].r.store(0, Ordering::SeqCst);
+    REGION.store(1, Ordering::SeqCst);
+    fixture
+}
 
 mod fields {
     use super::*;
@@ -130,6 +138,7 @@ fn same_address_kirby_rob_keeps_its_real_match_key() { probe(false); }
 fn same_address_successor_has_to_publish_its_own_kind() { probe(true); }
 
 fn probe(successor_only: bool) {
+    let _fixture = fresh_native_fixture();
     let a = scene::Session(0x801);
     let b = scene::Session(0x1001);
     let mut resource = Resource::new(0);
@@ -189,6 +198,7 @@ fn probe(successor_only: bool) {
 
 #[test]
 fn ordinary_stock_secondary_body_and_header_preserve_the_exact_register() {
+    let _fixture = fresh_native_fixture();
     // Native Pokémon Trainer header. The kind differs; the vanilla costume rules are identical.
     let mut resource = Resource::new(3);
     resource.word(0x58, 0x24);
@@ -262,6 +272,7 @@ fn assert_release(costume: u64, mirror_kind: u32, numeric_kind: u32, context: &s
 
 #[test]
 fn detached_debt_uses_the_original_release_costume_after_acquire_interposition() {
+    let _fixture = fresh_native_fixture();
     let a = scene::Session(0x801);
     let b = scene::Session(0x1001);
     let resource = Resource::new(0);
