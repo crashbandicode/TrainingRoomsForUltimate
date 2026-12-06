@@ -407,7 +407,7 @@ fn stock_hud_returns_only_the_old_layouts_actual_visibility() {
     let bit = Cell::new(true);
     let calls = Cell::new(0);
     let apply = |p: usize, hide: bool, returning: bool| {
-        loan.set_stock_visibility(clock.current(), 7, hide, || p, |_| bit.get(),
+        loan.set_stock_visibility(stock_visibility_loan::VisibilityRequest { origin: clock.current(), layout: 7, hide }, || p, |_| bit.get(),
             |s| clock.owns(s), |s| s == owner && returning, |_, value| {
                 calls.set(calls.get() + 1); bit.set(value);
             })

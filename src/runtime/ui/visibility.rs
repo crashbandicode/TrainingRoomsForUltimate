@@ -12,6 +12,8 @@ pub(super) struct PaneVisibility {
     owner: hos_lock::Mutex<Option<(Session, PaneKey)>>,
 }
 
+pub(super) struct VisibilityRequest { pub origin: Option<Session>, pub layout: usize, pub hide: bool }
+
 impl PaneVisibility {
     pub(super) const fn new() -> Self {
         Self { registration: std::sync::atomic::AtomicU32::new(0), owed: std::sync::atomic::AtomicBool::new(false),
@@ -25,9 +27,10 @@ impl PaneVisibility {
 
     pub(super) fn needed(&self, hide: bool) -> bool { hide || self.owed.load(Ordering::Acquire) }
 
-    pub(super) fn set_stock_visibility(&self, origin: Option<Session>, layout: usize, hide: bool,
+    pub(super) fn set_stock_visibility(&self, request: VisibilityRequest,
         resolve: impl FnOnce() -> usize, visible: impl FnOnce(usize) -> bool,
         live: impl Fn(Session) -> bool, returning: impl Fn(Session) -> bool, write: impl FnOnce(usize, bool)) -> Option<bool> {
+        let VisibilityRequest { origin, layout, hide } = request;
         if !self.needed(hide) { return None; }
         let registration = self.registration.load(Ordering::Acquire);
         let target = resolve();

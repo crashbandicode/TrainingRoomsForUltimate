@@ -51,7 +51,7 @@ use visibility::PaneVisibility;
 
 unsafe fn stock_visibility(loan: &PaneVisibility, origin: Option<scene::Session>, layout: *mut Layout, hide: bool,
     resolve: impl FnOnce() -> *mut skyline::nn::ui2d::Pane) -> Option<bool> {
-    loan.set_stock_visibility(origin, layout as usize, hide, || resolve() as usize, |p| pane::visible(p as *mut _),
+    loan.set_stock_visibility(visibility::VisibilityRequest { origin, layout: layout as usize, hide }, || resolve() as usize, |p| pane::visible(p as *mut _),
         |s| scene::receipt() == Some(s), scene::can_return_in_mode, |p, value| pane::set_visible(p as *mut _, value))
 }
 
