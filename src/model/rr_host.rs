@@ -1384,9 +1384,11 @@ pub fn note_record_start(start: RecordStart) {
 
 /// Host-only adapters for recording-model callers without a native fighter.
 #[cfg(test)]
-static FIGHTER_READER: std::sync::OnceLock<fn(Role) -> Option<crate::model::move_names::FighterId>> = std::sync::OnceLock::new();
+type FighterReader = fn(Role) -> Option<crate::model::move_names::FighterId>;
 #[cfg(test)]
-pub fn set_fighter_reader(reader: fn(Role) -> Option<crate::model::move_names::FighterId>) {
+static FIGHTER_READER: std::sync::OnceLock<FighterReader> = std::sync::OnceLock::new();
+#[cfg(test)]
+pub fn set_fighter_reader(reader: FighterReader) {
     let _ = FIGHTER_READER.set(reader);
 }
 #[cfg(test)]
