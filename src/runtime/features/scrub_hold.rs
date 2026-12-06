@@ -15,23 +15,46 @@ use crate::engine::macro_ui::scrub_track::{can_stand, in_bounds, Ask, Block, Spo
 use crate::engine::macros::{PackedPose, Pose};
 use crate::model::crosshair::CpuPreview;
 use crate::model::stage_geometry::{classify, Unread};
-use crate::runtime::{game::natives, lobby::training::practice, state_natives as state};
+use crate::runtime::{game::natives, lobby::training::practice, scene, state_natives as state};
+
+#[derive(Clone, Copy)]
+struct Actor {
+    origin: scene::Session,
+    accessor: usize,
+    object: u32,
+}
+
+impl Actor {
+    unsafe fn read(origin: scene::Session, accessor: usize) -> Option<Self> {
+        if !super::states::origin_live(origin) || accessor == 0 { return None; }
+        let actor = Self { origin, accessor, object: natives::battle_object_id(accessor) };
+        actor.live().then_some(actor)
+    }
+
+    unsafe fn live(self) -> bool {
+        super::states::origin_live(self.origin) && state::object_is_active(self.object)
+            && state::object_accessor(self.object) == self.accessor && super::states::origin_live(self.origin)
+    }
+}
 
 /// # Safety
 /// The fighter frame of the role in `slot` (0 Player 1, 1 the CPU) on the game thread; `accessor` is that
 /// fighter's own module accessor.
-pub(super) unsafe fn frame(slot: usize, accessor: usize) {
+pub(super) unsafe fn frame(origin: scene::Session, slot: usize, accessor: usize) {
     if !practice::enabled() || !practice::owned() {
         return;
     }
+    let Some(actor) = Actor::read(origin, accessor) else { return; };
     SLOT.with(|block| {
+        if !block.owned_by(origin) || !actor.live() { return; }
         if slot == 0 { super::scenario_copy::frame(block, accessor); }
         // Read before the ask: a frame that read an older ask reports the older generation (`Block::released`).
         let generation = block.generation();
         let Some(mut holds) = block.holds.try_lock() else { return };
+        if !actor.live() { return; }
         // A hold made on another body (a swapped fighter, a new scene): the hold is dropped, for both roles, until the
         // editor asks for another frame.
-        if holds[slot].is_some_and(|hold| hold.body() != natives::battle_object_id(accessor)) {
+        if holds[slot].is_some_and(|hold| hold.body() != actor.object) {
             // `forget` clears both roles' pose reports; the other role's body is still the one the scrub posed, and
             // its own frame lets it go by that report.
             let partner = block.pose(slot ^ 1);
@@ -43,21 +66,21 @@ pub(super) unsafe fn frame(slot: usize, accessor: usize) {
         // hold: its own frame wakes it and lets it go (`put_back`).
         let ask = if super::target_trace::may_hold() { block.frame_ask(generation) } else { Ask::None };
         if let (Ask::None, Some(hold)) = (ask, holds[slot ^ 1].as_mut()) {
-            if let Some(partner) = other_body(slot).filter(|&body| hold.body() == natives::battle_object_id(body)) {
+            if let Some(partner) = other_body(slot).and_then(|body| Actor::read(origin, body)).filter(|body| hold.body() == body.object) {
                 put_back(block, slot ^ 1, hold, partner);
             }
         }
         let began = holds[slot].is_none();
         let seen = match point(block, &ask, &holds, slot, accessor) {
-            Some(spot) => hold(block, generation, slot, &mut holds[slot], accessor, spot),
-            None => release(block, slot, &mut holds[slot], accessor),
+            Some(spot) => hold(block, generation, slot, &mut holds[slot], actor, spot),
+            None => release(block, slot, &mut holds[slot], actor),
         };
         // This role's hold began here: the other role's first hold step runs here too, so neither body is free
         // beside a held one for a frame, to be pushed before its hold reads where it stands (`takes_partner`). It
         // is left asleep at its point: its own frames place it awake, as a hold that began on its own frame.
         if takes_partner(began, holds[slot].is_some(), holds[slot ^ 1].is_some()) {
-            if let Some(partner) = other_body(slot) {
-                if let Some(spot) = point(block, &ask, &holds, slot ^ 1, partner) {
+            if let Some(partner) = other_body(slot).and_then(|body| Actor::read(origin, body)) {
+                if let Some(spot) = point(block, &ask, &holds, slot ^ 1, partner.accessor) {
                     let taken = hold(block, generation, slot ^ 1, &mut holds[slot ^ 1], partner, spot);
                     block.set_seen(slot ^ 1, taken);
                     if let Some(hold) = holds[slot ^ 1].as_mut() {
@@ -66,6 +89,7 @@ pub(super) unsafe fn frame(slot: usize, accessor: usize) {
                 }
             }
         }
+        if !actor.live() { return; }
         block.set_seen(slot, seen);
         block.ack(slot, generation);
         if slot == 0 { super::target_trace::hold_result(block, generation, accessor); }
@@ -85,20 +109,24 @@ unsafe fn other_body(slot: usize) -> Option<usize> {
 /// Nobody is asked any more, and this is the other role's frame: the body goes back where its hold found it, a
 /// posed one with its plain animation and its ground shape made again. It is not woken here and its hold stays:
 /// its own frame, after the game's frame function of that body, wakes it and lets it go (`partner_sleep`).
-unsafe fn put_back(block: &Block, index: usize, hold: &mut CpuPreview, accessor: usize) {
+unsafe fn put_back(block: &Block, index: usize, hold: &mut CpuPreview, actor: Actor) {
+    let accessor = actor.accessor;
+    let live = || actor.live();
     if block.pose(index).0 == POSE_SHOWN {
-        placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL });
+        placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL }, &live);
         block.set_pose(index, POSE_NONE, PackedPose::NONE);
     } else {
-        placement::restore(accessor, hold.origin());
+        placement::restore_for(accessor, hold.origin(), &live);
     }
-    leave_asleep(hold, accessor);
+    leave_asleep(hold, actor);
 }
 
 /// A body placed from the other role's frame is asleep when that frame ends (`partner_sleep`): one still being
 /// placed awake is put to sleep, and the hold is told (`CpuPreview::rest`).
-unsafe fn leave_asleep(hold: &mut CpuPreview, accessor: usize) {
+unsafe fn leave_asleep(hold: &mut CpuPreview, actor: Actor) {
+    let accessor = actor.accessor;
     if let Some(asleep) = partner_sleep(hold.asleep) {
+        if !actor.live() { return; }
         state::set_sleep(accessor, asleep);
         hold.rest();
     }
@@ -122,24 +150,28 @@ unsafe fn point(block: &Block, ask: &Ask, holds: &[Option<CpuPreview>; 2], slot:
 /// game pushed this body sideways off under this request (`Block::pushed`: a wall beside it, a floor's end) is not
 /// taken: the body goes back, or stays, where the hold found it. `generation`: the request, as the frame read it
 /// before the ask.
-unsafe fn hold(block: &Block, generation: u32, index: usize, slot: &mut Option<CpuPreview>, accessor: usize, spot: Spot) -> u32 {
-    let Some(limits) = natives::camera_limit_range() else { return release(block, index, slot, accessor) };
-    let body = natives::battle_object_id(accessor);
+unsafe fn hold(block: &Block, generation: u32, index: usize, slot: &mut Option<CpuPreview>, actor: Actor, spot: Spot) -> u32 {
+    let accessor = actor.accessor;
+    let live = || actor.live();
+    if !live() { return SEEN_IDLE; }
+    let Some(limits) = natives::camera_limit_range() else { return release(block, index, slot, actor) };
+    let body = actor.object;
     if !in_bounds(spot.at, limits) || block.refused(index, generation, body, spot.at) || !block.standable(index, generation, spot.at, || stands(accessor, spot.at)) {
-        release(block, index, slot, accessor);
+        release(block, index, slot, actor);
         return SEEN_OFF;
     }
-    let Some(asleep) = placement::hold_at(slot, accessor, body, spot.at, false) else {
+    let Some(asleep) = placement::hold_at(slot, accessor, body, spot.at, false, live) else {
         block.set_pose(index, POSE_NONE, PackedPose::NONE);
         return SEEN_IDLE;
     };
     // The hold's report is about the write of the frame before; the body is where the game left it until this write.
     if block.pushed(index, generation, body, spot.at, slot.and_then(|hold| hold.displaced).map(|moved| moved.at)) {
-        release(block, index, slot, accessor);
+        release(block, index, slot, actor);
         return SEEN_OFF;
     }
+    if !live() { return SEEN_IDLE; }
     state::set_lr(accessor, spot.facing);
-    pose(block, index, accessor, spot, asleep);
+    pose(block, index, actor, spot, asleep);
     SEEN_HELD
 }
 
@@ -156,29 +188,45 @@ unsafe fn stands(accessor: usize, at: [f32; 2]) -> bool {
 /// included. A body is asked only for an animation it has: the game starts one without that test. The role's
 /// frame then reports what the game shows. `asleep`: the hold's own report for this frame. The body's kind is
 /// the role's, as its fighter frame published it.
-unsafe fn pose(block: &Block, index: usize, accessor: usize, spot: Spot, asleep: bool) {
+unsafe fn pose(block: &Block, index: usize, actor: Actor, spot: Spot, asleep: bool) {
+    let accessor = actor.accessor;
+    let live = || actor.live();
+    if !live() { return; }
     let mut owned = block.pose(index).0 == POSE_SHOWN;
     let kind = crate::engine::rr_host::live_pose(index).fighter_kind;
-    let read = || (natives::motion_kind(accessor), natives::motion_frame(accessor));
-    let asked = asked_of(spot.pose, |motion| natives::is_anim_resource(accessor, motion));
-    match decide(spot.kind, asked, kind, asleep, owned, read()) {
+    let read = || {
+        if !live() { return None; }
+        let motion = natives::motion_kind(accessor);
+        if !live() { return None; }
+        let frame = natives::motion_frame(accessor);
+        live().then_some((motion, frame))
+    };
+    let asked = asked_of(spot.pose, |motion| live() && natives::is_anim_resource(accessor, motion));
+    let Some(before) = read() else { return; };
+    match decide(spot.kind, asked, kind, asleep, owned, before) {
         Act::Set(pose) => {
             // The pose starts from a normal hit status: the game sets this move's
             // intangible frames itself, and would leave an earlier pose's on the body (hardware, 2026-11-28).
+            if !live() { return; }
             super::hide_cpu::hurtbox_normal(accessor);
+            if !live() { return; }
             owned |= natives::change_motion(accessor, pose.motion, pose.frame, 0.0, false);
             // A set the game did not take leaves nothing of the scrub's on the body: the report below says none.
-            if natives::motion_kind(accessor) != pose.motion {
+            if live() && natives::motion_kind(accessor) != pose.motion {
+                if !live() { return; }
                 natives::change_motion(accessor, FALL, 0.0, 1.0, true);
             }
         }
         Act::Plain => {
+            if !live() { return; }
             super::hide_cpu::hurtbox_normal(accessor);
+            if !live() { return; }
             natives::change_motion(accessor, FALL, 0.0, 1.0, true);
         }
         Act::Keep => {}
     }
-    let shown = read();
+    if !live() { return; }
+    let Some(shown) = read() else { return; };
     let state = drawn(spot.kind, asked, kind, asleep, owned, shown);
     block.set_pose(index, state, PackedPose::pack(Pose { motion: shown.0, frame: shown.1 }));
     #[cfg(feature = "diag")]
@@ -189,19 +237,22 @@ unsafe fn pose(block: &Block, index: usize, accessor: usize, spot: Spot, asleep:
 /// first, with no blend from the pose, and its ground shape made again before its place is written
 /// (`placement::restore_posed`); it is woken last, so it never wakes with a move on it. Any other body is let go
 /// as before. A hold of another body (a swapped fighter, a new scene) is only forgotten.
-unsafe fn release(block: &Block, index: usize, slot: &mut Option<CpuPreview>, accessor: usize) -> u32 {
+unsafe fn release(block: &Block, index: usize, slot: &mut Option<CpuPreview>, actor: Actor) -> u32 {
+    let accessor = actor.accessor;
+    let live = || actor.live();
+    if !live() { return SEEN_IDLE; }
     if let Some(hold) = slot.take() {
-        if hold.body() == natives::battle_object_id(accessor) {
+        if hold.body() == actor.object {
             if block.pose(index).0 == POSE_SHOWN {
-                placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL });
-                if hold.asleep {
+                placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL }, &live);
+                if hold.asleep && live() {
                     state::set_sleep(accessor, false);
                 }
             } else {
-                if hold.asleep {
+                if hold.asleep && live() {
                     state::set_sleep(accessor, false);
                 }
-                placement::restore(accessor, hold.origin());
+                placement::restore_for(accessor, hold.origin(), &live);
             }
             #[cfg(feature = "diag")]
             super::scrub_pose_probe::note(index, block.shown(), POSE_NONE, PackedPose::NONE, (natives::motion_kind(accessor), natives::motion_frame(accessor)));

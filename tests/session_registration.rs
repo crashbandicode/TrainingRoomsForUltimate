@@ -91,6 +91,29 @@ fn native_panel_stop_returns_only_to_its_issuing_actor() {
 }
 
 #[test]
+fn native_scrub_pose_fanout_stops_after_a_native_reentry() {
+    fn top_level<'a>(source: &'a str, header: &str) -> &'a str {
+        let start = source.find(header).expect(header);
+        let end = source[start..].find("\n}").expect("unindented item close") + 2;
+        &source[start..start + end]
+    }
+
+    let placement = include_str!("../src/runtime/features/placement.rs");
+    let excerpts = [
+        "unsafe fn ground_for(", "unsafe fn stand_for(", "unsafe fn lift_for(",
+        "unsafe fn fall_for(", "pub(super) unsafe fn restore_posed(", "pub(super) unsafe fn restore_for(",
+    ].map(|header| top_level(placement, header)).join("\n");
+    let scrub = include_str!("../src/runtime/features/scrub_hold.rs");
+    let actor = [
+        "#[derive(Clone, Copy)]\nstruct Actor", "impl Actor {",
+    ].map(|header| top_level(scrub, header)).join("\n");
+    let fixture = include_str!("support/session_scrub_runtime.rs")
+        .replace("// ACTOR", &actor)
+        .replace("// PLACEMENT", &excerpts);
+    super::roster_request_handoff::run_fixture("session-scrub-runtime", &fixture);
+}
+
+#[test]
 fn every_registered_participant_retires_inside_the_native_departure_barrier() {
     use Activity::*;
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);

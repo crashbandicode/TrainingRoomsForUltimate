@@ -23,6 +23,7 @@ use crate::runtime::lobby::game_mode;
 use crate::runtime::game::{self, natives};
 use crate::runtime::roster::{character_roster, roster_requests};
 use crate::runtime::ui::facts;
+use crate::runtime::scene;
 use crate::model::sites_pkg2::{MOTION_FRAME_OFFSET, MOTION_KIND_OFFSET};
 use crate::engine::macros::{PackedPose, Pose};
 
@@ -53,11 +54,11 @@ static CLOSE_TRACE_ID: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "named-input-trace")]
 const CLOSE_TRACE_LIMIT: u64 = 600;
 use crate::engine::mii::{inventory::MiiClass, lifetime::Configuration, replay::{RawMii,Target}};
-struct Browser { ui: ClipBrowser, revision: u64, request: Option<crate::engine::macro_ui::recordings::OpenRequest> }
+struct Browser { origin: scene::Session, ui: ClipBrowser, revision: u64, request: Option<crate::engine::macro_ui::recordings::OpenRequest> }
 /// `switch` is set only by an answered Switch prompt: the recorded fighter is then
 /// requested once, and cleared when that request settles, fails or is cancelled. An
 /// editor without it never changes the CPU, whatever fighter the track recorded.
-struct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, then_player:bool, fighter_generation:u64, source:Option<(String,bool)>, capture_id:Option<String>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }
+struct Editor { origin: scene::Session, clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, then_player:bool, fighter_generation:u64, source:Option<(String,bool)>, capture_id:Option<String>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }
 impl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}
 impl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}
 impl Editor {
@@ -212,6 +213,7 @@ pub fn open_editor() {
 }
 
 fn open_browser(expected_revision: Option<u64>) {
+    let Some(origin) = scene::PRACTICE.current() else { return; };
     if !crate::runtime::ui::facts::fact_practice_enabled() || !crate::runtime::ui::facts::fact_ready_go() || !crate::runtime::ui::facts::fact_fighters_present()
         || crate::runtime::lobby::training::recording_or_playback()
         || crate::runtime::macros::save_states::is_loading()
@@ -230,9 +232,9 @@ fn open_browser(expected_revision: Option<u64>) {
         // A refusal may rescan the library, but must not reopen after Cancel or
         // interruption while that I/O was in flight.
         if expected_revision.is_some_and(|revision|
-            !browser.as_ref().is_some_and(|b| b.revision == revision && b.ui.opening())) { return; }
-        if crate::runtime::macros::named_macros::suspended() || !crate::runtime::ui::facts::fact_practice_enabled() { return; }
-        *browser = Some(Browser { ui: ClipBrowser::new(rows, skipped),
+            !browser.as_ref().is_some_and(|b| b.origin == origin && b.revision == revision && b.ui.opening())) { return; }
+        if !scene::PRACTICE.owns(origin) || crate::runtime::macros::named_macros::suspended() || !crate::runtime::ui::facts::fact_practice_enabled() { return; }
+        *browser = Some(Browser { origin, ui: ClipBrowser::new(rows, skipped),
             revision: REVISION.fetch_add(1, Ordering::Relaxed) + 1, request: None });
     }
     crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);
@@ -297,6 +299,7 @@ pub fn recordings() -> Vec<crate::model::recording_menu::RecordingFile> {
 }
 
 pub fn open_recording(id: &str, request: crate::engine::macro_ui::recordings::OpenRequest, screen: Option<&mut RecordingScreens>) {
+    let Some(origin) = scene::PRACTICE.current() else { return; };
     if !crate::runtime::ui::facts::fact_practice_enabled() || !crate::runtime::ui::facts::fact_ready_go() || !crate::runtime::ui::facts::fact_fighters_present()
         || crate::runtime::lobby::training::recording_or_playback()
         || crate::runtime::macros::save_states::is_loading()
@@ -308,7 +311,11 @@ pub fn open_recording(id: &str, request: crate::engine::macro_ui::recordings::Op
     RECORDING_TIMED_OUT.store(false, Ordering::Release);
     let (ui, effect) = crate::engine::macro_ui::recordings::open_one(id, crate::runtime::ui::facts::fact_waiting_scene());
     let revision = REVISION.fetch_add(1, Ordering::Relaxed) + 1;
-    *BROWSER.lock().unwrap() = Some(Browser { ui, revision, request: Some(request) });
+    {
+        let mut browser = BROWSER.lock().unwrap();
+        if !scene::PRACTICE.owns(origin) { return; }
+        *browser = Some(Browser { origin, ui, revision, request: Some(request) });
+    }
     browser_effect(effect, revision, screen);
     crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);
 }
@@ -343,6 +350,7 @@ fn open_capture(id: &str, revision: u64) -> Result<(), String> {
 
 /// A saved file uses the Replay window's editor and keyboard.
 pub fn open_file_editor(id: &str, combo: bool, player: bool) {
+    let Some(origin) = scene::PRACTICE.current() else { return; };
     let root = std::path::Path::new(crate::model::storage::ROOT);
     let result = if combo {
         crate::model::combo_record::ComboLibrary::new(root.join("combos")).load(id)
@@ -353,8 +361,12 @@ pub fn open_file_editor(id: &str, combo: bool, player: bool) {
     };
     let editor = match result { Ok(editor) => editor, Err(error) => { notify(error); return; } };
     if !capture_ready() { return; }
-    *EDITOR.lock().unwrap() = Some(Editor { clip: editor,
-        association: std::array::from_fn(|_| Err(String::new())), resolved: [None; 8], resolve_failed: 0, switch: false, then_player: false, fighter_generation:0, source: Some((id.to_owned(), player)), capture_id: None, request: None });
+    {
+        let mut owner = EDITOR.lock().unwrap();
+        if !scene::PRACTICE.owns(origin) { return; }
+        *owner = Some(Editor { origin, clip: editor,
+            association: std::array::from_fn(|_| Err(String::new())), resolved: [None; 8], resolve_failed: 0, switch: false, then_player: false, fighter_generation:0, source: Some((id.to_owned(), player)), capture_id: None, request: None });
+    }
     PENDING.lock().unwrap().take();
     SELECTION_REVISION.fetch_add(1, Ordering::AcqRel);
     REVISION.fetch_add(1, Ordering::Relaxed);
@@ -467,9 +479,10 @@ fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Res
             // fence, with the native mode/status checked again before publication.
             if !capture_ready() { return Err("Practice changed before the capture could open".into()); }
             let mut browser = BROWSER.lock().unwrap();
-            if !browser.as_ref().is_some_and(|b| b.revision == revision && b.ui.opening()) {
+            let Some(origin) = browser.as_ref().filter(|b| b.revision == revision && b.ui.opening())
+                .map(|b| b.origin).filter(|&owner| scene::PRACTICE.owns(owner)) else {
                 return Ok(()); // Cancel/departure owns this result; never publish it late.
-            }
+            };
             if crate::runtime::macros::named_macros::suspended() || !crate::runtime::ui::facts::fact_practice_enabled() {
                 return Err("Practice changed before the capture could open".into());
             }
@@ -485,8 +498,12 @@ fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Res
             } else {
                 editor.select_kind(current);
             }
-            *EDITOR.lock().unwrap() = Some(Editor {clip:editor.with_name(name).with_previous(previous),
-                association,resolved:[None;8],resolve_failed:0,switch:false,then_player:false,fighter_generation:0,source:None,capture_id:Some(id.to_owned()),request});
+            {
+                let mut installed = EDITOR.lock().unwrap();
+                if !scene::PRACTICE.owns(origin) { return Ok(()); }
+                *installed = Some(Editor {origin,clip:editor.with_name(name).with_previous(previous),
+                    association,resolved:[None;8],resolve_failed:0,switch:false,then_player:false,fighter_generation:0,source:None,capture_id:Some(id.to_owned()),request});
+            }
             PENDING.lock().unwrap().take();
             browser.take();
             drop(browser);
@@ -988,12 +1005,16 @@ pub fn clip_fighter_label(view: &ClipView) -> String {
 fn scrub_service() {
     use crate::engine::macro_ui::scrub_track::{Block, SLOT};
     let mut editor = EDITOR.lock().unwrap();
-    let Some(editor) = editor.as_mut() else {
+    let Some(editor) = editor.as_mut().filter(|e| scene::PRACTICE.owns(e.origin)) else {
         SLOT.close();
+        SLOT.reap();
         return;
     };
-    if SLOT.empty() {
-        let _ = SLOT.publish(Block::new());
+    if !SLOT.empty() && SLOT.with(|block| !block.owned_by(editor.origin)) == Some(true) {
+        SLOT.withdraw();
+    }
+    if SLOT.reap() && scene::PRACTICE.owns(editor.origin) {
+        let _ = SLOT.publish(Block::new_for(editor.origin));
     }
     scrub_existing(editor);
 }
@@ -1002,13 +1023,16 @@ fn scrub_service() {
 #[inline(never)]
 fn scrub_existing(editor: &mut Editor) {
     use crate::engine::macro_ui::scrub_track::SLOT;
+    let origin = editor.origin;
+    if !scene::PRACTICE.owns(origin) { return; }
     let (shown, ask) = (editor.shown_frame(), editor.scrub().0);
     let observed = SLOT.with(|block| {
+        if !block.owned_by(origin) || !scene::PRACTICE.owns(origin) { return None; }
         super::scenario_scan::service(&mut editor.clip, block);
         let (marks, count) = editor.clip.shown_marks(); block.set_marks(&marks, count);
         block.ask_at(shown, ask);
-        (block.pos(), [block.pose(0).0, block.pose(1).0])
-    });
+        Some((block.pos(), [block.pose(0).0, block.pose(1).0]))
+    }).flatten();
     target_trace::normal_hold();
     let mut changed = editor.note_fighters(
         // The kinds the game has: the roster's own record of Player 1 lags a Mii owner's completion.

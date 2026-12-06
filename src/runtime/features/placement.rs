@@ -17,38 +17,71 @@ pub(super) unsafe fn floor_under(body: usize, [x, y]: [f32; 2], platforms: bool)
     Some([x, floor.height(x)?])
 }
 
-pub(super) unsafe fn ground(body: usize, [x, y]: [f32; 2], facing: f32) {
+pub(super) unsafe fn ground(body: usize, at: [f32; 2], facing: f32) {
+    ground_for(body, at, facing, &|| true);
+}
+
+unsafe fn ground_for(body: usize, [x, y]: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
+    if !live() { return; }
     state::clear_speed_all(body);
+    if !live() { return; }
     state::init_pos(body, &state::Vector3f { x, y, z: 0.0 });
+    if !live() { return; }
     state::set_lr(body, facing);
+    if !live() { return; }
     state::set_situation_kind(body, konst(C::SituationGround));
 }
 
 /// Stand on a floor point; the caller has checked the constants and grants.
 pub(super) unsafe fn stand(body: usize, at: [f32; 2], facing: f32) {
-    ground(body, at, facing);
+    stand_for(body, at, facing, &|| true);
+}
+
+unsafe fn stand_for(body: usize, at: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
+    ground_for(body, at, facing, live);
+    if !live() { return; }
     state::status_request(body, konst(C::StatusWait));
 }
 
 /// Place in the air; the caller has checked the constants and grants and requests the status. `init_pos`, as
 /// `ground`: a fighter standing on a platform keeps its ground contact through `set_pos` and is pulled back onto it.
-pub(super) unsafe fn lift(body: usize, [x, y]: [f32; 2], facing: f32) {
+pub(super) unsafe fn lift(body: usize, at: [f32; 2], facing: f32) {
+    lift_for(body, at, facing, &|| true);
+}
+
+unsafe fn lift_for(body: usize, [x, y]: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
+    if !live() { return; }
     state::clear_speed_all(body);
+    if !live() { return; }
     state::init_pos(body, &state::Vector3f { x, y, z: 0.0 });
+    if !live() { return; }
     state::set_lr(body, facing);
+    if !live() { return; }
     state::set_situation_kind(body, konst(C::SituationAir));
 }
 
 /// Request Fall after the caller has checked the constants and grants.
 pub(super) unsafe fn fall(body: usize) {
+    fall_for(body, &|| true);
+}
+
+unsafe fn fall_for(body: usize, live: &impl Fn() -> bool) {
+    if !live() { return; }
     state::status_request(body, konst(C::StatusFall));
 }
 
 /// Like Tech practice, reapply the hold because MotionModule sleep leaves physics running.
 /// The caller has checked the constants and grants.
-pub(super) unsafe fn hold(body: usize, [x, y]: [f32; 2]) {
+pub(super) unsafe fn hold(body: usize, at: [f32; 2]) {
+    hold_for(body, at, &|| true);
+}
+
+unsafe fn hold_for(body: usize, [x, y]: [f32; 2], live: &impl Fn() -> bool) {
+    if !live() { return; }
     state::set_sleep(body, true);
+    if !live() { return; }
     state::clear_speed_all(body);
+    if !live() { return; }
     state::set_pos(body, &state::Vector3f { x, y, z: 0.0 });
 }
 
@@ -79,7 +112,7 @@ fn preview_ready() -> bool {
 /// game draws it there, or its own magnifier with the direction pointer when the point is out of the camera's view;
 /// the game's `FLAG_IS_LOUPE` is read back. `Some(asleep)`; `None` when the preview cannot run here.
 pub(super) unsafe fn preview(slot: &mut Option<CpuPreview>, body: usize, id: u32, at: [f32; 2]) -> Option<bool> {
-    hold_at(slot, body, id, at, false)
+    hold_at(slot, body, id, at, false, || true)
 }
 
 pub(super) unsafe fn track_preview(slot: &mut Option<CpuPreview>, body: usize, id: u32) -> bool {
@@ -120,7 +153,8 @@ pub extern "C" fn placement_hold_seam(meta: u64, asked: u64, seen: u64, speed: u
 
 /// `preview` for either fighter and either place (the placement picker). `grounded`: the body stands on its floor
 /// point, awake, every frame; a body the hold had put to sleep is woken first.
-pub(super) unsafe fn hold_at(slot: &mut Option<CpuPreview>, body: usize, id: u32, at: [f32; 2], grounded: bool) -> Option<bool> {
+pub(super) unsafe fn hold_at(slot: &mut Option<CpuPreview>, body: usize, id: u32, at: [f32; 2], grounded: bool, live: impl Fn() -> bool) -> Option<bool> {
+    if !live() { return None; }
     if !preview_ready() {
         *slot = None;
         return None;
@@ -148,24 +182,31 @@ pub(super) unsafe fn hold_at(slot: &mut Option<CpuPreview>, body: usize, id: u32
     placement_hold_seam(meta, pack(at), pack(read.at), pack([speed_x, speed_y]));
     #[cfg(feature = "diag")]
     super::placement_probe::hold_state(meta, body);
+    if !live() { return None; }
     if act != PreviewAct::Hold && slot.is_some_and(|preview| preview.asleep) {
         state::set_sleep(body, false);
+        if let Some(preview) = slot { preview.asleep = false; }
     }
     let asleep = match act {
         PreviewAct::Lift => {
-            lift(body, at, natives::lr(body));
-            fall(body);
+            if !live() { return None; }
+            lift_for(body, at, natives::lr(body), &live);
+            fall_for(body, &live);
             false
         }
         PreviewAct::Hold => {
-            hold(body, at);
+            if !live() { return None; }
+            if let Some(preview) = slot { preview.asleep = true; }
+            hold_for(body, at, &live);
             true
         }
         PreviewAct::Stand => {
-            stand(body, at, natives::lr(body));
+            if !live() { return None; }
+            stand_for(body, at, natives::lr(body), &live);
             false
         }
     };
+    if !live() { return None; }
     let loupe = konst(C::WorkFlagIsLoupe);
     if let Some(preview) = slot {
         preview.asleep = asleep;
@@ -188,24 +229,32 @@ pub(super) unsafe fn free_at(body: usize, at: [f32; 2]) -> bool {
 /// written: made from the posed joints, it pushed the two fighters apart after the release. Facing and situation
 /// come first, so the shape is the one of the side the body will face. The no-blend is a one-shot of the game's:
 /// it is armed only when the change is certain to follow (its native granted, and the fighter has the animation).
-pub(super) unsafe fn restore_posed(body: usize, origin: Origin, motion: u64) {
+pub(super) unsafe fn restore_posed(body: usize, origin: Origin, motion: u64, live: &impl Fn() -> bool) {
     use crate::model::sites_pkg2::MOTION_CHANGE_HOOK_OFFSET;
+    if !live() { return; }
     state::set_lr(body, origin.facing);
+    if !live() { return; }
     state::set_situation_kind(body, konst(if origin.grounded { C::SituationGround } else { C::SituationAir }));
-    if game::granted(MOTION_CHANGE_HOOK_OFFSET) && natives::is_anim_resource(body, motion) {
+    if game::granted(MOTION_CHANGE_HOOK_OFFSET) && natives::is_anim_resource(body, motion) && live() {
         natives::set_next_no_comp(body);
     }
+    if !live() { return; }
     natives::change_motion(body, motion, 0.0, 1.0, true);
+    if !live() { return; }
     natives::ground_update_shape(body, true);
-    restore(body, origin);
+    restore_for(body, origin, live);
 }
 
 /// Put a previewed body back where its picker found it. A preview only exists where `preview_ready` held.
 pub(super) unsafe fn restore(body: usize, origin: Origin) {
+    restore_for(body, origin, &|| true);
+}
+
+pub(super) unsafe fn restore_for(body: usize, origin: Origin, live: &impl Fn() -> bool) {
     if origin.grounded {
-        stand(body, origin.at, origin.facing);
+        stand_for(body, origin.at, origin.facing, live);
     } else {
-        lift(body, origin.at, origin.facing);
-        fall(body);
+        lift_for(body, origin.at, origin.facing, live);
+        fall_for(body, live);
     }
 }

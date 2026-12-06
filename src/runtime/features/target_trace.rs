@@ -317,6 +317,7 @@ pub(crate) fn scrub_priority() -> bool {
 /// Share the regular Clip Editor's position and pose hold from the periodic worker.
 #[inline(never)]
 pub(crate) fn service() -> bool {
+    let origin = crate::runtime::scene::PRACTICE.current();
     let current = status();
     if current & PHASE == IDLE {
         if let Some(mut stored) = SESSION.try_lock() {
@@ -350,9 +351,14 @@ pub(crate) fn service() -> bool {
     }
     let epoch = current & !PHASE;
     if status() != (epoch | REVIEW) { return false; }
+    let clock = &crate::runtime::scene::PRACTICE;
+    let Some(origin) = origin.filter(|&owner| clock.owns(owner)) else { return false; };
     SCRUB_EPOCH.store(epoch, Release);
-    if SLOT.empty() {
-        let _ = SLOT.publish(Block::new());
+    if !SLOT.empty() && SLOT.with(|block| !block.owned_by(origin)) == Some(true) {
+        SLOT.withdraw();
+    }
+    if SLOT.reap() && clock.owns(origin) {
+        let _ = SLOT.publish(Block::new_for(origin));
     }
     if let Some(take) = session.take.as_ref() {
         let frame = session.cursor.frame;
@@ -361,7 +367,9 @@ pub(crate) fn service() -> bool {
             let spot = Spot { at, facing: pose.facing, kind: pose.kind, pose: PackedPose(pose.motion) };
             Ask::Group { target: 0, deltas: [Some(spot), None] }
         });
-        SLOT.with(|block| block.ask_at(Some(frame as u32), ask));
+        SLOT.with(|block| {
+            if block.owned_by(origin) && clock.owns(origin) { block.ask_at(Some(frame as u32), ask); }
+        });
     }
     true
 }

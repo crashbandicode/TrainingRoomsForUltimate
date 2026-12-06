@@ -624,26 +624,26 @@ fn placement_helpers_keep_the_drills_native_write_order() {
     }
     let runtime = src("src/runtime/features/edge_juggle.rs");
     let helpers = src("src/runtime/features/placement.rs");
-    let ground = item(&helpers, "pub(super) unsafe fn ground(");
+    let ground = item(&helpers, "unsafe fn ground_for(");
     ordered(ground, &["state::clear_speed_all(", "state::init_pos(", "state::set_lr(",
         "state::set_situation_kind("]);
     assert_eq!(ground.matches("state::").count(), 5);
     assert!(ground.contains("konst(C::SituationGround)"));
-    let stand = item(&helpers, "pub(super) unsafe fn stand(");
-    ordered(stand, &["ground(body, at, facing)", "state::status_request("]);
+    let stand = item(&helpers, "unsafe fn stand_for(");
+    ordered(stand, &["ground_for(body, at, facing, live)", "state::status_request("]);
     assert_eq!(stand.matches("state::").count(), 1);
     assert!(stand.contains("konst(C::StatusWait)"));
-    let lift = item(&helpers, "pub(super) unsafe fn lift(");
+    let lift = item(&helpers, "unsafe fn lift_for(");
     ordered(lift, &["state::clear_speed_all(", "state::init_pos(", "state::set_lr(",
         "state::set_situation_kind("]);
     assert_eq!(lift.matches("state::").count(), 5);
     assert!(lift.contains("konst(C::SituationAir)"));
     assert!(!lift.contains("state::set_pos("));
-    let fall = item(&helpers, "pub(super) unsafe fn fall(");
+    let fall = item(&helpers, "unsafe fn fall_for(");
     ordered(fall, &["state::status_request("]);
     assert_eq!(fall.matches("state::").count(), 1);
     assert!(fall.contains("konst(C::StatusFall)"));
-    let hold = item(&helpers, "pub(super) unsafe fn hold(");
+    let hold = item(&helpers, "unsafe fn hold_for(");
     ordered(hold, &["state::set_sleep(", "state::clear_speed_all(", "state::set_pos("]);
     assert_eq!(hold.matches("state::").count(), 4);
     assert!(!hold.contains("status_request"));
@@ -690,8 +690,8 @@ fn edge_juggle_settles_a_hit_player_before_ready() {
     assert!(!frame.contains("Placement::Airborne if"));
     let placement = src("src/runtime/features/placement.rs");
     assert!(!item(&placement, "pub(super) unsafe fn hold(").contains("p1"));
-    assert!(item(&placement, "pub(super) unsafe fn stand(").contains("ground(body, at, facing)"));
-    assert!(item(&placement, "pub(super) unsafe fn ground(").contains("state::init_pos(body"));
+    assert!(item(&placement, "unsafe fn stand_for(").contains("ground_for(body, at, facing, live)"));
+    assert!(item(&placement, "unsafe fn ground_for(").contains("state::init_pos(body"));
     assert!(frame.contains("placement::hold(cpu, run.setup.cpu)"));
 }
 

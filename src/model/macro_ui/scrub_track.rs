@@ -130,6 +130,7 @@ fn key(at: [f32; 2]) -> u64 {
 
 /// One editor's scrub state.
 pub struct Block {
+    owner: Option<crate::model::scene::session::Session>,
     pub stage: hos_lock::Mutex<crate::engine::macro_ui::scenario::StageCopy>,
     stage_active: AtomicBool,
     stage_owned: AtomicBool,
@@ -162,8 +163,20 @@ pub struct Block {
 }
 
 impl Block {
-    pub fn new() -> Box<Self> {
+    #[cfg(test)]
+    pub fn new() -> Box<Self> { Self::for_owner(None) }
+
+    pub fn new_for(owner: crate::model::scene::session::Session) -> Box<Self> {
+        Self::for_owner(Some(owner))
+    }
+
+    pub fn owned_by(&self, owner: crate::model::scene::session::Session) -> bool {
+        self.owner == Some(owner)
+    }
+
+    fn for_owner(owner: Option<crate::model::scene::session::Session>) -> Box<Self> {
         Box::new(Self {
+            owner,
             stage: hos_lock::Mutex::new(crate::engine::macro_ui::scenario::StageCopy::new()),
             stage_active: AtomicBool::new(false),
             stage_owned: AtomicBool::new(false),
@@ -979,7 +992,7 @@ mod tests {
         }
         let runtime = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/runtime/features/scrub_hold.rs")).unwrap_or_default();
         assert!(runtime.contains("None => release(block, slot, &mut holds[slot], accessor),"), "a role with no point is released");
-        assert!(runtime.contains("placement::restore(accessor, hold.origin());"));
+        assert!(runtime.contains("placement::restore_for(accessor, hold.origin(), &live);"));
     }
 
     #[test]
@@ -1691,7 +1704,7 @@ mod tests {
         let hold = runtime.split_once("unsafe fn hold(").map_or("", |(_, rest)| rest);
         let judged = "if block.pushed(index, generation, body, spot.at, slot.and_then(|hold| hold.displaced).map(|moved| moved.at)) {";
         let order = |texts: &[&str]| texts.iter().map(|text| hold.find(text)).collect::<Vec<_>>().windows(2).all(|pair| pair[0].is_some() && pair[0] < pair[1]);
-        assert!(order(&["block.refused(index, generation, body, spot.at)", "placement::hold_at(slot, accessor, body, spot.at, false)", judged, "state::set_lr(accessor, spot.facing);"]));
+        assert!(order(&["block.refused(index, generation, body, spot.at)", "placement::hold_at(slot, accessor, body, spot.at, false, live)", judged, "state::set_lr(accessor, spot.facing);"]));
         assert!(hold.contains(&format!("{judged}\n        release(block, index, slot, accessor);\n        return SEEN_OFF;")), "a pushed body is let go and reads off");
         assert!(runtime.contains("Some(spot) => hold(block, generation, slot, &mut holds[slot], accessor, spot),"), "the request the callback read");
         assert!(runtime.contains("block.point_for(ask, slot, |target| holds[target].map(|hold| hold.origin().at), |target| {"), "the group's home is the model's");
@@ -1788,10 +1801,11 @@ mod tests {
         let read = frame.find("SLOT.with(").expect("the block is read through the slot");
         assert!(gate < read, "nothing is read outside a practice");
         assert!(!runtime.contains(".lock()"), "the fighter frame takes no blocking lock");
-        assert!(!runtime.contains("Scene::") && !runtime.contains("scene::"), "one path for Training and the room");
+        assert!(!runtime.contains("Scene::"), "one path for Training and the room");
+        assert!(frame.contains("!block.owned_by(origin) || !actor.live()"));
         let picker = std::fs::read_to_string(format!("{root}/src/runtime/features/record_place.rs")).unwrap();
-        assert_eq!(picker.matches("super::scrub_hold::frame(slot, accessor);").count(), 1);
-        let scrub = picker.split_once("unsafe fn scrub(fighter: usize) {").unwrap().1.split_once("\n}").unwrap().0;
+        assert_eq!(picker.matches("super::scrub_hold::frame(origin, slot, accessor);").count(), 1);
+        let scrub = picker.split_once("unsafe fn scrub(origin: scene::Session, fighter: usize) {").unwrap().1.split_once("\n}").unwrap().0;
         assert!(scrub.contains("!crate::engine::macro_ui::scrub_track::SLOT.live() { return; }"), "nothing is read with no editor");
     }
     }

@@ -675,7 +675,7 @@ unsafe fn read_raw(accessor: usize) -> Raw {
 
 /// The clip editor's scrub hold (`scrub_hold`) for a role's own body, behind this picker's rows: it places bodies
 /// with the same natives. Nothing is read while no editor is open.
-unsafe fn scrub(fighter: usize) {
+unsafe fn scrub(origin: scene::Session, fighter: usize) {
     if fighter == 0 || !crate::engine::macro_ui::scrub_track::SLOT.live() { return; }
     use crate::runtime::lobby::training::practice;
     if !practice::enabled() || !practice::owned() { return; }
@@ -687,13 +687,14 @@ unsafe fn scrub(fighter: usize) {
     } else {
         return;
     };
-    super::scrub_hold::frame(slot, accessor);
+    super::scrub_hold::frame(origin, slot, accessor);
 }
 
 pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     if !INSTALLED.load(Ordering::Acquire) { return; }
     let Some(origin) = origin.filter(|&owner| states::origin_live(owner)) else { return; };
-    scrub(fighter);
+    scrub(origin, fighter);
+    if !states::origin_live(origin) { return; }
     if fighter == 0 || OPEN.load(Ordering::Acquire) == 0 && !ACTIVE.load(Ordering::Acquire)
         && !CANCEL_LOAD.load(Ordering::Acquire) && !WATCHING.load(Ordering::Acquire)
         && WAKE.load(Ordering::Acquire) == 0 {
@@ -907,7 +908,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
             // The fighter's own body stands on its floor point, or is held at its spot in the air.
             let fighter = wizard.setup[who.index()];
             placement::hold_at(&mut holds[who.index()], accessor, natives::battle_object_id(accessor), fighter.at,
-                fighter.place == Place::OnStage);
+                fighter.place == Place::OnStage, || states::origin_live(origin));
             // The crosshair carried the body into the ground and the game landed it: it leaves the ground again
             // as soon as its spot is free air.
             if let Some(hold) = holds[who.index()].as_mut().filter(|hold| hold.displaced.is_some_and(|moved| moved.landed)) {

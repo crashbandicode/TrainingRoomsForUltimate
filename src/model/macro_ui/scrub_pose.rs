@@ -285,11 +285,11 @@ mod tests {
     #[test]
     fn a_posed_body_is_let_go_plain_then_restored_then_woken_and_any_other_as_before() {
         let hold = include_str!("../../runtime/features/scrub_hold.rs");
-        let release = hold.split_once("unsafe fn release(block: &Block, index: usize, slot: &mut Option<CpuPreview>, accessor: usize) -> u32 {").map_or("", |(_, rest)| rest);
+        let release = hold.split_once("unsafe fn release(block: &Block, index: usize, slot: &mut Option<CpuPreview>, actor: Actor) -> u32 {").map_or("", |(_, rest)| rest);
         let all = |text: &str| release.match_indices(text).map(|(at, _)| at).collect::<Vec<_>>();
         let posed = all("if block.pose(index).0 == POSE_SHOWN {");
-        let plain = all("placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL });");
-        let (restore, wake) = (all("placement::restore(accessor, hold.origin());"), all("state::set_sleep(accessor, false);"));
+        let plain = all("placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL }, &live);");
+        let (restore, wake) = (all("placement::restore_for(accessor, hold.origin(), &live);"), all("state::set_sleep(accessor, false);"));
         assert_eq!((posed.len(), plain.len(), restore.len(), wake.len()), (1, 1, 1, 2));
         // The scrub's own body: its plain animation and its place in one call, then the wake. Any other body: today's two
         // lines, in today's order, and nothing else.
@@ -310,28 +310,29 @@ mod tests {
         let lines = |text: &'static str| text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("//")).collect::<Vec<_>>();
         // The game's one-shot is armed only when the change is certain to follow (its native granted, and the fighter
         // has the animation), and the change is the very next call: left armed, an unrelated change would use it.
-        assert_eq!(lines(item("pub(super) unsafe fn restore_posed(body: usize, origin: Origin, motion: u64) {")), [
+        let called = |body: &'static str| lines(body).into_iter().filter(|line| *line != "if !live() { return; }").collect::<Vec<_>>();
+        assert_eq!(called(item("pub(super) unsafe fn restore_posed(body: usize, origin: Origin, motion: u64, live: &impl Fn() -> bool) {")), [
             "use crate::model::sites_pkg2::MOTION_CHANGE_HOOK_OFFSET;",
             "state::set_lr(body, origin.facing);",
             "state::set_situation_kind(body, konst(if origin.grounded { C::SituationGround } else { C::SituationAir }));",
-            "if game::granted(MOTION_CHANGE_HOOK_OFFSET) && natives::is_anim_resource(body, motion) {",
+            "if game::granted(MOTION_CHANGE_HOOK_OFFSET) && natives::is_anim_resource(body, motion) && live() {",
             "natives::set_next_no_comp(body);",
             "}",
             "natives::change_motion(body, motion, 0.0, 1.0, true);",
             "natives::ground_update_shape(body, true);",
-            "restore(body, origin);",
+            "restore_for(body, origin, live);",
         ]);
         // The place is written as it always was, for every body: the speed cleared, then `init_pos`.
-        assert_eq!(lines(item("pub(super) unsafe fn restore(body: usize, origin: Origin) {")), [
+        assert_eq!(lines(item("pub(super) unsafe fn restore_for(body: usize, origin: Origin, live: &impl Fn() -> bool) {")), [
             "if origin.grounded {",
-            "stand(body, origin.at, origin.facing);",
+            "stand_for(body, origin.at, origin.facing, live);",
             "} else {",
-            "lift(body, origin.at, origin.facing);",
-            "fall(body);",
+            "lift_for(body, origin.at, origin.facing, live);",
+            "fall_for(body, live);",
             "}",
         ]);
-        for writer in ["pub(super) unsafe fn ground(", "pub(super) unsafe fn lift("] {
-            let body = lines(item(writer));
+        for writer in ["unsafe fn ground_for(", "unsafe fn lift_for("] {
+            let body = called(item(writer));
             assert_eq!(body[1..3], ["state::clear_speed_all(body);", "state::init_pos(body, &state::Vector3f { x, y, z: 0.0 });"], "{writer}");
         }
         // Only the scrub's posed release makes the two calls: no other release, no picker and no drill.
@@ -370,7 +371,7 @@ mod tests {
         assert!(order(&["natives::change_motion(accessor, pose.motion, pose.frame, 0.0, false);",
             "if natives::motion_kind(accessor) != pose.motion {", "natives::change_motion(accessor, FALL, 0.0, 1.0, true);", "let shown = read();"]));
         // Every way out of the role's frame reports: a body let go, a hold that could not be made, a held body.
-        assert!(order(&["None => release(block, slot, &mut holds[slot], accessor),", "block.set_seen(slot, seen);\n        block.ack(slot, generation);"]),
+        assert!(order(&["None => release(block, slot, &mut holds[slot], actor),", "block.set_seen(slot, seen);\n        block.ack(slot, generation);"]),
             "a body is let go before its frame reports the release");
         assert!(hold.contains("else {\n        block.set_pose(index, POSE_NONE, PackedPose::NONE);\n        return SEEN_IDLE;\n    };"));
         assert_eq!(hold.matches("release(block, index, slot, accessor)").count(), 3, "no camera limits, a refused point, a pushed body");
@@ -435,7 +436,7 @@ mod tests {
         // The plain animation before the wake: the posed arm of the release reads that report.
         let release = hold.split_once("unsafe fn release(").map_or("", |(_, rest)| rest);
         let posed = release.find("if block.pose(index).0 == POSE_SHOWN {").expect("the release reads the role's report");
-        let plain = release.find("placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL });").expect("the plain animation");
+        let plain = release.find("placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL }, &live);").expect("the plain animation");
         assert!(posed < plain && plain < release.find("state::set_sleep(accessor, false);").expect("the wake"));
     }
 
@@ -704,14 +705,14 @@ mod tests {
         let hold = include_str!("../../runtime/features/scrub_hold.rs");
         let item = |head: &str| hold.split_once(head).map_or("", |(_, rest)| rest).split("\n}").next().unwrap_or("");
         let lines = |text: &'static str| text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("//")).collect::<Vec<_>>();
-        let frame = lines(item("pub(super) unsafe fn frame(slot: usize, accessor: usize) {"));
+        let frame = lines(item("pub(super) unsafe fn frame(origin: scene::Session, slot: usize, accessor: usize) {"));
         let at = |text: &str| frame.iter().position(|line| *line == text);
         // The release: one read of the request for the callback. The partner's hold must be on the body found; the
         // partner is put back, and its hold and its report stay for its own callback.
         let back = [
             "let ask = if super::target_trace::may_hold() { block.frame_ask(generation) } else { Ask::None };",
             "if let (Ask::None, Some(hold)) = (ask, holds[slot ^ 1].as_mut()) {",
-            "if let Some(partner) = other_body(slot).filter(|&body| hold.body() == natives::battle_object_id(body)) {",
+            "if let Some(partner) = other_body(slot).and_then(|body| Actor::read(origin, body)).filter(|body| hold.body() == body.object) {",
             "put_back(block, slot ^ 1, hold, partner);",
             "}",
             "}",
@@ -726,8 +727,8 @@ mod tests {
         let start = [
             "};",
             "if takes_partner(began, holds[slot].is_some(), holds[slot ^ 1].is_some()) {",
-            "if let Some(partner) = other_body(slot) {",
-            "if let Some(spot) = point(block, &ask, &holds, slot ^ 1, partner) {",
+            "if let Some(partner) = other_body(slot).and_then(|body| Actor::read(origin, body)) {",
+            "if let Some(spot) = point(block, &ask, &holds, slot ^ 1, partner.accessor) {",
             "let taken = hold(block, generation, slot ^ 1, &mut holds[slot ^ 1], partner, spot);",
             "block.set_seen(slot ^ 1, taken);",
             "if let Some(hold) = holds[slot ^ 1].as_mut() {",
@@ -736,23 +737,26 @@ mod tests {
             "}",
             "}",
             "}",
+            "if !actor.live() { return; }",
             "block.set_seen(slot, seen);",
             "block.ack(slot, generation);",
         ];
         let taken = at(start[1]).expect("the partner is taken in the role's callback");
         assert_eq!(frame[taken - 1..taken - 1 + start.len()], start);
         assert_eq!(frame[taken - 1 + start.len()], "if slot == 0 { super::target_trace::hold_result(block, generation, accessor); }");
-        assert_eq!(lines(item("unsafe fn put_back(block: &Block, index: usize, hold: &mut CpuPreview, accessor: usize) {")), [
+        assert_eq!(lines(item("unsafe fn put_back(block: &Block, index: usize, hold: &mut CpuPreview, actor: Actor) {")), [
+            "let accessor = actor.accessor;",
+            "let live = || actor.live();",
             "if block.pose(index).0 == POSE_SHOWN {",
-            "placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL });",
+            "placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL }, &live);",
             "block.set_pose(index, POSE_NONE, PackedPose::NONE);",
             "} else {",
-            "placement::restore(accessor, hold.origin());",
+            "placement::restore_for(accessor, hold.origin(), &live);",
             "}",
-            "leave_asleep(hold, accessor);",
+            "leave_asleep(hold, actor);",
         ]);
-        assert_eq!(lines(item("unsafe fn leave_asleep(hold: &mut CpuPreview, accessor: usize) {")),
-            ["if let Some(asleep) = partner_sleep(hold.asleep) {", "state::set_sleep(accessor, asleep);", "hold.rest();", "}"]);
+        assert_eq!(lines(item("unsafe fn leave_asleep(hold: &mut CpuPreview, actor: Actor) {")),
+            ["let accessor = actor.accessor;", "if let Some(asleep) = partner_sleep(hold.asleep) {", "if !actor.live() { return; }", "state::set_sleep(accessor, asleep);", "hold.rest();", "}"]);
         // Only a role's own callback drops its hold and wakes its body: the frame's one release is its own, and the
         // file's only wakes are that release's two.
         assert_eq!(frame.iter().filter(|line| line.contains("release(")).count(), 1);
@@ -760,7 +764,7 @@ mod tests {
         // The other role's body is found the way the placement picker finds the two; the picker's call is as it was.
         assert_eq!(lines(item("unsafe fn other_body(slot: usize) -> Option<usize> {")),
             ["if slot == 0 {", "super::recorder::cpu_body().map(|body| body.accessor)", "} else {", "natives::module_accessor(0)", "}"]);
-        assert_eq!(include_str!("../../runtime/features/record_place.rs").matches("super::scrub_hold::frame(slot, accessor);").count(), 1);
+        assert_eq!(include_str!("../../runtime/features/record_place.rs").matches("super::scrub_hold::frame(origin, slot, accessor);").count(), 1);
         // Nothing is kept for a later frame, and no push switch is called.
         assert!(!hold.contains("jostle") && !hold.contains("\nstatic "));
     }
