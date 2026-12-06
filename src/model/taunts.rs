@@ -209,6 +209,7 @@ mod tests {
     #[test]
     fn case_table() {
         crate::test_table::run(&[
+            ("an_old_writer_at_commit_and_an_old_retirement_leave_the_successor_intact", an_old_writer_at_commit_and_an_old_retirement_leave_the_successor_intact as fn()),
             ("off_denies_every_appeal_in_practice", off_denies_every_appeal_in_practice as fn()),
             ("kirby_with_a_hat_keeps_up_only", kirby_with_a_hat_keeps_up_only as fn()),
             ("kirby_without_a_hat_is_denied", kirby_without_a_hat_is_denied as fn()),

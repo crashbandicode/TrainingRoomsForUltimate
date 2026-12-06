@@ -1,7 +1,7 @@
 //! Training and waiting-room practice adapter for the edge and juggle games: the opponent is entry 1 or the first
 //! training partner. No additional game hooks.
 use std::fmt::Write;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use hos_lock::{Mutex, Published};
 
