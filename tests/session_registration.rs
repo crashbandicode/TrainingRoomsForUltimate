@@ -277,6 +277,8 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
             "continue", "character_roster::request_recording_kind"][..]),
         ("input_delay::apply", &["if !input_delay::applies(slot as i32, scene::is_training())", "return",
             "retire_queue(&mut adapter)", "adapter.poll_with", "p1::input(slot as i32, out, session)"][..]),
+        ("p1::incoming", &["!cpu_pilot::installed()", "let (session, frame) = issuing?", "player_body(session, frame, fighter)?", "Some(PilotOwner { session, frame, fighter, accessor, object })"][..]),
+        ("p1::frame", &["let Some(owner) = incoming", "owner.accessor()", "cpu_pilot::on_frame(owner"][..]),
         ("cpu_pilot::poll_request", &["Posted { origin, request, planned }", "!PRACTICE.owns(origin)", "origin.serial() != binding.scene.key()"][..]),
         ("cpu::on_frame", &["let origin = crate::runtime::scene::receipt()", "p1::incoming(a0, origin.zip(receipt))", "macros::frame_before(a0)", "original(a0",
             "macros::frame_after(a0)", "if origin.is_none() || crate::runtime::scene::receipt() != origin { return result; }",

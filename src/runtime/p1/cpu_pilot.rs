@@ -21,7 +21,7 @@ use smash::lib::lua_const::*;
 // qualification, readiness and ABI offsets) come from the shared core library.
 // This module keeps the practice receipt, request.json, the menu session
 // and the logging.
-use ssbu_cpu_pilot_core::native::{self as core_native, Native};
+use ssbu_cpu_pilot_core::native::{self as core_native, service as ai_service_singleton, Native};
 use ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};
 
 use crate::runtime::compat::common::input::MappedInputs;
@@ -1012,7 +1012,7 @@ impl PilotVisit {
 
     // During reset, the service operation byte is intentionally 1; core::resolve requires 0.
     unsafe fn pilot_actor_returnable(self) -> bool {
-        self.pilot_local(true).is_some() && core_native::service(BASE.load(Ordering::Acquire)) == Some(self.n.service)
+        self.pilot_local(true).is_some() && ai_service_singleton(BASE.load(Ordering::Acquire)) == Some(self.n.service)
     }
 
     unsafe fn pilot_stream_current(self) -> bool { core_native::ai_stream(BASE.load(Ordering::Acquire)) == Some(self.n.random) }

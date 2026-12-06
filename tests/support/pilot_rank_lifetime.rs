@@ -110,6 +110,8 @@ unsafe extern "C" fn restore_rank(ctrl: usize, rank: i32) {
     field::write_unchecked(RANDOM.load(Ordering::Relaxed), 0, [8u8; 20]);
 }
 
+use core_native::service as ai_service_singleton;
+
 struct Run { owner: PilotOwner, binding: Binding, random: [u8; 20] }
 mod core_pad {
     pub fn from_ai(buttons: u32, x: f32, y: f32) -> u32 { assert_eq!((x,y), (1.0,-0.5)); buttons }

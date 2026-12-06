@@ -1581,7 +1581,7 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
     let cpu = include_str!("../src/runtime/features/cpu.rs");
     let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
     let roles = include_str!("../src/model/cpu/role.rs").split("#[cfg(test)]").next().unwrap();
-    let owner = ["pub(super) struct FrameOwner {", "impl FrameOwner {"]
+    let owner = ["pub(crate) struct FrameOwner {", "impl FrameOwner {"]
         .map(|name| item(cpu, name)).join("\n");
     let terms = [
         "pub unsafe fn cpu_transition_term_hook(", "unsafe fn trap_climb(", "fn climb_answer(",

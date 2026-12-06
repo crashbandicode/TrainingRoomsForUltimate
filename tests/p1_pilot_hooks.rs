@@ -233,6 +233,11 @@ fn the_fallback_only_sees_the_mapped_practice_poll_after_the_delay() {
 
 #[test]
 fn the_file_work_runs_on_the_heartbeat() {
+    assert!(PILOT.contains("service as ai_service_singleton"));
+    assert_eq!(PILOT.matches("ai_service_singleton(BASE.load(").count(), 1);
+    let facade = include_str!("../src/runtime/p1/mod.rs");
+    assert_eq!(facade.matches("cpu_pilot::service()").count(), 1);
+    assert!(body(facade, "pub(crate) fn service(").contains("cpu_pilot::service();"));
     // request.json is read and planned only by the heartbeat's `read_request`; the hook asks at its old cadence and takes it.
     assert_eq!(PILOT.matches("= request()").count(), 1, "one call of the file reader");
     assert!(body(PILOT, "fn read_request(").contains("let Some((request, kind)) = request() else { return };"));
