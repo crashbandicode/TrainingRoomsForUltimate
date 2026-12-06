@@ -11,6 +11,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use skyline::hooks::InlineCtx;
+use crate::runtime::scene;
 
 use crate::model::hook_stats::{HookId, HookScope};
 use crate::model::lobby_speed::{self as rules, native, sched, Mem, Pass, Task};
@@ -134,14 +135,14 @@ pub(crate) unsafe fn phase_word(s: usize) -> u32 {
 /// The waiting area's update on the main thread after this update's scheduler pass (`class_update`), with
 /// `lobby_speed::pass_allowed` true (not paused, no slow, the scheduler between passes); `base` is main's base with every
 /// `lobby_speed` row guarded.
-pub(crate) unsafe fn extra_pass(base: usize, s: usize, live: &AtomicBool) -> Option<Pass> {
+pub(crate) unsafe fn extra_pass(base: usize, s: usize, origin: scene::Session, live: &AtomicBool) -> Option<Pass> {
     let mut tasks = TASKS.try_lock()?;
     let pass = rules::run_pass(
         &GameMem,
         s,
         base + native::WALKER_TICK,
         &mut *tasks,
-        || live.load(Ordering::Acquire),
+        || live.load(Ordering::Acquire) && scene::receipt() == Some(origin),
         |task| {
             (s as *mut u32).write_volatile(rules::phase_word(usize::from(task.phase)));
             // SAFETY: the tick the scheduler itself calls for this task (`lobby_speed.sched_task`: `ldr x0,[entry,#0x40];
@@ -152,10 +153,10 @@ pub(crate) unsafe fn extra_pass(base: usize, s: usize, live: &AtomicBool) -> Opt
         },
     );
     drop(tasks);
-    if pass.ticked > 0 {
+    if pass.ticked > 0 && scheduler(base) == s {
         (s as *mut u32).write_volatile(u32::MAX);
     }
-    if pass.whole {
+    if pass.whole && scene::receipt() == Some(origin) {
         let state = base + native::SLOW_STATE;
         for at in [native::LOGIC_FRAMES_AT, native::SECOND_COUNTER_AT] {
             let counter = (state + at) as *mut u32;

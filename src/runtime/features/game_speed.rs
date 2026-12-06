@@ -563,13 +563,14 @@ unsafe fn slow_byte(base: usize, at: usize) -> u8 {
 pub(crate) unsafe fn lobby_update() {
     let Some(base) = base() else { return };
     // Only in the practice, as every lobby write (`lobby_frame`; worker B's R8 finding).
-    if !LOBBY_LIVE.load(Ordering::Acquire) || !scene::lobby_term() {
+    let Some(origin) = scene::receipt() else { return };
+    if origin.scene() != crate::model::scene::Scene::Lobby || !LOBBY_LIVE.load(Ordering::Acquire) {
         return;
     }
     let wanted = Speed::from_value(LOBBY_WANTED.load(Ordering::Acquire)).unwrap_or(Speed::X1);
     match LobbyPlan::of(wanted) {
         LobbyPlan::TwoThirds => lobby_pace(base),
-        LobbyPlan::ExtraPass => lobby_extra_step(base),
+        LobbyPlan::ExtraPass => lobby_extra_step(base, origin),
         LobbyPlan::X1 | LobbyPlan::Slot(_) | LobbyPlan::Hold => {}
     }
 }
@@ -609,12 +610,12 @@ unsafe fn lobby_pace(base: usize) {
 ///
 /// # Safety
 /// As `lobby_update`.
-unsafe fn lobby_extra_step(base: usize) {
+unsafe fn lobby_extra_step(base: usize, origin: scene::Session) {
     use crate::runtime::lobby::lobby_speed as pass;
     let s = pass::scheduler(base);
     let now = PassNow {
         live: LOBBY_LIVE.load(Ordering::Acquire),
-        in_practice: scene::lobby_term(),
+        in_practice: scene::receipt() == Some(origin),
         ui_busy: crate::runtime::lobby::training::lobby::native_ui_busy(),
         paused: field::read_unchecked::<u32>(base, lobby_rules::native::PAUSED),
         current_n: slow_byte(base, lobby_rules::native::CURRENT_N_AT),
@@ -631,7 +632,7 @@ unsafe fn lobby_extra_step(base: usize) {
     if !due {
         return;
     }
-    let Some(done) = pass::extra_pass(base, s, &LOBBY_LIVE) else { return };
+    let Some(done) = pass::extra_pass(base, s, origin, &LOBBY_LIVE) else { return };
     #[cfg(feature = "diag")]
     {
         let n = pass::passes();

@@ -534,6 +534,7 @@ pub fn run_pass(
         return pass;
     }
     for phase in 0..sched::PHASES {
+        if !live() { return pass; }
         let plan = plan_phases(mem, s, phase..phase + 1, skip_tick, Some(&mut *buf));
         if plan.broken != 0 {
             return pass;
@@ -546,7 +547,7 @@ pub fn run_pass(
             pass.ticked += 1;
         }
     }
-    pass.whole = true;
+    pass.whole = live();
     pass
 }
 
