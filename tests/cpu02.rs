@@ -120,15 +120,13 @@ fn cpu02_di_case_lifetime() {
     let s = settings(&[("di_state", &dirs(&[direction::UP]))]);
     let mut d = Defence::new();
     let mut r = rng();
-    // The first correction rolls a case; every later correction in the same hitstun keeps it, even
-    // when the row changes in between.
+    // Repeated corrections of one hit keep the original draw, even if its row changes.
     assert!(near(d.di_correction(&s, &mut r, 10.0, 0.0).unwrap(), (0.0, 1.0)));
     let changed = settings(&[("di_state", &dirs(&[direction::DOWN]))]);
-    assert!(near(d.di_correction(&changed, &mut r, 10.0, 0.0).unwrap(), (0.0, 1.0)), "held for the episode");
-    d.di_frame(true);
+    assert!(near(d.di_correction(&changed, &mut r, 10.0, 0.0).unwrap(), (0.0, 1.0)), "held for that hit");
     assert_eq!(d.di_case, Some(direction::UP));
-    // Outside hitstun the case clears and the next hit rolls anew from the current row.
-    d.di_frame(false);
+    // A new hit in the same combo draws from the changed row.
+    d.knockback_hit();
     assert_eq!(d.di_case, None);
     assert!(near(d.di_correction(&changed, &mut r, 10.0, 0.0).unwrap(), (0.0, -1.0)));
     // Neutral writes an explicit (0, 0); an empty row writes nothing.
@@ -137,11 +135,6 @@ fn cpu02_di_case_lifetime() {
     assert_eq!(d.di_correction(&neutral, &mut r, 0.0, 0.0), Some((0.0, 0.0)));
     let empty = settings(&[]);
     assert_eq!(Defence::new().di_correction(&empty, &mut r, 0.0, 0.0), None);
-}
-
-// The released model observes continuous hitstun here, including when a later hit lands.
-fn confirmed_knockback_hit(body: &mut Defence) {
-    body.di_frame(true);
 }
 
 #[test]
@@ -154,7 +147,7 @@ fn each_knockback_hit_draws_once_across_repeated_corrections() {
     let mut equal = false;
     let mut different = false;
     for hit in 1..=24 {
-        confirmed_knockback_hit(&mut body);
+        body.knockback_hit();
         assert_eq!(actual, expected, "hit {hit} must wait for its first correction to draw");
         let pick = settings.di_state.pick(&mut expected).unwrap() as u8;
         equal |= last == Some(pick);
@@ -430,14 +423,16 @@ fn cpu02_playback_override_on() {
     assert_ne!(cpu.sdi_query(key, 5.0, 0.0), SdiAnswer::Native);
 }
 
-fn cpu02_di_case_clears_in_the_frame_dispatch() {
-    // The frame dispatch clears the DI case whenever the body is not in hitstun.
+fn cpu02_di_draw_follows_a_hit_across_frame_polls() {
+    // A frame poll, including a status transition, does not identify another knockback hit.
     let s = settings(&[("di_state", &dirs(&[direction::UP]))]);
     let (mut cpu, key) = cpu_with(s);
     cpu.di_correction(key, 5.0, 0.0);
     cpu.frame(key, &FrameFacts { status: HITSTUN, ..FrameFacts::default() });
     assert!(cpu.fighters[key.index()].defence.di_case.is_some());
     cpu.frame(key, &FrameFacts { status: 1, ..FrameFacts::default() });
+    assert_eq!(cpu.fighters[key.index()].defence.di_case, Some(direction::UP));
+    cpu.fighters[key.index()].defence.knockback_hit();
     assert!(cpu.fighters[key.index()].defence.di_case.is_none());
 }
 
@@ -461,6 +456,6 @@ fn case_table() {
         ("cpu02_per_fighter_state", cpu02_per_fighter_state as fn()),
         ("cpu02_playback_wins_default", cpu02_playback_wins_default as fn()),
         ("cpu02_playback_override_on", cpu02_playback_override_on as fn()),
-        ("cpu02_di_case_clears_in_the_frame_dispatch", cpu02_di_case_clears_in_the_frame_dispatch as fn()),
+        ("cpu02_di_draw_follows_a_hit_across_frame_polls", cpu02_di_draw_follows_a_hit_across_frame_polls as fn()),
     ]);
 }

@@ -111,7 +111,7 @@ pub enum SdiAnswer {
 /// One body's defensive state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Defence {
-    /// The DI case held for the whole hitstun episode.
+    /// The direction drawn on the first correction for the latest knockback hit.
     pub di_case: Option<u8>,
     /// The SDI direction rolled by the reset bundle or by a row change, held until the next of either.
     pub sdi_dir: Option<u8>,
@@ -138,8 +138,8 @@ impl Defence {
 
     /// The game is about to correct a damage vector for this body: the DI vector to write into the
     /// two stick floats, or `None` to write nothing (an empty row leaves the native CPU's DI). The
-    /// case is rolled on the first correction while none is held and kept while the body stays in
-    /// hitstun; mirroring uses the positions at this moment.
+    /// first correction after a confirmed hit draws once. Each correction mirrors the selected
+    /// direction using the current positions.
     pub fn di_correction(&mut self, s: &CpuSettings, rng: &mut Rng, player_x: f32, cpu_x: f32) -> Option<(f32, f32)> {
         if s.di_state.is_empty() {
             return None;
@@ -150,11 +150,10 @@ impl Defence {
         self.di_case.map(|dir| stick_vector(dir, player_x, cpu_x))
     }
 
-    /// Once per frame: the DI case clears whenever the body is not in hitstun.
-    pub fn di_frame(&mut self, in_hitstun: bool) {
-        if !in_hitstun {
-            self.di_case = None;
-        }
+    /// The game accepted another knockback hit for this body. Its first correction will
+    /// draw from the player's current settings. This notification never advances the RNG.
+    pub fn knockback_hit(&mut self) {
+        self.di_case = None;
     }
 
     // ---- SDI -----------------------------------------------------------------------------------

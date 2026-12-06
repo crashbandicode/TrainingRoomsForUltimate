@@ -391,7 +391,6 @@ impl Cpu {
         );
         out.fast_fall =
             throw::fast_fall_frame(Step { t: ids, s: settings, rng, counters: &mut fighter.counters, mash: &mut fighter.mash, ctx }, f);
-        fighter.defence.di_frame(status::in_hitstun(ids, f.status));
         out
     }
 
