@@ -11,7 +11,7 @@
 //!
 //! NOT YET SWITCH-RUN.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use hos_lock::Mutex;
 use skyline::hooks::InlineCtx;
@@ -72,17 +72,19 @@ pub extern "C" fn tr_intro_posted_v1() {
 const FRAME_ADVANTAGE_HEADER: &str = "Frame Advantage";
 
 /// 0 / 1 as copied from the game, 2 = not seen (enabled).
-static COMBO_DISPLAY: AtomicU8 = AtomicU8::new(2);
+static COMBO_DISPLAY: scene::Request = scene::Request::new();
 
 /// The game's Combo Display option; enabled unless the game said 0.
 pub fn combo_display() -> bool {
-    COMBO_DISPLAY.load(Ordering::Acquire) != 0
+    COMBO_DISPLAY.peek(&scene::PRACTICE) != Some(0)
 }
 
 fn observe_combo(value: u64) {
     // Values other than 0 and 1 are ignored (SPEC-input-05 §4).
     if value <= 1 {
-        COMBO_DISPLAY.store(value as u8, Ordering::Release);
+        if let Some(owner) = scene::receipt().filter(|owner| owner.scene() == crate::model::scene::Scene::Training) {
+            COMBO_DISPLAY.post(&scene::PRACTICE, owner, value as u8);
+        }
     }
 }
 
@@ -104,11 +106,12 @@ pub unsafe fn combo_display_b(ctx: &mut InlineCtx) {
 #[skyline::hook(offset = sites_pkg4::STALE_MOVES_TOGGLE_OFFSET, inline)]
 pub unsafe fn stale_moves_toggle(ctx: &mut InlineCtx) {
     let _scope = HookScope::enter();
+    let owner = scene::receipt();
     let menu = ctx.registers[22].x() as usize;
     // Diag (package 6, F9 research): remember the pause menu object so Eden can dump it around a No. of CPUs change.
     #[cfg(feature = "diag")]
     crate::runtime::diag_reload::note_pause_menu(menu);
-    if menu != 0 && scene::current() == Some(crate::model::scene::Scene::Training) {
+    if menu != 0 && owner.is_some_and(|session| session.scene() == crate::model::scene::Scene::Training && scene::receipt() == Some(session)) {
         ((menu + 0xb60) as *mut u8).write(1);
     }
 }
@@ -252,13 +255,13 @@ pub fn post_phase(phase: Phase, playback_frames: u16) {
 /// Combo Display copy.
 pub fn session_clear() {
     queue().clear();
-    COMBO_DISPLAY.store(2, Ordering::Release);
+    COMBO_DISPLAY.clear();
 }
 
 /// The Combo Display copy is forgotten (reads as enabled again) without touching the queue: a scene boundary of the lobby practice
 /// (package 6; the waiting room has no Combo Display option, so a value copied in Training must not hide its notices).
 pub fn reset_combo_display() {
-    COMBO_DISPLAY.store(2, Ordering::Release);
+    COMBO_DISPLAY.clear();
 }
 
 /// One HUD tick. `menu_open` is the plugin menu's flag (package 5; the owner bit meanwhile).
@@ -292,7 +295,7 @@ pub fn hud_tick(hud_ready: bool) -> TickOut {
     };
     #[cfg(feature = "diag")]
     {
-        static LAST_VISIBLE: AtomicU8 = AtomicU8::new(2);
+        static LAST_VISIBLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
         if LAST_VISIBLE.swap(u8::from(out.visible), Ordering::AcqRel) != u8::from(out.visible) {
             crate::runtime::diag_log::diagnostic(format_args!("[TrainingRooms] notice_visible={} menu_open={menu_open}", out.visible));
         }

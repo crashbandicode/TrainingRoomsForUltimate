@@ -1625,3 +1625,11 @@ fn foreign_record_press_survives_a_reused_player_accessor() {
         .replace("// TINT_PLAYER", item(recorder, "pub(crate) unsafe fn tint_player("));
     super::roster_request_handoff::run_fixture("foreign-record-edge", &fixture);
 }
+
+#[test]
+fn the_stale_moves_byte_belongs_to_the_incoming_live_training_menu() {
+    let notices = include_str!("../src/runtime/features/notices.rs");
+    let fixture = include_str!("support/session_stale_moves.rs")
+        .replace("// NATIVE_TOGGLE", item(notices, "pub unsafe fn stale_moves_toggle("));
+    super::roster_request_handoff::run_fixture("stale-moves-owner", &fixture);
+}
