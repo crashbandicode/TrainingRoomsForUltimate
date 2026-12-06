@@ -976,7 +976,7 @@ struct PilotVisit { owner: PilotOwner, binding: Binding, n: Native }
 impl PilotVisit {
     fn pilot_allowed(self, returning: bool) -> bool {
         if self.owner.session.serial() != self.binding.scene.key() { return false; }
-        if self.owner.accessor() == Some(self.binding.bodies[0]) { return true; }
+        if self.owner.pilot_accessor() == Some(self.binding.bodies[0]) { return true; }
         let owner = self.owner.session;
         returning && (PRACTICE.retiring_without_destruction(owner) || PRACTICE.closed_without_destruction(owner))
             && crate::runtime::scene::can_return_in_mode(owner)

@@ -80,7 +80,7 @@ pub(crate) struct PilotOwner {
 }
 
 impl PilotOwner {
-    pub(super) fn accessor(self) -> Option<usize> {
+    pub(super) fn pilot_accessor(self) -> Option<usize> {
         let (at, object) = unsafe { player_body(self.session, self.frame, self.fighter)? };
         (at == self.accessor && object == self.object).then_some(at)
     }
@@ -106,7 +106,7 @@ pub(crate) unsafe fn incoming(fighter: usize, issuing: Option<(crate::runtime::s
 /// Run only the P1 whose native fighter frame entered the original callback.
 pub(crate) unsafe fn frame(incoming: Option<PilotOwner>) {
     let Some(owner) = incoming else { return };
-    if let Some(accessor) = owner.accessor() {
+    if let Some(accessor) = owner.pilot_accessor() {
         cpu_pilot::on_frame(owner, &mut *(accessor as *mut BattleObjectModuleAccessor));
     }
 }

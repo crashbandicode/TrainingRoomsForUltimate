@@ -108,6 +108,7 @@ fn camera_request_current(frame: &CameraFrame) -> bool {
 }
 
 pub(super) fn camera_frame_current(frame: &CameraFrame) -> bool {
+    if !super::record_place::installed() { return false; }
     let actor = super::placement::Actor { origin: frame.origin, object: frame.body, accessor: frame.accessor };
     unsafe { camera_request_current(frame) && held_source(actor, frame.stage) && camera_request_current(frame) }
 }

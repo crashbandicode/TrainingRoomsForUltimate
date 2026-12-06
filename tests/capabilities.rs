@@ -176,6 +176,8 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "hitbox::target_projector", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "hitbox::trace_preview_shift", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "target_trace::root_z", owner: None, gate: Gate::Flag("depth_granted") },
+    // The review camera/visualizer can consume only a placement scrub's held-body sample.
+    Boundary { function: "target_trace::camera_frame_current", owner: Some(Feature::RecordPlace), gate: Gate::Flag("installed") },
     Boundary { function: "hitbox::trace_combat_owner", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "btt_projectiles::owns_trace_issuer", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
     Boundary { function: "btt_projectiles::retains_trace_source", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
@@ -972,8 +974,19 @@ fn absent_trace_depth_preserves_hitbox_and_record_placement() {
     assert_eq!(a.own_offsets(guard), BTreeSet::from([row.offset]));
     let check = callgraph::lex("game::granted(");
     assert!(guard.body.windows(check.len()).any(|tokens| tokens == check));
-    for entry in ["target_trace::sample", "target_trace::hold_result"] {
-        assert!(a.graph.callees(a.graph.find(entry)[0]).contains(&reader), "{entry}");
+    let held = a.graph.find("target_trace::held_root")[0];
+    assert!(a.graph.callees(a.graph.find("target_trace::hold_result")[0]).contains(&held));
+    for entry in [a.graph.find("target_trace::sample")[0], held] {
+        assert!(a.graph.callees(entry).contains(&reader), "{}", a.graph.funcs[entry].key());
+    }
+    let review = "target_trace::camera_frame_current";
+    let (calls, boundaries) = a.reach(a.graph.find("btt_camera::frame")[0]);
+    assert!(boundaries.contains(review), "the optional Review camera must reach its placement guard");
+    let review_calls = a.reach(a.graph.find(review)[0]).0;
+    for name in ["state_object_is_active", "state_object_module_accessor"] {
+        let object = capabilities::find(name).unwrap().offset;
+        assert!(review_calls.contains(&object));
+        assert!(!calls.contains(&object), "ordinary camera relies on optional {name}");
     }
     let rejected: Vec<_> = capabilities::equivalent_rows(row).map(|same| same.name).collect();
     let usable = |site: &model::sites::Site| !rejected.contains(&site.name);

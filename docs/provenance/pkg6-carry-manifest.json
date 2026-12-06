@@ -12530,7 +12530,7 @@
    "dest": "src/runtime/p1/cpu_pilot.rs",
    "crate": "root",
    "src_sha256": "0bfe37e127df332d23e818bf2705fdf577fafbfbd5fd965a5b421d44ec35d9ed",
-   "dest_sha256": "5c932d69c68f84f63b843d6a00dc9533c03e8160ecc008e7976b5dacf4bf4c59",
+   "dest_sha256": "a81238941ea3e8f66a86e066fb020fef80e3f5e4a869e7be923a3c749e968f4b",
    "edits": [
     {
      "old": "pub(crate) fn thinking() -> bool {\n    THINKING.load(Ordering::Acquire)\n}\n",
@@ -13261,6 +13261,11 @@
      "reason": "Verify ordinary P1, the external AI service lookup and heartbeat boundaries",
      "old": "// qualification, readiness and ABI offsets) come from the shared core library.\n// This module keeps the practice receipt, request.json, the menu session\n// and the logging.\nuse ssbu_cpu_pilot_core::native::{self as core_native, Native};\nuse ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};\n\nuse crate::runtime::compat::common::input::MappedInputs;\n",
      "new": "// qualification, readiness and ABI offsets) come from the shared core library.\n// This module keeps the practice receipt, request.json, the menu session\n// and the logging.\nuse ssbu_cpu_pilot_core::native::{self as core_native, service as ai_service_singleton, Native};\nuse ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};\n\nuse crate::runtime::compat::common::input::MappedInputs;\n"
+    },
+    {
+     "reason": "Resolve the pilot actor and the optional trace camera at their native boundaries",
+     "old": "impl PilotVisit {\n    fn pilot_allowed(self, returning: bool) -> bool {\n        if self.owner.session.serial() != self.binding.scene.key() { return false; }\n        if self.owner.accessor() == Some(self.binding.bodies[0]) { return true; }\n        let owner = self.owner.session;\n        returning && (PRACTICE.retiring_without_destruction(owner) || PRACTICE.closed_without_destruction(owner))\n            && crate::runtime::scene::can_return_in_mode(owner)\n",
+     "new": "impl PilotVisit {\n    fn pilot_allowed(self, returning: bool) -> bool {\n        if self.owner.session.serial() != self.binding.scene.key() { return false; }\n        if self.owner.pilot_accessor() == Some(self.binding.bodies[0]) { return true; }\n        let owner = self.owner.session;\n        returning && (PRACTICE.retiring_without_destruction(owner) || PRACTICE.closed_without_destruction(owner))\n            && crate::runtime::scene::can_return_in_mode(owner)\n"
     }
    ]
   },
