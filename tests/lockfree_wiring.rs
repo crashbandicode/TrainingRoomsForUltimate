@@ -440,7 +440,7 @@ fn the_save_states_take_the_workers_posts_without_its_locks() {
         let f = body(states, worker_side);
         assert!(!f.contains(".lock()"), "the worker's {worker_side} takes a lock:\n{f}");
     }
-    ordered(body(states, "request_named_load"), &["if origin.live()", "NAMED_LOAD.post(Some(Box::new((origin, pair)))"]);
+    ordered(body(states, "request_named_load"), &["if origin.live()", "NAMED_LOAD.post(Some(Box::new((origin, make_pass, pair)))"]);
     ordered(body(states, "post_bound"), &["BOUND_POST.post(Some(Box::new("]);
     ordered(body(states, "on_fighter_frame"), &["take_named_load()", "preview::take_home()", "refuse_pending(!nana", "apply_bound_post();"]);
     ordered(body(states, "take_named_load"), &["NAMED_TAKE.lock()", "NAMED_LOAD.take(|(origin, make_pass, pair)|", "origin.live()", "take_pair(pair)", "begin_temporary(pair)"]);

@@ -1062,6 +1062,7 @@ fn a_takes_own_start_warp_does_not_discard_it() {
     assert!(warp.warp_make_pass.is_some());
     host::note_owned_load(warp.warp_make_pass);
     host::warp_landed();
+    tick(&f.root);
     assert!(host::input_observation_wanted());
     assert!(poll(Role::Player).is_some());
 }
@@ -1082,6 +1083,7 @@ fn a_plays_start_warp_discards_a_different_open_take() {
     assert!(!host::taking(), "the CPU playback does not own the Player take");
     assert_eq!(host::captured_frames(), 0);
     host::warp_landed();
+    tick(&f.root);
     assert!(poll(Role::Cpu).is_some(), "the playback that requested the save resumes");
 }
 

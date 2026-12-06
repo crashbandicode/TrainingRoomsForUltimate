@@ -1055,7 +1055,7 @@ pub fn reap_interrupted() {
 /// A save-state load was accepted. A Play's own warp (`WARP_HOLD`) is the start of that playback, not a stop.
 /// Both runs stop at once, as for a mash (`note_mash`); the tick still drives the machine (`LOAD`).
 pub fn note_load() {
-    interrupt();
+    if taking() || INPUT_MODE.load(Ordering::Acquire) & 1 != 0 { interrupt(); }
     WARP_HOLD.store(false, Ordering::Release);
     stop_for_load();
 }
