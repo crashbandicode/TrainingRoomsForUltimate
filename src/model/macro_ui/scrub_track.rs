@@ -1357,12 +1357,13 @@ mod tests {
         assert_eq!(states.matches("replay_capture::state(").count(), 1);
         // So a take's start reads both bodies once: its first frame has its state.
         let host = std::fs::read_to_string(format!("{root}/src/runtime/features/recording_host.rs")).unwrap();
-        assert!(host.contains("TAKE.seed(slot, frame)"));
-        assert!(host.contains("store(slot, frame);"));
+        let model = std::fs::read_to_string(format!("{root}/src/model/rr_host.rs")).unwrap();
+        assert!(model.contains("TAKE.seed(slot, frame)"));
+        assert!(host.contains("rr_host::post_record_start_for(ticket, start, identities, seeds)"));
         let chords = host.split_once("pub fn on_chords(").unwrap().1.split_once("\n}").unwrap().0;
-        assert!(chords.contains("seed_take_track(Some(cpu));"), "the Record chord seeds the take");
+        assert!(chords.contains("record_start(ticket, Some(cpu), None)"), "the Record chord seeds the take");
         let picker = std::fs::read_to_string(format!("{root}/src/runtime/features/record_place.rs")).unwrap();
-        assert!(picker.contains("super::recording_host::seed_take_track(recorder::cpu_body());"), "a placed start seeds the take");
+        assert!(picker.contains("super::recording_host::placed_record_start(ticket, pose)"), "a placed start seeds the take");
         // A fighter that never had a frame is marked absent, not a fighter of kind 0 at the origin.
         let take = TakeTrack::new();
         take.service(false, 0);

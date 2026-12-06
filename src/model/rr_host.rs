@@ -555,6 +555,8 @@ struct PostedStart {
 static RECORD_STARTS: hos_lock::TripleBuffer<PostedStart> =
     hos_lock::TripleBuffer::new(PostedStart { seq: 0, start: RecordStart::EMPTY, owner: CaptureOwner::UNKNOWN, cpu: CaptureOwner::UNKNOWN });
 static START_SEQ: AtomicU64 = AtomicU64::new(0);
+// Serialize the two copied publications with the monotonic issue order. Native reads precede this gate.
+static START_PUBLISHED: hos_lock::Mutex<u64> = hos_lock::Mutex::new(0);
 static START_USED: AtomicU64 = AtomicU64::new(0);
 /// Per role (Player, CPU): the start speed a Play's warp owes the run's first input (`take_start_speed`).
 static START_SPEED: hos_lock::Mutex<[Option<StartSpeed>; 2]> = hos_lock::Mutex::new([None; 2]);
@@ -1359,27 +1361,94 @@ pub struct StartSpeed {
 
 /// The game thread, at a record chord that starts a recording (`capture_role() == 0`), before `on_chords`: both fighters'
 /// live pose and speeds. Values only; no allocation.
+#[cfg(test)]
 pub fn note_record_start(start: RecordStart) {
     let fighter = crate::model::move_names::recorded_identity(crate::model::move_names::PUBLISHED.player(), start.poses[0].fighter_kind);
     post_record_start(start, fighter);
 }
 
-/// Reads a role's live fighter identity on the game thread. The runtime installs it once; set once, read without a lock.
+/// Host-only adapters for recording-model callers without a native fighter.
+#[cfg(test)]
 static FIGHTER_READER: std::sync::OnceLock<fn(Role) -> Option<crate::model::move_names::FighterId>> = std::sync::OnceLock::new();
+#[cfg(test)]
 pub fn set_fighter_reader(reader: fn(Role) -> Option<crate::model::move_names::FighterId>) {
     let _ = FIGHTER_READER.set(reader);
 }
+#[cfg(test)]
 fn read_fighter(role: Role) -> Option<crate::model::move_names::FighterId> {
     FIGHTER_READER.get().and_then(|reader| reader(role))
 }
 
-/// Every take start is posted here: the Record chord, and placement Ready through `note_record_start`. Each role's
-/// fighter identity is read here, so every take carries the one of the role that recorded it.
+/// The host model also accepts a copied recording start without a native practice.
+#[cfg(test)]
 pub fn post_record_start(start: RecordStart, fighter: Option<crate::model::move_names::FighterId>) {
-    let seq = capture_base(capture_revision()) | u64::from(START_SEQ.fetch_add(1, Ordering::AcqRel).wrapping_add(1) as u32);
-    let fighter = fighter.or_else(|| read_fighter(Role::Player));
-    RECORD_STARTS.write(PostedStart { seq, start, owner: CaptureOwner::new(start.poses[0].fighter_kind, fighter),
-        cpu: CaptureOwner::new(start.poses[1].fighter_kind, read_fighter(Role::Cpu)) });
+    let generation = capture_revision();
+    let sequence = START_SEQ.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    let owners = [fighter.or_else(|| read_fighter(Role::Player)), read_fighter(Role::Cpu)];
+    write_record_start(generation, sequence, start, owners);
+}
+
+/// Issued before reading either fighter. A later native callback may post a newer start first.
+#[derive(Clone, Copy)]
+pub struct CaptureStart {
+    work: Work,
+    generation: u32,
+    sequence: u64,
+}
+
+impl CaptureStart {
+    pub fn issue(work: Work) -> Option<Self> {
+        let generation = capture_revision();
+        let sequence = START_SEQ.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        let ticket = Self { work, generation, sequence };
+        ticket.capture_start_live().then_some(ticket)
+    }
+
+    pub fn owner_session(self) -> Session { self.work.session }
+
+    pub fn capture_start_live(self) -> bool {
+        self.generation == capture_revision() && self.work.live()
+    }
+}
+
+pub fn post_record_start_for(
+    ticket: CaptureStart,
+    start: RecordStart,
+    owners: [Option<crate::model::move_names::FighterId>; 2],
+    seeds: [Option<ReplayFrame>; 2],
+) -> bool {
+    let Some(_dispatch) = crate::model::scene::session::PRACTICE.reset_dispatch(ticket.work.session) else { return false; };
+    commit_record_start(ticket, start, owners, seeds, Work::live)
+}
+
+fn commit_record_start(
+    ticket: CaptureStart,
+    start: RecordStart,
+    owners: [Option<crate::model::move_names::FighterId>; 2],
+    seeds: [Option<ReplayFrame>; 2],
+    issuer_live: impl FnOnce(Work) -> bool,
+) -> bool {
+    let Some(mut published) = START_PUBLISHED.try_lock() else { return false; };
+    if ticket.sequence <= *published || ticket.generation != capture_revision() || !issuer_live(ticket.work) {
+        return false;
+    }
+    for (slot, frame) in seeds.into_iter().enumerate() {
+        TAKE.seed(slot, frame);
+    }
+    write_record_start(ticket.generation, ticket.sequence, start, owners);
+    *published = ticket.sequence;
+    true
+}
+
+fn write_record_start(
+    generation: u32,
+    sequence: u64,
+    start: RecordStart,
+    [player, cpu]: [Option<crate::model::move_names::FighterId>; 2],
+) {
+    let seq = capture_base(generation) | u64::from(sequence as u32);
+    RECORD_STARTS.write(PostedStart { seq, start, owner: CaptureOwner::new(start.poses[0].fighter_kind, player),
+        cpu: CaptureOwner::new(start.poses[1].fighter_kind, cpu) });
 }
 
 fn take_record_start(generation: u32) -> Option<PostedStart> {
@@ -7937,11 +8006,75 @@ mod tests {
     }
 
     #[test]
-    fn a_record_start_is_posted_without_a_lock() {
+    fn a_record_start_publishes_copied_results_without_waiting() {
         let source = include_str!("rr_host.rs");
-        let body = source.split("pub fn note_record_start(").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(!body.contains("lock("));
-        assert!(!source.contains(concat!("static RECORD_", "START:")));
+        let body = source.split("fn commit_record_start(").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(body.contains("START_PUBLISHED.try_lock()"));
+        assert!(!body.contains("START_PUBLISHED.lock()"));
+        assert!(body.contains("TAKE.seed(slot, frame)") && body.contains("write_record_start(ticket.generation"));
+        assert!(!body.contains("read_fighter("));
+    }
+
+
+    #[test]
+    fn an_old_start_cannot_replace_a_new_capture_pose_or_either_seed() {
+        let _hold = hold();
+        reset_host();
+        let local = PracticeClock::new();
+        let admit = || {
+            local.sample(local.observe(), Some(crate::model::scene::Scene::Training), true, true);
+            local.current().unwrap()
+        };
+        let ticket = |session| CaptureStart {
+            work: Work { session, revision: revision() },
+            generation: capture_revision(),
+            sequence: START_SEQ.fetch_add(1, Ordering::AcqRel).wrapping_add(1),
+        };
+        let post = |ticket, x| {
+            let start = RecordStart { poses: [pose(13, x, 1.0), pose(7, x + 1.0, -1.0)], speeds: [(x, 0.0); 2] };
+            let seed = |x| Some(ReplayFrame {
+                pose: crate::engine::macros::PackedPose::NONE,
+                input: InputFrame::default(),
+                start: StartState::neutral(13, 0, 1.0),
+                x,
+                y: 0.0,
+            });
+            commit_record_start(ticket, start, [None; 2], [seed(x), seed(x + 1.0)],
+                |work| local.owns(work.session) && work.revision == revision())
+        };
+        let check = |expected| {
+            let posted = take_record_start(capture_revision()).unwrap();
+            assert_eq!(posted.start.poses[0].x, expected);
+            assert_eq!(posted.start.poses[1].x, expected + 1.0);
+            assert_eq!(posted.start.speeds[0].0, expected);
+            TAKE.push(0, 0);
+            let saved = TAKE.take(1).unwrap();
+            assert_eq!((saved[0][0].x, saved[0][1].x), (expected, expected + 1.0));
+        };
+        TAKE.service(false, 0);
+
+        let a = admit();
+        let late = ticket(a);
+        local.finish(local.player_destroyed().unwrap());
+        discard_capture();
+        let b = admit();
+        assert!(post(ticket(b), 20.0));
+        assert!(!post(late, 10.0));
+        check(20.0);
+
+        // Reentry without a reset still observes the issue sequence, not completion order.
+        let late = ticket(b);
+        assert!(post(ticket(b), 40.0));
+        assert!(!post(late, 30.0));
+        check(40.0);
+
+        // Capture-only invalidation stays distinct from a worker or practice change.
+        let late = ticket(b);
+        discard_capture();
+        assert!(post(ticket(b), 60.0));
+        assert!(!post(late, 50.0));
+        check(60.0);
+        reset_host();
     }
 
     #[test]

@@ -187,6 +187,7 @@ pub(crate) struct Body {
     entry_ptr: usize,
     pub(crate) fighter: usize,
     pub(crate) accessor: usize,
+    pub(super) object_id: u32,
     entry_id: i32,
 }
 
@@ -216,7 +217,7 @@ pub(crate) unsafe fn body_of(entry_id: i32) -> Option<Body> {
         return None;
     }
     let accessor = natives::fighter_accessor(fighter);
-    (accessor != 0).then_some(Body { entry_ptr, fighter, accessor, entry_id })
+    (accessor != 0).then(|| Body { entry_ptr, fighter, accessor, object_id: natives::battle_object_id(accessor), entry_id })
 }
 
 pub(super) fn facing_of(lr: f32) -> i8 {

@@ -16,44 +16,28 @@ static NAME_ASKED: AtomicBool = AtomicBool::new(false);
 const NOTICE_ID: u8 = 0x2C;
 const NOTICE_COLOR: [u8; 4] = [255, 255, 255, 255];
 
-/// A role's live fighter identity, for the take it records (`rr_host::post_record_start`).
-fn role_fighter(role: Role) -> Option<crate::model::move_names::FighterId> {
-    // SAFETY: a take start is posted from the game thread only (the chord step, the placement poll), where the
-    // role's body is live this frame.
-    unsafe {
-        let body = match role {
-            Role::Cpu => super::recorder::cpu_body(),
-            Role::Player => super::recorder::body_of(0),
-        }?;
-        let kind = ((body.fighter + super::recorder::FIGHTER_KIND_FIELD) as *const i32).read();
-        super::move_names::fighter_id(body.accessor, kind)
-    }
-}
-
 pub fn on_chords(session: crate::runtime::scene::Session, cpu: super::recorder::Body, record: bool, play_player: bool, play_cpu: bool) {
     if !(record || play_player || play_cpu) { return; }
     let Some(origin) = rr_host::Work::current().filter(|work| work.session == session) else { return };
-    rr_host::set_fighter_reader(role_fighter);
     // A Record that starts keeps both fighters as they are now: the start save is where the macro starts
     // (RECORDING-REDESIGN, "Start save"), and the macro keeps the recorded role's speed (PLAY-MOMENTUM).
     if record && rr_host::capture_role() == 0 {
-        // SAFETY: the chord step runs on the game thread (the AI epilogue) with the CPU body it resolved this frame.
-        let (start, fighter) = unsafe { record_start(cpu) };
-        // SAFETY: as above.
-        unsafe { seed_take_track(Some(cpu)); }
-        rr_host::post_record_start(start, fighter);
+        let Some(ticket) = rr_host::CaptureStart::issue(origin) else { return; };
+        // SAFETY: the chord step runs on the game thread with the CPU body already resolved for that chord.
+        if !unsafe { record_start(ticket, Some(cpu), None) } { return; }
     }
     if origin.live() && crate::runtime::scene::receipt() == Some(session) {
         rr_host::on_chords(record, play_player, play_cpu);
     }
 }
 
-/// A take starts: both fighters' state now, read with the capture's sampler, so the take's first frame has it.
+/// A placement supplies its accepted poses and reads both capture seeds from this pass.
 ///
 /// # Safety
-/// Game thread; `cpu` was resolved this frame.
-pub(super) unsafe fn seed_take_track(cpu: Option<super::recorder::Body>) {
-    seed_both(cpu, |slot, frame| crate::engine::macro_ui::scrub_track::TAKE.seed(slot, frame));
+/// Native game thread.
+pub(super) unsafe fn placed_record_start(ticket: rr_host::CaptureStart, start: rr_host::RecordStart) -> bool {
+    if !record_start_live(ticket) { return false; }
+    record_start(ticket, super::recorder::cpu_body(), Some(start))
 }
 
 unsafe fn seed_both(cpu: Option<super::recorder::Body>, store: impl Fn(usize, Option<crate::engine::macros::ReplayFrame>)) {
@@ -82,11 +66,43 @@ pub fn capturing() -> bool {
 ///
 /// # Safety
 /// Game thread; `cpu` was resolved this frame.
-unsafe fn record_start(cpu: super::recorder::Body) -> (rr_host::RecordStart, Option<crate::model::move_names::FighterId>) {
-    let player = super::recorder::body_of(0);
-    let start = rr_host::RecordStart::at_chord([live_body(player), live_body(Some(cpu))]);
-    let fighter = player.and_then(|body| super::move_names::fighter_id(body.accessor, start.poses[0].fighter_kind));
-    (start, fighter)
+unsafe fn record_start(ticket: rr_host::CaptureStart, cpu: Option<super::recorder::Body>, placed: Option<rr_host::RecordStart>) -> bool {
+    if !record_start_live(ticket) { return false; }
+    let bodies = [super::recorder::body_of(0), cpu];
+    let mut poses = [None; 2];
+    let mut identities = [None; 2];
+    let mut seeds = [None; 2];
+    for (slot, body) in bodies.into_iter().enumerate() {
+        let Some(body) = body else { continue; };
+        let live = || record_body_live(ticket, body);
+        if !live() { return false; }
+        if placed.is_none() {
+            poses[slot] = live_body(body, &live);
+            if poses[slot].is_none() { return false; }
+        }
+        let kind = ((body.fighter + super::recorder::FIGHTER_KIND_FIELD) as *const i32).read();
+        identities[slot] = super::move_names::fighter_id(body.accessor, kind);
+        if !live() { return false; }
+        let module = &mut *(body.accessor as *mut smash::app::BattleObjectModuleAccessor);
+        seeds[slot] = Some(crate::runtime::macros::replay_capture::state(module));
+    }
+    if !bodies.into_iter().flatten().all(|body| record_body_live(ticket, body)) || !record_start_live(ticket) {
+        return false;
+    }
+    let start = placed.unwrap_or_else(|| rr_host::RecordStart::at_chord(poses));
+    rr_host::post_record_start_for(ticket, start, identities, seeds)
+}
+
+fn record_start_live(ticket: rr_host::CaptureStart) -> bool {
+    ticket.capture_start_live()
+        && crate::runtime::scene::receipt() == Some(ticket.owner_session())
+        && ticket.capture_start_live()
+}
+
+unsafe fn record_body_live(ticket: rr_host::CaptureStart, body: super::recorder::Body) -> bool {
+    record_start_live(ticket)
+        && super::placement::Actor { origin: ticket.owner_session(), accessor: body.accessor, object: body.object_id }.live()
+        && ticket.capture_start_live()
 }
 
 /// A role body's kind, pose and summed speed, read from the game now (`None` without a body). The kind is the fighter
@@ -96,22 +112,28 @@ unsafe fn record_start(cpu: super::recorder::Body) -> (rr_host::RecordStart, Opt
 ///
 /// # Safety
 /// Game thread; `body` was resolved this frame.
-unsafe fn live_body(body: Option<super::recorder::Body>) -> Option<(rr_host::StartPose, (f32, f32))> {
+unsafe fn live_body(body: super::recorder::Body, live: &impl Fn() -> bool) -> Option<(rr_host::StartPose, (f32, f32))> {
     use crate::runtime::game::natives;
-    let body = body?;
     let at = body.accessor;
+    let fighter_kind = ((body.fighter + super::recorder::FIGHTER_KIND_FIELD) as *const i32).read();
+    let situation_kind = natives::situation_kind(at);
+    if !live() { return None; }
+    let x = natives::pos_x(at);
+    if !live() { return None; }
+    let y = natives::pos_y(at);
+    if !live() { return None; }
+    let percent = natives::damage(at, 0);
+    if !live() { return None; }
+    let lr = natives::lr(at);
+    if !live() { return None; }
+    let (speed_x, speed_y) = fighter_speed(at).unwrap_or_default();
+    if !live() { return None; }
     let pose = rr_host::StartPose {
-        fighter_kind: ((body.fighter + super::recorder::FIGHTER_KIND_FIELD) as *const i32).read(),
-        situation_kind: natives::situation_kind(at),
-        x: natives::pos_x(at),
-        y: natives::pos_y(at),
-        percent: natives::damage(at, 0),
-        lr: natives::lr(at),
+        fighter_kind, situation_kind, x, y, percent, lr,
         start_state: crate::model::state::record::StartState::Standard,
     };
-    let (x, y) = fighter_speed(at).unwrap_or_default();
     let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
-    Some((pose, (finite(x), finite(y))))
+    Some((pose, (finite(speed_x), finite(speed_y))))
 }
 
 /// The named-macro kinetic guards also cover these reads on a current training body.

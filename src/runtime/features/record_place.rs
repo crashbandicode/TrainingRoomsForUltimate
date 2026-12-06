@@ -506,7 +506,8 @@ unsafe fn give_live(start: &Start) {
     if !owner_live() { return; }
     match &start.kind {
         StartKind::Record { recorded, .. } => {
-            let work_live = || start.origin.is_some_and(rr_host::Work::live) && owner_live();
+            let Some(ticket) = start.origin.and_then(rr_host::CaptureStart::issue) else { return; };
+            let work_live = || ticket.capture_start_live() && owner_live();
             if !work_live() { return; }
             let mut poses = [rr_host::live_pose(0), rr_host::live_pose(1)];
             if !work_live() { return; }
@@ -522,11 +523,9 @@ unsafe fn give_live(start: &Start) {
                 pose.percent = plan.percent.unwrap_or(pose.percent);
                 pose.start_state = plan.state;
             }
+            let pose = rr_host::RecordStart { poses, speeds: [(0.0, 0.0); 2] };
+            if !super::recording_host::placed_record_start(ticket, pose) || !work_live() { return; }
             rr_host::set_record_role(if *recorded == Who::Cpu { Role::Cpu } else { Role::Player });
-            if !work_live() { return; }
-            super::recording_host::seed_take_track(recorder::cpu_body());
-            if !work_live() { return; }
-            rr_host::note_record_start(rr_host::RecordStart { poses, speeds: [(0.0, 0.0); 2] });
             if !work_live() { return; }
             rr_host::on_chords(true, false, false);
             if !work_live() { return; }
