@@ -31,6 +31,10 @@ const INFO_WAITING: &[u8] = b"info_waiting";
 
 /// The `tick::REGISTRATIONS` value the last draw saw.
 static SEEN_REGISTRATIONS: AtomicU32 = AtomicU32::new(0);
+pub(crate) fn redraw_on_admission() {
+    let current = tick::REGISTRATIONS.load(Ordering::Acquire);
+    SEEN_REGISTRATIONS.store(current.wrapping_sub(1), Ordering::Release);
+}
 
 /// The notice container and the frame strip's panes, resolved once per registration of the layout (a walk from the
 /// root visits the stock panes first and is capped, so the plugin's own panes are searched below their container).

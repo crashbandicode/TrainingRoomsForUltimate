@@ -29,6 +29,8 @@ struct Resolved {
     status_r: *mut Pane,
     drawn_seq: u32,
     shown: bool,
+    reset_crop: bool,
+    parked: bool,
     /// The zone editor's crop window on these panes.
     crop: Crop,
     trace_mode: u8,
@@ -44,6 +46,8 @@ static RESOLVED: Mutex<Resolved> = Mutex::new(Resolved {
     status_r: core::ptr::null_mut(),
     drawn_seq: 0,
     shown: false,
+    reset_crop: false,
+    parked: false,
     crop: Crop::new(),
     trace_mode: 0,
     course_panes: CoursePanes::EMPTY,
@@ -76,24 +80,27 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     if registration { hud::registered(name); }
     let waiting = name == INFO_WAITING;
     let practice_layout = name == INFO_TRAINING || waiting;
-    let _draw_scope = if practice_layout {
-        let stamp = crate::runtime::scene::layout_stamp(origin);
-        let Some(scope) = super::draw_scope::DrawScope::enter(stamp) else { return };
-        if !crate::runtime::scene::layout_write_admitted() { return; }
-        Some(scope)
-    } else { None };
     if practice_layout && registration {
         // HUD consumers compare this generation before using cached containers.
         // Publish it before dispatch, including when a layout address is reused.
         INVALIDATE.store(true, Ordering::Release);
         REGISTRATIONS.fetch_add(1, Ordering::AcqRel);
     }
+    let _draw_scope = if practice_layout {
+        let stamp = crate::runtime::scene::layout_stamp(origin);
+        let Some(scope) = super::draw_scope::DrawScope::enter(stamp) else { return };
+        if !crate::runtime::scene::layout_write_admitted() { return; }
+        Some(scope)
+    } else { None };
     // Registration invalidation above must survive a deferred initial calculate:
     // the next regular pass must never use panes from a previous layout lifetime.
     let lobby = if waiting {
         let Ok(active) = crate::runtime::lobby::training::lobby::try_requested() else { return; };
         active
     } else { false };
+    if crate::model::scene::prepare_before_player(practice_layout, origin,
+        || if waiting { lobby } else { game::is_training_mode() },
+        || prepare_waiting_for_player(layout, waiting)) { return; }
     use crate::runtime::features::{btt, egg_zone, hitbox, target_trace};
     let target_owner = TargetHudOwner::from_active(crate::runtime::features::practice::active());
     let course_foreground = practice_layout && target_owner != TargetHudOwner::Other
@@ -115,7 +122,8 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         btt::advance_path_preview();
     }
     let mut course_hud = if course_foreground { Some(btt::CourseHud::EMPTY) } else { None };
-    let border = hud::run(layout, name, target_owner, course_hud.as_mut(), origin);
+    let border = origin.and_then(|_| hud::run(layout, name, target_owner, course_hud.as_mut(), origin));
+    if origin.is_none() && practice_layout { hitbox::retire_layout_orbs(layout); }
     if !crate::runtime::scene::layout_write_admitted() { return; }
     let egg_summary = course_hud.as_mut().and_then(|hud| {
         let (number, impact, summary) = target_owner.eggs(hitbox::egg_precision_feedback).flatten()?;
@@ -174,9 +182,9 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         crate::runtime::ui::texture::tick();
     }
     let Some(mut r) = RESOLVED.try_lock() else { return };
-    if INVALIDATE.swap(false, Ordering::AcqRel) || r.layout != layout as usize {
-        resolve(&mut r, layout, waiting);
-        // What the crop window hid comes back through the panes just resolved.
+    prepare_layout(&mut r, layout, waiting);
+    r.parked = false;
+    if core::mem::take(&mut r.reset_crop) {
         let Resolved { panes, crop, .. } = &mut *r;
         crop.resolved(panes.as_ref());
     }
@@ -310,6 +318,42 @@ fn renderer_lost(reason: &str) {
     } else if was_ready {
         log(format_args!("[Ui] renderer lost ({reason})"));
     }
+}
+
+unsafe fn prepare_layout(r: &mut Resolved, layout: *mut Layout, waiting: bool) {
+    if INVALIDATE.swap(false, Ordering::AcqRel) || r.layout != layout as usize {
+        resolve(r, layout, waiting);
+        r.reset_crop = true;
+        r.parked = false;
+    }
+}
+
+/// A waiting layout can survive a practice closing in place. Hide the plugin's old presentation
+/// on this live layout while keeping verified readiness available to the next P1 admission.
+unsafe fn prepare_waiting_for_player(layout: *mut Layout, waiting: bool) {
+    let Some(mut r) = RESOLVED.try_lock() else { return };
+    prepare_layout(&mut r, layout, waiting);
+    let ready = r.panes.is_some();
+    LAYOUT_READY.store(ready, Ordering::Release);
+    crate::runtime::lobby::training::lobby::set_ui_ready(waiting && ready);
+    if r.parked { return; }
+    let root = (*layout).root_pane;
+    if waiting {
+        let host = pane::find_child(root, b"TrModPort");
+        if !host.is_null() && pane::visible(host) { pane::set_visible(host, false); }
+    } else {
+        for index in [p::IDX_NOTICE, p::IDX_IV, p::IDX_BTT, p::IDX_MENU] {
+            let container = pane::find_child(root, p::name_of(index).as_bytes());
+            if !container.is_null() && pane::visible(container) { pane::set_visible(container, false); }
+        }
+    }
+    hud::menu_status(layout, waiting, None, r.status_r, false);
+    crate::runtime::features::hitbox::retire_layout_orbs(layout);
+    r.parked = crate::runtime::scene::layout_write_admitted();
+    r.shown = false;
+    r.reset_crop = true;
+    crate::runtime::features::hud_draw::redraw_on_admission();
+    MENU_SHOWN.store(false, Ordering::Release);
 }
 
 // Keep the pane pointer array off frames that only draw an already-resolved layout.

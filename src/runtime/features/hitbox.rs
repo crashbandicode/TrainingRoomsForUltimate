@@ -1530,14 +1530,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
     let mut cache = ORB_PANES.lock();
     let registrations = tick::REGISTRATIONS.load(Ordering::Acquire);
     if !active {
-        // Review HB-1: the waiting layout outlives its practice request (and Training's layout can tick outside
-        // Training), and the orb container sits outside the plugin host `tick` hides. Hide what the last tick showed,
-        // but only in the layout those panes belong to: another layout's cached panes may be gone.
-        if cache.layout == layout as usize && cache.registrations == registrations && cache.container != 0 {
-            let shown = cache.shown;
-            write_tick(&mut cache, [orbs::pane_tick(0, shown[0]), orbs::pane_tick(0, shown[1])]);
-            write_eggs(&mut cache, &[], #[cfg(feature = "diag")] None);
-        }
+        hide_layout_orbs(&mut cache, layout as usize, registrations);
         return;
     }
     let on = SETTING.load(Ordering::Acquire) && !zone_wizard && !trace;
@@ -1738,6 +1731,20 @@ pub(super) unsafe fn observe_placement_extent(stage: i32, blast: [[f32; 2]; 2]) 
 }
 
 /// Show one cap or band picture (`target`, 0 when the layout lacks it) at `at`, `size` (width, height), turned by `rot`.
+pub(crate) unsafe fn retire_layout_orbs(layout: *mut skyline::nn::ui2d::Layout) {
+    let Some(mut cache) = ORB_PANES.try_lock() else { return };
+    hide_layout_orbs(&mut cache, layout as usize, crate::runtime::ui::tick::REGISTRATIONS.load(Ordering::Acquire));
+}
+
+unsafe fn hide_layout_orbs(cache: &mut OrbPanes, layout: usize, registrations: u32) {
+    if cache.layout == layout && cache.registrations == registrations && cache.container != 0
+        && (cache.shown != [0; 2] || cache.egg.1 != [0; 3]) {
+        let shown = cache.shown;
+        write_tick(cache, [orbs::pane_tick(0, shown[0]), orbs::pane_tick(0, shown[1])]);
+        write_eggs(cache, &[], #[cfg(feature = "diag")] None);
+    }
+}
+
 unsafe fn write_pane(target: usize, at: [f32; 2], size: [f32; 2], rot: f32, color: [u8; 4]) {
     use crate::runtime::ui::pane;
     let target = target as *mut skyline::nn::ui2d::Pane;

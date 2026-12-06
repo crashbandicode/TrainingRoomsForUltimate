@@ -708,3 +708,27 @@ fn an_external_settings_apply_must_still_own_practice_after_the_publisher_wait()
     let b = clock.current().unwrap();
     assert!(admitted_turn(|| (), || clock.owns(b)).is_some());
 }
+
+#[test]
+fn waiting_registration_can_admit_p1_without_drawing_early() {
+    use crate::model::scene::{prepare_before_player, session::PracticeClock, Scene};
+    let clock = PracticeClock::new();
+    let ready = std::cell::Cell::new(false);
+    let draws = std::cell::Cell::new(0);
+    let tick = || {
+        if prepare_before_player(true, clock.current(), || true, || ready.set(true)) { return; }
+        if clock.current().is_some() { draws.set(draws.get() + 1); }
+    };
+    tick();
+    assert!(ready.get());
+    assert_eq!(draws.get(), 0);
+    clock.sample(clock.observe(), Some(Scene::Lobby), ready.get(), true);
+    tick();
+    assert_eq!(draws.get(), 1);
+    clock.finish(clock.player_destroyed().unwrap());
+    tick();
+    assert_eq!(draws.get(), 1);
+    let source = include_str!("../src/runtime/ui/tick.rs");
+    assert!(source.find("hud::registered(name)").unwrap() < source.find("prepare_before_player(").unwrap());
+    assert!(source.find("prepare_before_player(").unwrap() < source.find("hud::run(").unwrap());
+}
