@@ -668,6 +668,20 @@ fn a_grant_query_alone_does_not_require_the_native_but_a_seeded_call_does() {
     assert_eq!(witness(&a, entry, parent).last().unwrap(), "edge_juggle::capture_parent_granted");
 }
 
+#[test]
+fn issued_tech_surface_validation_stays_with_its_native_caller() {
+    let a = Analysis::new();
+    let training = model::sites::IS_TRAINING_MODE_OFFSET;
+    let [walk] = a.graph.find("tech::advance_surface_walk")[..] else { panic!("Tech walk"); };
+    let [validate] = a.graph.find("tech_surfaces::surface_walk_live")[..] else { panic!("Tech validator"); };
+    assert!(a.graph.callees(walk).contains(&validate));
+    assert!(a.reach(validate).0.contains(&training));
+    for key in ["state_restore::olimar_pikmin_count", "tech_decision::passive_floor_speed"] {
+        let [probe] = a.graph.find(key)[..] else { panic!("{key}"); };
+        assert!(!a.reach(probe).0.contains(&training), "{:?}", witness(&a, probe, training));
+    }
+}
+
 /// The two named counterexamples of the review, as the model answers them.
 #[test]
 fn the_reviews_counterexamples_are_disabled() {

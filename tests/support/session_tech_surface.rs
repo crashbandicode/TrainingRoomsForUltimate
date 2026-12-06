@@ -106,9 +106,9 @@ mod tech {
     }
     struct NativeSource;
     impl NativeSource {
-        unsafe fn for_surface_walk(origin: Session, training: FrameReceipt, accessor: usize) -> Option<Self> {
+        unsafe fn for_surface_walk(accessor: usize, current: &dyn Fn() -> bool) -> Option<Self> {
             assert_eq!(accessor, BODY);
-            surface_walk_live(origin, training).then_some(Self)
+            current().then_some(Self)
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

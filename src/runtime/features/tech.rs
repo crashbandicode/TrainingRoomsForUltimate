@@ -463,7 +463,8 @@ unsafe fn advance_surface_walk(
     } else if found == Found::Failed {
         Found::Failed
     } else {
-        match NativeSource::for_surface_walk(origin, training, p1) {
+        let current = || surface_walk_live(origin, training);
+        match NativeSource::for_surface_walk(p1, &current) {
             Some(mut source) => view.discovery.walk_step(&mut source, range, &mut view.surfaces),
             None => Found::Failed,
         }

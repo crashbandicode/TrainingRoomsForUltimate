@@ -150,28 +150,31 @@ pub(super) fn surface_walk_live(origin: scene::Session, training: FrameReceipt) 
 
 /// Ephemeral reader: construct per P1 pass and never retain a live accessor.
 /// Construction works while airborne; only initial seed acquisition needs ground.
-pub struct NativeSource {
+pub struct NativeSource<'a> {
     accessor: usize,
     ground_vptr: usize,
     material_usable: Option<bool>,
-    surface_owner: Option<(scene::Session, FrameReceipt)>,
+    validate: Option<&'a dyn Fn() -> bool>,
 }
-impl NativeSource {
+impl<'a> NativeSource<'a> {
     /// Caller owns this P1 accessor for the current native game-thread pass.
     pub unsafe fn new(accessor: usize) -> Option<Self> {
         Self::open(accessor, None)
     }
 
-    pub(super) unsafe fn for_surface_walk(origin: scene::Session, training: FrameReceipt, accessor: usize) -> Option<Self> {
-        Self::open(accessor, Some((origin, training)))
+    /// The caller supplies the validator for this particular walk. Other geometry readers
+    /// have their own fighter-pass admission and do not depend on Tech's cached receipt.
+    pub(super) unsafe fn for_surface_walk(accessor: usize, validate: &'a dyn Fn() -> bool) -> Option<Self> {
+        Self::open(accessor, Some(validate))
     }
 
-    unsafe fn open(accessor: usize, surface_owner: Option<(scene::Session, FrameReceipt)>) -> Option<Self> {
-        if crate::model::scene::scene(scene::facts()).is_none()
+    unsafe fn open(accessor: usize, validate: Option<&'a dyn Fn() -> bool>) -> Option<Self> {
+        if validate.is_some_and(|current| !current())
+            || crate::model::scene::scene(scene::facts()).is_none()
             || !guarded()
             || accessor & 7 != 0
             || !readable(accessor, 0x60)
-            || surface_owner.is_some_and(|(origin, training)| !surface_walk_live(origin, training))
+            || validate.is_some_and(|current| !current())
         {
             return None;
         }
@@ -179,12 +182,12 @@ impl NativeSource {
             accessor,
             ground_vptr: ground_contract(accessor)?,
             material_usable: None,
-            surface_owner,
+            validate,
         })
     }
 
     fn surface_walk_current(&self) -> bool {
-        self.surface_owner.is_none_or(|(origin, training)| surface_walk_live(origin, training))
+        self.validate.is_none_or(|current| current())
     }
     /// Use only after this source has validated the same live line in this pass.
     pub(super) unsafe fn damaging_floor(&mut self, line: Line) -> bool {
@@ -207,12 +210,15 @@ impl NativeSource {
     }
     pub fn touched(&mut self) -> Option<Line> {
         unsafe {
-            if !game::granted(0x2029fb0) || !natives::is_grounded(self.accessor) {
+            if !game::granted(0x2029fb0) || !self.surface_walk_current() || !natives::is_grounded(self.accessor) {
                 return None;
             }
             let down = super::tech_native::id("GROUND_TOUCH_ID_DOWN")?;
             let touch: extern "C" fn(usize, i32) -> usize =
                 std::mem::transmute(game::text_base() + 0x2029fb0);
+            if !self.surface_walk_current() {
+                return None;
+            }
             let id = touch(self.accessor, down);
             self.read(id)
         }
@@ -258,7 +264,7 @@ impl NativeSource {
             .ok_or(())
     }
 }
-impl Source for NativeSource {
+impl Source for NativeSource<'_> {
     fn read(&mut self, id: usize) -> Option<Line> {
         unsafe {
             if !self.surface_walk_current() || id & 7 != 0 || !readable(id, 0x120) {
@@ -312,7 +318,7 @@ impl PlatformScan {
         Rays::new(range).map(|rays| Self { rays })
     }
     /// At most one native ray per invocation, including stacked-platform continuation.
-    pub fn step(&mut self, source: &mut NativeSource, surfaces: &mut Surfaces) -> ScanState {
+    pub fn step(&mut self, source: &mut NativeSource<'_>, surfaces: &mut Surfaces) -> ScanState {
         use crate::model::stage_geometry::{scan_step, Scan};
         match scan_step(&mut self.rays, |ray| unsafe { source.ray(ray.origin, ray.delta) }) {
             Scan::Done => return ScanState::Done,
@@ -357,7 +363,7 @@ impl Discovery {
     }
 
     /// One frame of the walk inside the camera's `range`.
-    pub(super) fn walk_step(&mut self, source: &mut NativeSource, range: [f32; 4], surfaces: &mut Surfaces) -> Found {
+    pub(super) fn walk_step(&mut self, source: &mut NativeSource<'_>, range: [f32; 4], surfaces: &mut Surfaces) -> Found {
         if self.scan.is_none() {
             self.scan = PlatformScan::new(range);
         }
@@ -398,7 +404,7 @@ pub enum FloorStep {
     Next(Option<[[f32; 2]; 2]>),
     Broken,
 }
-impl NativeSource {
+impl NativeSource<'_> {
     /// One native ray of `rays` (Tech's column walk, stacked platforms included), and the floor it met as world geometry
     /// only: no borrowed line id survives the call.
     pub fn floor_step(&mut self, rays: &mut Rays) -> FloorStep {
