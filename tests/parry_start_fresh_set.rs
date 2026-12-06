@@ -37,7 +37,7 @@ mod engine {
 }
 
 mod runtime {
-    pub mod scene { pub use crate::model::scene::session::PRACTICE; }
+    pub mod scene { pub use crate::model::scene::session::{Session, PRACTICE}; }
     pub mod bridge_state {
         pub struct PracticeCapture;
         impl PracticeCapture {
@@ -138,7 +138,7 @@ mod tech {
 mod edge_juggle {
     pub fn wizard_active() -> bool { false }
     pub fn allowed(_: crate::model::edge_juggle::Drill) -> bool { true }
-    pub fn start(_: crate::model::scene::session::Session, _: bool) {}
+    pub fn start(_: crate::model::scene::session::Session, _: crate::model::practice_games::Game, _: bool) {}
     pub fn stopped(_: crate::model::scene::session::Session) {}
 }
 
