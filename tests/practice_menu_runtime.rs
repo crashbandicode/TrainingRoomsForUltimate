@@ -1735,7 +1735,7 @@ fn btt_and_eggs_revalidate_each_end_of_the_issuing_attack() {
     assert!(source(&edge, "unsafe fn route_guide(").contains("NicheGuide::prepare_niche(bodies,"));
     assert!(niche.contains("counter_contact: fighter == 0x34 && attack_reaches_core(bodies) == Some(true),"));
     assert!(!runtime.contains("fn object_hits(at:"));
-    assert!(source(&edge, "unsafe fn ledge_hot(").contains("object_hits_for(bodies.player.accessor, &|| bodies.current())"));
+    assert!(source(&edge, "unsafe fn ledge_hot(").contains("object_hits_for(bodies.player.accessor, &|| PerfectBodies::both_fighters_live(bodies))"));
     let fixture = include_str!("support/collision_joint_lifetime.rs")
         .replace("// ISSUING_FIGHTER", source(&runtime, "impl CollisionFighter {"))
         .replace("// EDGE_PAIR", source(&edge, "impl PerfectBodies {"))
