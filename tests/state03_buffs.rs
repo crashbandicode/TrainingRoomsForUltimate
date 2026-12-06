@@ -1142,8 +1142,8 @@ fn buffs_foe_ink_uses_a_live_opponent() {
     assert!(!arm.contains("fighter_accessor("), "last-frame accessors can outlive their fighter");
     let live = src.split_once("unsafe fn ink_opponent(").expect("live lookup").1.split_once("\n}").unwrap().0;
     let at = |s: &str| live.find(s).unwrap_or_else(|| panic!("missing guard: {s}"));
-    assert!(at("ACTIVE_CELL_GUARDED") < at("module_accessor("));
-    assert!(at("module_accessor(") < at("battle_object_id(foe)"));
+    assert!(at("ACTIVE_CELL_GUARDED") < at("fighter_entry("));
+    assert!(at("fighter_entry(") < at("battle_object_id(foe)"));
     assert!(at("battle_object_id(foe)") < at("object_is_active("));
     assert!(arm.find("ink_opponent(").unwrap() < arm.find("ink_share(").unwrap());
 }
