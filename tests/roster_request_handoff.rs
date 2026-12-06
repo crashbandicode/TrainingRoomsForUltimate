@@ -166,7 +166,7 @@ fn derived_type<'a>(source: &'a str, name: &str) -> &'a str {
 }
 
 // Find the Rust function body without counting braces inside strings or comments.
-fn block<'a>(source: &'a str, marker: &str) -> &'a str {
+pub(super) fn block<'a>(source: &'a str, marker: &str) -> &'a str {
     assert_eq!(
         source.matches(marker).count(),
         1,
