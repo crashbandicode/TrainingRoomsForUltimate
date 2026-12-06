@@ -25,8 +25,7 @@ use crate::model::frame_strip_plan::{Changed, Look, Short, Text};
 use crate::model::panes::strip_layout::C;
 use crate::runtime::published;
 
-/// The fighter frame's (`after_strip`, `session_clear`) and the HUD tick's; the menu worker never takes it: it stages a target
-/// (`stage_target`) and reads `SAMPLE`.
+/// The fighter frame and the session-clear callers own the grading model. The worker stages targets and reads SAMPLE.
 static HELPER: Mutex<Helper> = Mutex::new(Helper::new());
 /// The HUD only borrows this copy. A long UI pass can delay a repaint, never
 /// the grading of the next fighter frame.
@@ -607,12 +606,7 @@ pub fn on_layout_registered() {
     INVALIDATE.store(true, Ordering::Release);
 }
 
-/// One HUD tick: the bar's writes, shown with the strip while the helper is On and has a target. It runs on the UI pass, on the
-/// game's task workers (`anchors::ui_pass_calculate`), while the fighter frame may hold `HELPER`, `NAME` or `PLAN`: it takes
-/// them with `try_lock`, and on contention writes nothing this pass (the bar keeps its panes; the next pass draws). No plugin
-/// thread takes them (the menu worker posts: `NAME_POSTED`, `PLAN_POST`); this tick takes what it posted first.
-/// A tick that drew sets `drawn` to its card (a sequence's or a combo's, and the lines of its reason); a contended tick
-/// leaves it alone.
+/// Draw the published combo/sequence card. A busy renderer or snapshot keeps the previous panes and card.
 pub fn hud_tick(
     strip_shown: bool,
     history_enabled: bool,

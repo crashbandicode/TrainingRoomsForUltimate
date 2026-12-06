@@ -1161,7 +1161,7 @@ struct Provisional {
     load: bool,
 }
 
-/// The helper: game-owned capture, target and attempts. The HUD borrows its static storage.
+/// The fighter model owns capture, target and attempts. The HUD reads the published `Hud` value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Helper {
     pub(crate) hud: Hud,
@@ -1248,8 +1248,6 @@ impl Helper {
         self.provisional = [None; PRESS_BITS.len()];
     }
 
-
-
     /// *Save last combo*: the open exchange when it has a link, else the one before.
     pub fn last_combo(&self) -> Option<Combo> {
         self.last_combo_ref().copied()
@@ -1267,17 +1265,6 @@ impl Helper {
     pub fn retain_owner(&mut self, before: u32, source: impl FnOnce() -> CaptureOwner) {
         if self.seen != before { self.retained_owner = source(); }
     }
-
-
-
-    /// Results, newest first.
-
-
-
-
-
-
-
 
     /// The strip's session clear (a scene change, a hot swap): an open attempt is cleared, and the capture starts over
     /// (the last combo is kept for *Save last combo*).
@@ -1642,6 +1629,7 @@ impl Hud {
         self.attempt.as_ref()
     }
 
+    /// Results, newest first.
     pub fn results(&self) -> impl Iterator<Item = &Summary> {
         self.results.iter().flatten()
     }
