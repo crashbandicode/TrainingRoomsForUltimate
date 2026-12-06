@@ -117,9 +117,11 @@ const EDGE_JUGGLE_DIGEST: &str = "e2f841548afadaa39460582c2df3cc5ec6d78090b78c38
 // The shared overlay sampler adds the guarded stock process_end entry.
 // Buffs lane f1 adds six Called StateBuff rows to `sites_pkg3` (the Limit clear, Wario's gas reset, Kazuya's set_rage,
 // Min Min's dragon-arm off, revenge_off, set_sp). One stock dragon-arm activation replaces five former calls: 288 rows.
-// Mapped CPU reactions retire two replacement hooks. Partner input history adds two Relied rows.
-const SITE_ROWS: usize = 298;
-const SITE_DIGEST: &str = "7bb0b1359a2f031c3fa3de85f22ee540deabdf2b6220be48a2f002ea00dfcca8";
+// Fixed Damage load adds two optional Called second-lock operations to `sites_pkg3`.
+// Partner input history uses two Relied rows for its native writer and follow link.
+// Mapped CPU reactions retire the two replacement hooks for aerial kind and stick direction.
+const SITE_ROWS: usize = 300;
+const SITE_DIGEST: &str = "425f0c5cb80708aa77f42d4e7816da4965f062cc6ab060e446a71937b5d716c9";
 const UI_ROWS: usize = 6;
 const UI_DIGEST: &str = "35ddb9f164a3ac26ba2e5c45c35066ee738e796589d58e2c697c82e486567b15";
 const COMMON_ROWS: usize = 4;

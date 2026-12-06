@@ -345,6 +345,7 @@ pub fn service() {
         let tick = rr_host::service_at(root, &Default::default(), &rr_host::today(), player, cpu);
         if origin.live() { apply(&tick, origin); }
         sync_bound(root, origin);
+        offer_drill_question(origin);
         return;
     }
     sync_bound(root, origin);
@@ -354,6 +355,7 @@ pub fn service() {
     if let Some(tick) = rr_host::worker_tick(root, player, cpu) {
         if origin.live() { apply(&tick, origin); }
     }
+    offer_drill_question(origin);
 }
 
 /// Change placement: the picker confirmed a placement on a save, and the worker writes the file and answers the
@@ -454,7 +456,7 @@ pub(crate) fn slot_copied(name: &str, slot: usize, announce: bool, result: Resul
 }
 
 fn take_mismatch_answer() {
-    let Some(choice) = crate::runtime::macros::named_macros::take_recording_fighter_choice() else {
+    let Some((ticket, choice)) = crate::runtime::macros::named_macros::take_recording_fighter_choice() else {
         return;
     };
     let answer = match choice {
@@ -464,27 +466,42 @@ fn take_mismatch_answer() {
         Some(crate::engine::macro_ui::macro_panel::FighterChoice::Keep) => rr_host::MismatchChoice::Keep,
         None => rr_host::MismatchChoice::Cancel,
     };
-    rr_host::answer_mismatch(answer);
+    if ticket == 0 {
+        rr_host::answer_mismatch(answer);
+    } else {
+        rr_host::answer_drill(ticket, answer);
+    }
+}
+
+fn open_mismatch(ask: &rr_host::MismatchAsk) -> bool {
+    let recorded = if ask.recorded_kind >= 0 {
+        fighter_label(ask.recorded_kind)
+    } else {
+        ask.recorded_label.clone()
+    };
+    let current = if ask.current_kind >= 0 {
+        fighter_label(ask.current_kind)
+    } else {
+        ask.current_label.clone()
+    };
+    crate::runtime::macros::named_macros::open_recording_fighter_prompt(
+        ask.drill_ticket, ask.role, recorded, current,
+    )
+}
+
+fn offer_drill_question(origin: rr_host::Work) {
+    // A refused open leaves the exact valid question pending until the current
+    // modal is closed. No new selection or input is synthesized by the retry.
+    if let Some(ask) = rr_host::unshown_drill_question(|| {
+        origin.live() && crate::runtime::macros::named_macros::recording_drill_question_can_open()
+    }) {
+        if open_mismatch(&ask) { rr_host::note_drill_question_shown(ask.drill_ticket); }
+    }
 }
 
 fn apply(tick: &Tick, origin: rr_host::Work) {
-    if let Some(ask) = &tick.mismatch {
-        let recorded = if ask.recorded_kind >= 0 {
-            fighter_label(ask.recorded_kind)
-        } else {
-            ask.recorded_label.clone()
-        };
-        let current = if ask.current_kind >= 0 {
-            fighter_label(ask.current_kind)
-        } else {
-            ask.current_label.clone()
-        };
-        let _ = crate::runtime::macros::named_macros::open_recording_fighter_prompt(
-            crate::engine::macro_ui::macro_panel::FighterOrigin::Recording,
-            ask.role,
-            recorded,
-            current,
-        );
+    if let Some(ask) = tick.mismatch.as_ref().filter(|ask| ask.drill_ticket == 0) {
+        open_mismatch(ask);
     }
     if let Some(target) = tick.switch_mii {
         if !SWITCH_MII.post((origin, target)) {
@@ -502,7 +519,7 @@ fn apply(tick: &Tick, origin: rr_host::Work) {
     if let Some(name) = &tick.switch_name {
         if let Some(kind) = (0..128u32).find(|kind| {
             fighter_label(*kind as i32) == name.as_str()
-        }) {
+        }).filter(|_| origin.live()) {
             crate::runtime::roster::roster_requests::request_player_kind(origin.session, kind);
         }
     }

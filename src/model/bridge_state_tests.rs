@@ -60,6 +60,8 @@ fn the_snapshot_is_fixed_order_with_schema_ack_and_focus_first_and_rows_last() {
         "editor.sel=-1",
         "editor.sel_key=\"\"",
         "keyboard=0",
+        "question=\"\"",
+        "question.answer=\"\"",
         "game=\"\"",
         "game.running=0",
         "zone.step=\"\"",

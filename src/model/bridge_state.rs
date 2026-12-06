@@ -48,6 +48,10 @@ pub struct View<'a> {
     pub editor: Option<&'a str>,
     pub editor_sel: Option<i64>,
     pub editor_sel_key: &'a str,
+    /// The visible shared question and its highlighted answer, empty together after dismissal.
+    /// fighter.recording / fighter.named / fighter.combo: keep, switch. fighter.clip: None, Just P1, Just CPU, Both.
+    /// frame.setup: Guard the Edge, Juggler, Ledge Trap.
+    pub question: Option<(&'a str, &'a str)>,
     pub keyboard: bool,
     pub game: Option<&'a str>,
     pub game_running: bool,
@@ -189,6 +193,9 @@ pub fn snapshot(view: &View<'_>, out: &mut String) -> bool {
     let _ = writeln!(out, "editor.sel={}", view.editor_sel.unwrap_or(-1));
     push_str(out, "editor.sel_key", view.editor_sel_key);
     let _ = writeln!(out, "keyboard={}", u8::from(view.keyboard));
+    let (question, answer) = view.question.unwrap_or_default();
+    push_str(out, "question", question);
+    push_str(out, "question.answer", answer);
     push_str(out, "game", view.game.unwrap_or(""));
     let _ = writeln!(out, "game.running={}", u8::from(view.game_running));
     let editing = view.zone.filter(|_| view.zone_up);

@@ -535,7 +535,7 @@ fn publish_bridge_state(s: &mut Session) {
         return;
     }
     let now = crate::runtime::clock::uptime_ms();
-    let Session { bridge, menu, panel, phase, pending_close, .. } = s;
+    let Session { bridge, menu, panel, phase, pending_close, frame_question, .. } = s;
     bridge.tick(now, |notice, ack, out| {
         let open = OPEN.load(Ordering::Acquire);
         if open && menu_session().is_none() {
@@ -575,6 +575,11 @@ fn publish_bridge_state(s: &mut Session) {
         let zone_up = crate::runtime::features::egg_zone::wizard_active();
         let Some(zone) = crate::runtime::bridge_state::zone() else { return };
         let zone = crate::model::bridge_state::ZoneEditor::unpack(zone);
+        let question = if matches!(*phase, Phase::Panel | Phase::Prompt) && LAYOUT_READY.load(Ordering::Acquire)
+            && !PREVIEW_HIDES.load(Ordering::Acquire) {
+            frame_question.as_ref().filter(|_| *phase == Phase::Prompt)
+                .and_then(super::drill_saved::FrameQuestion::bridge_question).or_else(named_macros::bridge_question)
+        } else { None };
         let keyboard = crate::runtime::macros::named_macros::naming_pending();
         let action = crate::runtime::bridge_state::action(row);
         let active = crate::runtime::features::practice::active();
@@ -601,6 +606,7 @@ fn publish_bridge_state(s: &mut Session) {
             editor: editor.as_deref(),
             editor_sel,
             editor_sel_key: &editor_sel_key,
+            question,
             keyboard,
             game: active.map(|g| g.title()),
             game_running: crate::runtime::features::practice::running().is_some_and(|game| {
@@ -675,6 +681,18 @@ pub(crate) fn menu_session() -> Option<crate::runtime::scene::Session> {
     crate::runtime::scene::PRACTICE.current().filter(|s| s.serial() == stamp)
 }
 
+/// Resolve the Recording question before publishing the first frame or draining the next poll.
+fn restore_open_question(s: &mut Session) {
+    if s.phase != Phase::Clip && LAYOUT_READY.load(Ordering::Acquire) {
+        let recording = named_macros::recording_fighter_question_up();
+        if recording || (s.phase == Phase::Prompt && !named_macros::fighter_prompt_up()) {
+            // OPEN already holds the pad, including when a standalone question raced the chord.
+            PROMPT.store(false, Ordering::Release);
+            s.phase = if recording { Phase::Panel } else { Phase::Menu };
+        }
+    }
+}
+
 fn handle(event: Event, s: &mut Session) {
     if event == Event::Open {
         OPENED_IN.store(OPEN_REQUEST.load(Ordering::Acquire), Ordering::Release);
@@ -704,6 +722,7 @@ fn handle(event: Event, s: &mut Session) {
         refresh_recording(s);
         // Then the folders are listed in the worker's passes, to see files copied onto the card outside TR.
         s.catalog.check();
+        restore_open_question(s);
         publish_frame(s);
         publish_jumps(s);
         if crate::runtime::export::wanted() {
@@ -720,7 +739,11 @@ fn handle(event: Event, s: &mut Session) {
     let buttons = packet.presses(menu);
     for button in buttons {
         if INPUT.generation() != s.input_generation { break; }
+        let answering = matches!(s.phase, Phase::Panel | Phase::Prompt)
+            && matches!(button, Button::A | Button::B) && named_macros::fighter_prompt_up();
         press(button, s);
+        // An answer hands the pad back on the next physical poll.
+        if answering && !named_macros::fighter_prompt_up() { break; }
     }
     if let Some(menu) = s.menu.as_ref() {
         save_roles(menu);

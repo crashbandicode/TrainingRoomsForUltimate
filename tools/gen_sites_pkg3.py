@@ -23,6 +23,7 @@ CALLED = [
     ("state_set_pos", "_ZN3app8lua_bind27PostureModule__set_pos_implEPNS_26BattleObjectModuleAccessorERKN3phx8Vector3fE", "PostureModule::set_pos: an airborne placement."),
     ("state_init_pos", "_ZN3app8lua_bind28PostureModule__init_pos_implEPNS_26BattleObjectModuleAccessorERKN3phx8Vector3fEbb", "PostureModule::init_pos: a grounded placement (resets ground contacts at the destination)."),
     ("state_clear_speed_all", "_ZN3app8lua_bind35KineticModule__clear_speed_all_implEPNS_26BattleObjectModuleAccessorE", "KineticModule::clear_speed_all: every placement frame."),
+    ("state_set_damage_lock_2nd", "_ZN3app8lua_bind38DamageModule__set_damage_lock_2nd_implEPNS_26BattleObjectModuleAccessorEb", "DamageModule::set_damage_lock_2nd: stock scoped lock around a loaded percent."),
     ("state_heal", "_ZN3app8lua_bind23DamageModule__heal_implEPNS_26BattleObjectModuleAccessorEfi", "DamageModule::heal: sets the loaded damage (heal everything, then add)."),
     ("state_add_damage", "_ZN3app8lua_bind29DamageModule__add_damage_implEPNS_26BattleObjectModuleAccessorEfi", "DamageModule::add_damage: sets the loaded damage."),
     ("state_set_sleep", "_ZN3app8lua_bind35MotionAnimcmdModule__set_sleep_implEPNS_26BattleObjectModuleAccessorEb", "MotionAnimcmdModule::set_sleep: asleep after a respawn, awake while placing."),
@@ -179,6 +180,7 @@ def main():
     body_start = len(out)
     for name, symbol, note in CALLED:
         emit(name, "StateCore", "SeamKind::Called", table[symbol], note)
+    emit("state_read_damage_lock_2nd", "StateCore", "SeamKind::Called", 0x4006f0, "Fighter DamageModule slot +0x260: read the second lock alone before a loaded percent.")
     for name, symbol, note in REPLACE:
         emit(name, "StateCore", "SeamKind::Hook { form: HookForm::Replace, placement: Placement::Entry }", table[symbol], note)
     for name, offset, kind, note in OFFSETS:

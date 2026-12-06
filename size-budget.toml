@@ -3602,3 +3602,19 @@ ceiling = 233875
 date = "2026-12-06"
 reason = "Measured session-gate branch with practice-session teardown, native value restoration, CPU input ownership through lockout and linked partner history. This is 1213 normalized lines above v0.5.3."
 approved_by = "tr-primary-4, 2026-12-06 01:40:05Z, measured lane count for S-09 and S-05 with release-build observation under the 02:36:01Z ruling. Integration measures the complete union."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 242547
+date = "2026-12-06"
+reason = "Measured v0.5.4 union of the reviewed practice session gate, Fixed Damage load fix and Drill fighter question, with the unused named input trace removed. The old ceiling was 233875."
+approved_by = "tr-primary-4, 2026-12-06, v0.5.4 integration instruction to record the measured union."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 242749
+date = "2026-12-06"
+reason = "Measured v0.5.4 integration with the reviewed Drill fighter question changes. This adds 202 normalized lines over the first integration gate."
+approved_by = "tr-primary-4, 2026-12-06, final integration instruction to record the measured ceiling after merging 72dec6be."

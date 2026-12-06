@@ -4,7 +4,7 @@
 use super::guard::{HookForm, Placement, SeamKind};
 use super::sites::{Feature, Site};
 
-pub static STATE_SITES: [Site; 126] = include!(concat!(env!("OUT_DIR"), "/tables/sites_pkg3.STATE_SITES.rs"));
+pub static STATE_SITES: [Site; 128] = include!(concat!(env!("OUT_DIR"), "/tables/sites_pkg3.STATE_SITES.rs"));
 
 /// Offsets the runtime names (each is a row above; `tests/state_sites.rs` checks them against the ELF). The natives package 2 or 4
 /// already wraps (pos_y, lr, work get/set int, stage id) are called through `runtime::game::natives` only (one wrapper per native).
@@ -12,6 +12,8 @@ pub const STATE_SET_LR_OFFSET: usize = 0x206af20;
 pub const STATE_SET_POS_OFFSET: usize = 0x206aea0;
 pub const STATE_INIT_POS_OFFSET: usize = 0x206adc0;
 pub const STATE_CLEAR_SPEED_ALL_OFFSET: usize = 0x2043990;
+pub const STATE_SET_DAMAGE_LOCK_2ND_OFFSET: usize = 0x200b870;
+pub const STATE_READ_DAMAGE_LOCK_2ND_OFFSET: usize = 0x4006f0;
 pub const STATE_HEAL_OFFSET: usize = 0x200b8a0;
 pub const STATE_ADD_DAMAGE_OFFSET: usize = 0x200b6f0;
 pub const STATE_SET_SLEEP_OFFSET: usize = 0x2069100;

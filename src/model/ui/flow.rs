@@ -184,8 +184,8 @@ pub fn next(phase: Phase, seen: Seen) -> (Phase, Step) {
         // The layer's question with the menu closed: Play's on a recording made on another fighter, or the editor's own,
         // asked as the editor came back from a park (the recorded Mii's read).
         Phase::Menu if !seen.menu_open && seen.prompt_visible => (Phase::Prompt, Step::ShowPrompt),
-        // A recording opened from its own menu page can ask about the CPU before the clip gets the pad.
-        Phase::Menu if seen.menu_open && seen.clip_visible && seen.prompt_visible => (Phase::Panel, Step::Nothing),
+        // The question owns the open menu's buttons, including when Drill opens it directly from a file.
+        Phase::Menu if seen.menu_open && seen.prompt_visible => (Phase::Panel, Step::Nothing),
         Phase::Menu if seen.menu_open && seen.clip_visible && seen.clip_foreground => (Phase::Clip, Step::HandOverToClip),
         // The editor parked for its opening selection's recorded Mii read before it was ever drawn (F18): the close an
         // opened clip gets, so the read's gates are not held by the menu that opened it. Nothing is drawn while it is
@@ -355,7 +355,7 @@ mod tests {
     fn a_fighter_question_inside_the_open_menu_stays_the_menu_panels() {
         // The library and combo questions open from a menu row: Phase::Panel draws them, not Prompt.
         let in_menu = Seen { prompt_visible: true, ..seen(true, true, false) };
-        assert_eq!(next(Phase::Menu, in_menu), (Phase::Menu, Step::Nothing));
+        assert_eq!(next(Phase::Menu, in_menu), (Phase::Panel, Step::Nothing));
         assert_eq!(next(Phase::Panel, in_menu), (Phase::Panel, Step::Nothing));
         // A clip editor's own question with the menu closed and the worker in the menu phase (the editor came back from
         // a park and asked at once) is drawn alone, as when the drawn editor asks it.

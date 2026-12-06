@@ -117,6 +117,17 @@ impl Prompt {
         rows
     }
 
+    /// The bridge reads the same highlighted answer as Confirm, including the role-specific clip rows.
+    pub fn bridge_question(&self) -> (&'static str, &'static str) {
+        let kind = match self.origin {
+            Origin::Named => "fighter.named",
+            Origin::Combo => "fighter.combo",
+            Origin::Recording => "fighter.recording",
+            Origin::Clip => return ("fighter.clip", self.clip_rows()[self.cursor].0),
+        };
+        (kind, match self.choice() { Choice::Keep => "keep", Choice::Switch => "switch" })
+    }
+
     pub fn origin(&self) -> Origin {
         self.origin
     }
