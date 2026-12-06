@@ -199,11 +199,11 @@ fn native_state_writes_are_reachable_only_after_the_state_frame_practice_guard()
     let guard = occurrence(state, admission);
     let rejected_block = guard + callgraph::lex(admission).len();
     assert_eq!(state.body[rejected_block], Tok::Punct('{'));
-    let capture = occurrence(state, "SAVE_REQUEST.take(&PRACTICE)");
-    let restore = occurrence(state, "LOAD_REQUEST.take(&PRACTICE)");
+    let capture = occurrence(state, "SAVE_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))");
+    let restore = occurrence(state, "LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))");
     let named = occurrence(state, "take_named_load()");
     let machine = occurrence(state, "state.machine.frame");
-    let apply = occurrence(state, "apply(&raw, nana, out)");
+    let apply = occurrence(state, "apply(origin, &raw, nana, out, capture)");
     assert!(facts < guard && guard < named && guard < capture && guard < restore);
     assert!(capture < machine && restore < machine && named < machine && machine < apply);
     assert!(

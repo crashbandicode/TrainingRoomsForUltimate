@@ -153,6 +153,26 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
 }
 
 #[test]
+fn save_restore_native_work_keeps_the_pre_original_practice_receipt() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    for (name, expressions) in [
+        ("cpu::on_frame", &["let origin = crate::runtime::scene::receipt()", "original(a0", "states::frame(a0, origin)"][..]),
+        ("states::frame", &["origin.filter(|&owner| origin_live(owner))", "on_fighter_frame(fighter, origin)"][..]),
+        ("states::with_owner", &["STATE.lock()", "!PRACTICE.owns(owner)", "Some(f(state))"][..]),
+        ("states::on_fighter_frame", &["!origin_live(origin)", "let out = with_origin(origin", "state.machine.frame(", "apply(origin, &raw"][..]),
+        ("states::apply", &["!origin_live(origin)", "origin_live(origin) { natives::change_status_force", "respawn_cleanup(origin", "place(origin", "finish(origin", "run_wait(origin", "capture(origin"][..]),
+        ("states::respawn_cleanup", &["!origin_live(origin)", "n::item_remove", "!origin_live(origin)", "n::camera_stop_quake"][..]),
+        ("states::place", &["!origin_live(origin)", "n::init_pos", "!origin_live(origin)", "n::status_request"][..]),
+        ("states::state_kirby_opff_hook", &["let origin = scene::receipt()", "call_original!", "origin.filter(|&owner| origin_live(owner))", "kirby_copy_started(origin, fighter)"][..]),
+        ("states::state_pokemon_decide_hook", &["let Some(origin) = scene::receipt()", "with_origin(origin", "origin_live(origin) { ctx.registers[8].set_x"][..]),
+        ("states::adopt", &["state.machine.cancel_save_states()", "capture.begin()"][..]),
+        ("states::adopt_reload", &["with_origin(origin", "capture.begin()", "core::mem::swap(&mut s.machine"][..]),
+    ] {
+        ordered(fun(&graph, name), expressions);
+    }
+}
+
+#[test]
 fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     for (name, expressions) in [
@@ -166,7 +186,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("states::request_save", &["scene::receipt()", "SAVE_REQUEST.post(&PRACTICE, origin, 1)"][..]),
         ("states::request_load", &["scene::receipt()", "LOAD_REQUEST.post(&PRACTICE, origin, 1)"][..]),
         ("states::take_named_load", &["origin.live()", "begin_temporary(pair)"][..]),
-        ("states::on_fighter_frame", &["if !crate::model::scene::is_training(scene_facts)", "SAVE_REQUEST.take(&PRACTICE)", "LOAD_REQUEST.take(&PRACTICE)", "state.machine.frame"][..]),
+        ("states::on_fighter_frame", &["if !crate::model::scene::is_training(scene_facts)", "SAVE_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))", "LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))", "state.machine.frame"][..]),
         ("preview::request_home", &["origin.live().then_some(origin.stamp(ask))"][..]),
         ("preview::take_home", &["Work::current()", "origin.stamp(ask) != pending", "ASK.compare_exchange", "!origin.live()", "request(false, false, false)"][..]),
         ("worker::close", &["use super::requests::practice", "practice::post_start(game, practice::How"][..]),

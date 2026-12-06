@@ -597,7 +597,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
         // Package 3: the save-state step runs on the same per-fighter callback, after the CPU's.
         {
             let _state = HookScope::enter_hook(HookId::StateFrame);
-            crate::runtime::features::states::frame(a0);
+            crate::runtime::features::states::frame(a0, origin);
         }
         unsafe { super::record_place::frame(a0) };
         if primary_p1 {

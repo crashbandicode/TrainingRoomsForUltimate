@@ -298,7 +298,16 @@ pub unsafe fn after_mapping(mapped: usize, controller: usize) {
 
 /// `combo_passes`: the request is pending; clears it.
 pub fn consume(request: Request) -> bool {
+    consume_owned(request, None)
+}
+
+pub(super) fn consume_for(origin: crate::runtime::scene::Session, request: Request) -> bool {
+    consume_owned(request, Some(origin))
+}
+
+fn consume_owned(request: Request, origin: Option<crate::runtime::scene::Session>) -> bool {
     let mut state = STATE.lock();
+    if origin.is_some_and(|owner| !crate::runtime::scene::PRACTICE.owns(owner)) { return false; }
     retire_detector(&mut state);
     let consumed = state.detector.consume(request);
     note_pending(&state);

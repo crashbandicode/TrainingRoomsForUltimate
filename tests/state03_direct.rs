@@ -118,13 +118,13 @@ fn switching_save_states_off_keeps_the_active_direct_buff() {
 fn disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff() {
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\nfn refuse_pending(");
     let requests = body(frame, "let (save_chord, load_chord, ticket, course_load) = if save_state_step && !costume_pending {", "} else {");
-    for admission in ["SAVE_IN_FLIGHT.store(", "LOAD_REQUEST.take(&PRACTICE)", "apply_bound_post();", "COURSE.advance(ticket)"] {
+    for admission in ["SAVE_IN_FLIGHT.store(", "LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))", "apply_bound_post();", "COURSE.advance(ticket)"] {
         assert!(requests.contains(admission), "{admission} belongs to the save-state gate");
     }
     assert!(at(frame, "settings.enable &= save_state_step") < at(frame, "state.machine.frame("));
     let refusal = body(STATES, "fn refuse_pending(", "\n}\n");
-    assert!(refusal.contains("SAVE_REQUEST.take(&PRACTICE)"));
-    assert!(refusal.contains("LOAD_REQUEST.take(&PRACTICE)"));
+    assert!(refusal.contains("SAVE_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))"));
+    assert!(refusal.contains("LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))"));
 }
 
 fn a_temporary_restore_takes_over_direct_buffs_with_save_states_off() {
@@ -351,14 +351,14 @@ fn the_mac_meter_reads_its_entry_from_the_routines_own_first_load() {
 fn every_buff_write_runs_behind_the_fighter_steps_scene_gate() {
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\n}\n");
     let gate = at(frame, "if !crate::model::scene::is_training(scene_facts)");
-    for work in ["unwind_buff_actor(", "retire_replaced_buff_actor(", "admit_buff_requests(", "apply(&raw"] {
+    for work in ["unwind_buff_actor(", "retire_replaced_buff_actor(", "admit_buff_requests(", "apply(origin, &raw"] {
         assert!(gate < at(frame, work), "{work} runs above the scene gate");
     }
     // Each writer is named only by its definition and by the callers the gated step reaches.
     let count = |needle: &str| STATES.matches(needle).count();
-    assert_eq!(count("apply(&raw"), 1, "apply: the gated step alone");
+    assert_eq!(count("apply(origin, &raw"), 1, "apply: the gated step alone");
     assert_eq!(count("apply_buff("), 2, "apply_buff: its definition and run_wait");
-    assert!(body(STATES, "unsafe fn run_wait(", "\n}\n").contains("apply_buff(raw, role)"));
+    assert!(body(STATES, "unsafe fn run_wait(", "\n}\n").contains("apply_buff(origin, raw, role)"));
     assert_eq!(count("run_buff("), 1, "run_buff: apply_buff alone");
     assert!(body(STATES, "unsafe fn apply_buff(", "\n}\n").contains("state_effects::run_buff("));
     assert_eq!(count("apply_damage_preset("), 3, "apply_damage_preset: its definition, finish and apply_buff");
@@ -502,16 +502,16 @@ fn real_load_acceptance_and_cancellation_clear_the_step_and_its_publications() {
     assert!(at(reload, "drop_buffs(s)") < at(reload, "core::mem::swap(&mut s.machine"));
     let setups = include_str!("../src/runtime/features/states/setups.rs");
     assert!(body(setups, "loading = *restore;", "\n                }\n").contains("super::cover_buff_requests(state)"));
-    let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
+    let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
     assert!(at(frame, "if out.stop_playback {") < at(frame, "cover_buff_requests(state);\n        }\n        LOADING.store("));
     let cover = body(STATES, "fn cover_buff_requests(", "\n}\n");
     assert!(at(cover, "drop_buffs(state);") < at(cover, "admit_buff_requests(state, BOTH);"));
     assert!(at(cover, "admit_buff_requests(state, BOTH);") < at(cover, "publish_buff_hold("));
-    assert!(body(STATES, "refuse_pending(!nana && !reset_hub::cpu_operated(fighter), Refused::Off);", "\n    }\n").contains("buff_hold()"));
+    assert!(body(STATES, "refuse_pending(origin, !nana && !reset_hub::cpu_operated(fighter), Refused::Off);", "\n    }\n").contains("buff_hold()"));
 }
 
 fn the_request_claim_cannot_clear_a_later_drill_start() {
-    let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
+    let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
     assert!(at(frame, "admit_buff_requests(state, roles)") < at(frame, "state.machine.frame("));
     let admission = body(STATES, "fn admit_buff_requests(", "\n}\n");
     assert!(at(admission, "BUFF_REQUEST") < at(admission, "state.machine.begin_buffs("));
@@ -544,7 +544,7 @@ fn a_peer_frame_cannot_claim_a_replacement_actors_request() {
 
 fn interrupted_buff_state_is_bound_to_its_actor() {
     let apply = body(STATES, "unsafe fn apply_buff(", "\n}\n");
-    let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
+    let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
     assert!(at(frame, "retire_replaced_buff_actor(") < at(frame, "admit_buff_requests(state, roles)"),
         "retire the outgoing actor before claiming the incoming actor's request");
     let unwind = body(STATES, "unsafe fn unwind_buff_actor(", "\n}\n");
@@ -558,7 +558,7 @@ fn interrupted_buff_state_is_bound_to_its_actor() {
 }
 
 fn a_damage_preset_substitutes_at_the_load_write_without_a_second_buff_step() {
-    let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
+    let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
     assert!(frame.contains("damage_preset_cells(raw.kind).is_none()"),
         "the load's final damage writer owns Terry or Lucario, even if both roles have a preset");
     let finish = body(STATES, "unsafe fn finish(", "\n}\n");
