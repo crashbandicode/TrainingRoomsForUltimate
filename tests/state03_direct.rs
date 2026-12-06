@@ -562,10 +562,10 @@ fn a_damage_preset_substitutes_at_the_load_write_without_a_second_buff_step() {
     assert!(frame.contains("damage_preset_cells(raw.kind).is_none()"),
         "the load's final damage writer owns Terry or Lucario, even if both roles have a preset");
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\n}\n");
-    assert!(at(frame, "let Some(session) = scene::receipt()") < at(frame, "state.machine.frame("));
+    assert!(at(frame, "let session = PRACTICE.current()") < at(frame, "let scene_facts = scene::facts()"));
     assert!(frame.contains("apply(&raw, nana, out, session)"));
     let apply = body(STATES, "unsafe fn apply(", "\n}\n");
-    assert!(at(apply, "out.done.filter(|_| scene::receipt() == Some(session))") < at(apply, "finish(raw, &done);"));
+    assert!(at(apply, "out.done.filter(|_| session.is_some_and(|session| scene::receipt() == Some(session)))") < at(apply, "finish(raw, &done);"));
     let finish = body(STATES, "unsafe fn finish(", "\n}\n");
     assert!(finish.contains("apply_damage_preset(raw.accessor, raw.kind, raw.role, done.damage)"),
         "Default, saved percent and randomized percent all use the same adjustment");

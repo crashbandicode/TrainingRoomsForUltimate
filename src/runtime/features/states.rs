@@ -782,6 +782,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
     if accessor == 0 {
         return;
     }
+    let session = PRACTICE.current();
     let scene_facts = scene::facts();
     if !crate::model::scene::is_training(scene_facts) {
         // The shared predicate is also false during a hot swap. A suspended
@@ -794,7 +795,6 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         return;
     }
     let Some(role) = role_of_entry(entry) else { return };
-    let Some(session) = scene::receipt() else { return };
     SESSION_ACTIVE.store(true, Ordering::Release);
     #[cfg(feature = "diag")]
     if entry == 0 && ((fighter + FIGHTER_KIND_FIELD) as *const i32).read() != konst(C::KindNana) {
@@ -1153,7 +1153,7 @@ unsafe fn hud_load(role: usize, started: bool) {
 
 
 /// Do what the frame asked, with no lock held.
-unsafe fn apply(raw: &Raw, nana: bool, out: Out, session: scene::Session) {
+unsafe fn apply(raw: &Raw, nana: bool, out: Out, session: Option<scene::Session>) {
     if !nana {
         unwind_buff_actor(raw);
     }
@@ -1194,7 +1194,7 @@ unsafe fn apply(raw: &Raw, nana: bool, out: Out, session: scene::Session) {
             state_diag!("[TrainingRooms] state placed entry={} x={} y={} lr={}", raw.entry, placing.x, placing.y, placing.lr);
         }
     }
-    if let Some(done) = out.done.filter(|_| scene::receipt() == Some(session)) {
+    if let Some(done) = out.done.filter(|_| session.is_some_and(|session| scene::receipt() == Some(session))) {
         finish(raw, &done);
     }
     if let Some(marker) = out.wait {
