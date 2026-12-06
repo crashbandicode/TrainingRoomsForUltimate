@@ -1847,8 +1847,6 @@ pub fn set_usable(on: bool) { USABLE.store(on, Ordering::Release); }
 pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()> {
     if !USABLE.load(Ordering::Acquire) || idle() || fighter == 0 { return None; }
     let origin = origin.filter(|s| scene::receipt() == Some(*s))?;
-    let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
-    let actor = if entry == 0 { super::hitbox::CollisionFighter::capture(origin, natives::fighter_accessor(fighter)) } else { None };
     let facts = scene::facts();
     if crate::model::scene::scene(facts).is_none() {
         btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
@@ -1860,7 +1858,11 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()
         }
         return None;
     }
-    let actor = actor.filter(|body| body.collision_live())?;
+    if scene::receipt() != Some(origin) { return None; }
+    let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
+    (entry == 0).then_some(())?;
+    let actor = super::hitbox::CollisionFighter::capture(origin, natives::fighter_accessor(fighter))?;
+    if !actor.collision_live() { return None; }
     let at = actor.accessor;
     let (top, hits, n, aerial, _) = if on() || running() { super::hitbox::p1_read(actor)? } else { Default::default() };
     let rule = super::hitbox::egg_rule();

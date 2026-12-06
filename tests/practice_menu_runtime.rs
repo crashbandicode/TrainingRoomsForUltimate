@@ -1510,9 +1510,14 @@ fn retired_btt_cleans_up_without_reading_an_online_fighter() {
         .expect("require an admitted practice scene before reading an entry or body");
     let (cleanup, admitted) = denied.split_once("return None;").unwrap();
     assert!(cleanup.contains("retire_departed_mode("));
-    for access in ["FIGHTER_ENTRY_ID_FIELD", "natives::fighter_accessor(fighter)", ".battle_object_id"] {
-        assert!(admitted.contains(access) && !before_scene.contains(access) && !cleanup.contains(access));
+    let (recheck, qualified) = admitted.split_once("if scene::receipt() != Some(origin) { return None; }")
+        .expect("the native scene sample can retire the original practice");
+    for access in ["FIGHTER_ENTRY_ID_FIELD", "natives::fighter_accessor(fighter)", "CollisionFighter::capture("] {
+        assert!(qualified.contains(access) && [before_scene, cleanup, recheck].iter().all(|section| !section.contains(access)));
     }
+    let hitbox = src("src/runtime/features/hitbox.rs");
+    let capture = item(&hitbox, "pub(super) unsafe fn capture(origin: scene::Session, accessor: usize)");
+    assert!(capture.contains("FIGHTER_GENERATIONS.stamp(natives::battle_object_id(accessor))"));
 }
 
 #[test]
