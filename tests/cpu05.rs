@@ -464,6 +464,50 @@ fn cpu05_per_fighter_state() {
     assert!(!cpu.fighters[nana.index()].shield.decay_enabled);
 }
 
+#[test]
+fn held_shield_mash_matrix() {
+    use model::cpu::{command::CmdFacts, role::Scene, settings::trigger};
+    for scene in [Scene::Training, Scene::Lobby] {
+        for mode_index in [1, 2, 3] {
+            for (trigger_bit, distance) in [
+                (trigger::DISTANCE_CLOSE, 9.0), (trigger::DISTANCE_MID, 28.0),
+                (trigger::DISTANCE_FAR, 54.0), (trigger::GROUNDED, 80.0), (trigger::ALWAYS, 80.0),
+            ] {
+                for action in (3..Action::COUNT as u8).chain(0..3).map(Action) {
+                    let mut triggers = vec![0; 17];
+                    triggers[trigger_bit as usize] = 1;
+                    let (mut cpu, _) = cpu_with(&[mode(mode_index), ("mash_triggers", triggers),
+                        ("mash_state", actions(&[action.0 as usize])), ("oos_offset", delay(&[2])),
+                        ("reaction_time", delay(&[5]))]);
+                    cpu.scene = scene;
+                    let key = FighterKey::new(cpu.primary_entry().into(), false).unwrap();
+                    frame(&mut cpu, key, WAIT, WAIT);
+                    frame(&mut cpu, key, GUARD, WAIT);
+                    let facts = CmdFacts { status: GUARD, prev_status: GUARD, situation: Situation::Ground,
+                        distance, ..CmdFacts::default() };
+                    cpu.command_flags(key, false, &facts);
+                    assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(action));
+                    let out = cpu.out_of_shield(key, &OosFacts { shielding: true, cont_escape: true, ..OosFacts::default() });
+                    let escape = match action {
+                        Action::SPOT_DODGE => Some(ESCAPE), Action::ROLL_F => Some(ESCAPE_F),
+                        Action::ROLL_B => Some(ESCAPE_B), _ => None,
+                    };
+                    assert_eq!(out.escape_status, escape, "{scene:?} mode={mode_index} trigger={trigger_bit} {action:?}");
+                    let released = !needs_native_drop(Some(action)) && escape.is_none()
+                        && !matches!(action, Action::SHIELD | Action::GRAB);
+                    assert_eq!(cpu.guard_button(key, true), if released { ButtonAnswer::Original } else { ButtonAnswer::Held(true) },
+                        "{scene:?} mode={mode_index} trigger={trigger_bit} {action:?}");
+                    let fighter = &mut cpu.fighters[key.index()];
+                    assert!(!fighter.shield.decay_enabled && fighter.shield.offset == 3);
+                    assert_eq!(fighter.counters.count(CounterId::Reaction), 0);
+                    fighter.mash.queue.complete();
+                    assert_eq!(cpu.guard_button(key, true), ButtonAnswer::Held(true), "resume after {action:?}");
+                }
+            }
+        }
+    }
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {
