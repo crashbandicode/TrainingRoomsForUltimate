@@ -707,10 +707,13 @@ pub(super) unsafe fn ai_correction(origin: scene::Session, ai: usize, accessor: 
         Mode::Cpu(_) => return Correction::default(),
         Mode::Perfect => {}
     }
-    let status = natives::status_kind(accessor);
-    let Some(p1) = natives::module_accessor(0) else {
-        return Correction::default();
-    };
+    use crate::model::state::read_while_current;
+    let cpu_live = || actor.live();
+    let Some(status) = read_while_current(&cpu_live, || natives::status_kind(accessor)) else { return Correction::default(); };
+    let Some(player) = read_while_current(&cpu_live, || natives::module_accessor(0)).flatten()
+        .and_then(|at| placement::Actor::from_live_accessor(origin, at)) else { return Correction::default(); };
+    let bodies = PerfectBodies { player, cpu: actor };
+    let p1 = player.accessor;
     if run.drill == Drill::Juggler {
         let reflect = konst(C::StatusDamageFlyReflectD);
         let previous = std::mem::replace(&mut run.last_cpu_status, status);
@@ -782,7 +785,7 @@ pub(super) unsafe fn ai_correction(origin: scene::Session, ai: usize, accessor: 
         if !airborne_recovery(accessor, status) {
             return Correction::default();
         }
-        return recovery_pad(run, p1, ai, accessor, position, stock);
+        return recovery_pad(run, bodies, ai, position, stock);
     }
     let player = [natives::pos_x(p1), natives::pos_y(p1)];
     let correction = air_hit_recovery(run, player, accessor, position, status);
@@ -795,7 +798,7 @@ pub(super) unsafe fn ai_correction(origin: scene::Session, ai: usize, accessor: 
     }
     let air = konst(C::SituationAir);
     if air != UNRESOLVED && natives::situation_kind(accessor) == air {
-        let correction = landing_dodge(run, p1, accessor, status, buttons);
+        let correction = landing_dodge(run, bodies, status, buttons);
         if correction != Correction::default() {
             return stock.observe(
                 correction, PerfectRule::ReactDodge, run, run.threat.trigger_frame(), run.reaction.frames().into(),
@@ -955,16 +958,30 @@ unsafe fn air_hit_recovery(
     }
 }
 
-/// P1's current attack: its motion once the status shows it, the raw input before that.
-unsafe fn player_attack(p1: usize) -> (Option<u64>, i32) {
-    let input = P1_BUTTONS.load(Ordering::Acquire);
-    let status = natives::status_kind(p1);
-    let attack = perfect::attack_key(status, input, || natives::motion_kind(p1), konst);
-    (attack, status)
+#[derive(Clone, Copy)]
+struct PerfectBodies {
+    player: placement::Actor,
+    cpu: placement::Actor,
 }
 
-unsafe fn landing_dodge(run: &mut Run, p1: usize, cpu: usize, cpu_status: i32, buttons: u32) -> Correction {
-    let (attack, status) = player_attack(p1);
+impl PerfectBodies {
+    unsafe fn current(self) -> bool { self.player.live() && self.cpu.live() }
+}
+
+/// P1's current attack: its motion once the status shows it, the raw input before that.
+unsafe fn player_attack(bodies: PerfectBodies) -> Option<(Option<u64>, i32)> {
+    use crate::model::state::read_while_current;
+    let live = || bodies.current();
+    let input = P1_BUTTONS.load(Ordering::Acquire);
+    let p1 = bodies.player.accessor;
+    let status = read_while_current(&live, || natives::status_kind(p1))?;
+    let attack = read_while_current(&live, || perfect::attack_key(status, input, || natives::motion_kind(p1), konst))?;
+    Some((attack, status))
+}
+
+unsafe fn landing_dodge(run: &mut Run, bodies: PerfectBodies, cpu_status: i32, buttons: u32) -> Correction {
+    let (p1, cpu) = (bodies.player.accessor, bodies.cpu.accessor);
+    let Some((attack, status)) = player_attack(bodies) else { return Correction::default(); };
     if attack.is_none() && status != konst(C::StatusWait) {
         run.threat = ThreatClock::default();
         return Correction::default();
@@ -972,7 +989,7 @@ unsafe fn landing_dodge(run: &mut Run, p1: usize, cpu: usize, cpu_status: i32, b
     let escape = konst(C::TermContEscapeAir);
     let can_dodge = escape != UNRESOLVED && natives::is_enable_transition_term(cpu, escape);
     let contact = if attack.is_some() && can_dodge {
-        let Some(contact) = attack_reaches_core(p1, cpu) else {
+        let Some(contact) = attack_reaches_core(bodies) else {
             return Correction::default();
         };
         contact || (falling(cpu_status) && startup_dodge::covers_contact(p1, cpu, status))
@@ -1017,21 +1034,23 @@ unsafe fn remaining_jumps(cpu: usize) -> Option<u8> {
 }
 
 /// Test the live attack volume against the CPU's current and projected torso axis.
-unsafe fn attack_reaches_core(p1: usize, cpu: usize) -> Option<bool> {
-    use crate::model::{eggs::Hit, hash40::hash40};
+unsafe fn attack_reaches_core(bodies: PerfectBodies) -> Option<bool> {
+    use crate::model::{eggs::Hit, hash40::hash40, state::read_while_current};
     use perfect::Capsule;
 
-    let (hits, count) = super::hitbox::object_hits(p1);
-    if count == 0 {
-        return Some(false);
-    }
-    let hip = natives::joint_position(cpu, hash40("hip"), &[0.0; 3])?;
-    let head = natives::joint_position(cpu, hash40("head"), &[0.0; 3])?;
+    let (p1, cpu) = (bodies.player.accessor, bodies.cpu.accessor);
+    let live = || bodies.current();
+    let (hits, count) = super::hitbox::object_hits_for(p1, &live);
+    if !live() { return None; }
+    if count == 0 { return Some(false); }
+    let joint = |name| read_while_current(&live, || natives::joint_position(cpu, hash40(name), &[0.0; 3])).flatten();
+    let hip = joint("hip")?;
+    let head = joint("head")?;
     if !hip.into_iter().chain(head).all(f32::is_finite) || hip == head {
         return None;
     }
-    let (px, py) = super::recording_host::fighter_speed(p1)?;
-    let (cx, cy) = super::recording_host::fighter_speed(cpu)?;
+    let (px, py) = super::recording_host::fighter_speed_while(p1, &live)?;
+    let (cx, cy) = super::recording_host::fighter_speed_while(cpu, &live)?;
     let core = [hip, head];
     let future = core.map(|[x, y, z]| [x + cx - px, y + cy - py, z]);
     Some(hits[..count].iter().any(|&Hit(a, b, radius, _)| {
@@ -1252,18 +1271,19 @@ unsafe fn guarder_zone(p1: usize, player: [f32; 2], reach: f32, ledge: [f32; 2],
 }
 
 /// P1's live attack volume lies within one body of the ledge the fighter is about to grab.
-unsafe fn ledge_hot(run: &mut Run, p1: usize, [x, y]: [f32; 2]) -> bool {
+unsafe fn ledge_hot(run: &mut Run, bodies: PerfectBodies, [x, y]: [f32; 2]) -> Option<bool> {
     use crate::model::eggs::Hit;
-    let attack = player_attack(p1).0.filter(|_| run.zone == Zone::Ledge);
+    let attack = player_attack(bodies)?.0.filter(|_| run.zone == Zone::Ledge);
     let body = run.player_reach;
     let volume = attack.is_some() && body.is_finite() && body > 0.0 && {
-        let (hits, count) = super::hitbox::object_hits(p1);
+        let (hits, count) = super::hitbox::object_hits_for(bodies.player.accessor, &|| bodies.current());
+        if !bodies.current() { return None; }
         hits[..count].iter().any(|&Hit(a, b, radius, _)| {
             perfect::Capsule { ends: [a, b], radius: radius + body * 0.5 }
                 .touches_segment([[x, y, 0.0], [x, y - body, 0.0]])
         })
     };
-    run.ledge_watch.hot(attack, volume, run.rounds.frames, run.reaction.frames())
+    Some(run.ledge_watch.hot(attack, volume, run.rounds.frames, run.reaction.frames()))
 }
 
 fn route_code(route: Route) -> u32 {
@@ -1370,12 +1390,12 @@ unsafe fn last_dodge_reach(snapshot: usize, cpu: usize) -> perfect::DodgeReach {
 
 unsafe fn recovery_pad(
     run: &mut Run,
-    p1: usize,
+    bodies: PerfectBodies,
     ai: usize,
-    cpu: usize,
     pos: [f32; 2],
     stock: StockPad,
 ) -> Correction {
+    let (p1, cpu) = (bodies.player.accessor, bodies.cpu.accessor);
     let buttons = stock.buttons;
     let jump = konst(C::TermContJumpAerial);
     let jump_transition = jump != UNRESOLVED && natives::is_enable_transition_term(cpu, jump);
@@ -1590,7 +1610,10 @@ unsafe fn recovery_pad(
             return stock.observe(correction, PerfectRule::Reach, run, 0, 0);
         }
     }
-    let hot = can_wait && ledge_hot(run, p1, ledge);
+    let hot = if can_wait {
+        let Some(hot) = ledge_hot(run, bodies, ledge) else { return Correction::default(); };
+        hot
+    } else { false };
     // The delay applies only to the chosen resource.
     let frame = run.rounds.frames;
     let left = jumps.unwrap_or(0);

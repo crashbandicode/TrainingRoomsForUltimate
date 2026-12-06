@@ -3,21 +3,26 @@ use std::cell::Cell;
 thread_local! {
     static OWNER: Cell<(u8, u32)> = const { Cell::new((1, 10)) };
     static NEXT: Cell<(u8, u32)> = const { Cell::new((1, 10)) };
+    static CHANGE_AT: Cell<usize> = const { Cell::new(0) };
     static JOINTS: Cell<u8> = const { Cell::new(0) };
     static DAMAGE_READS: Cell<u8> = const { Cell::new(0) };
 }
 
 mod model {
+    pub mod eggs { pub use crate::eggs::Hit; }
+    pub mod hash40 { pub fn hash40(s: &str) -> u64 { u64::from(s == "head") } }
     pub mod state {
         // READ
     }
 }
 mod natives {
-    pub unsafe fn joint_position(_: usize, _: u64, offset: &[f32; 3]) -> Option<[f32; 3]> {
+    pub unsafe fn joint_position(at: usize, joint: u64, offset: &[f32; 3]) -> Option<[f32; 3]> {
         assert_eq!(super::OWNER.get(), (1, 10), "retired actor passed to native");
         super::JOINTS.set(super::JOINTS.get()+1);
-        super::OWNER.set(super::NEXT.get());
-        Some(*offset)
+        if super::CHANGE_AT.get() == 0 || super::CHANGE_AT.get() == at {
+            super::OWNER.set(super::NEXT.get());
+        }
+        if at == 77 { Some([0., joint as f32, 0.]) } else { Some(*offset) }
     }
 }
 #[derive(Clone, Copy)]
@@ -39,6 +44,9 @@ mod trace_fields {
 mod hitbox {
     use super::Sphere;
     pub const SLOTS: i32 = 8;
+    pub(super) unsafe fn object_hits_for(at: usize, live: &dyn Fn() -> bool) -> ([crate::eggs::Hit; 8], usize) {
+        crate::object_hits_for(at, live)
+    }
     pub trait AttackReader {
         fn active(&mut self, slot: i32) -> bool;
         fn data(&mut self, slot: i32) -> usize;
@@ -106,6 +114,44 @@ fn collision_publication_belongs_to_the_original_practice_and_body() {
                 assert!(hit.is_none());
                 assert_eq!((JOINTS.get(), DAMAGE_READS.get()), (1, 0));
             }
+        }
+    }
+}
+
+mod recording_host {
+    pub unsafe fn fighter_speed_while(_: usize, live: &dyn Fn() -> bool) -> Option<(f32, f32)> {
+        assert!(live(), "queried speed from a retired pair");
+        Some((0., 0.))
+    }
+}
+mod edge {
+    use super::natives;
+    mod perfect {
+        pub struct Capsule { pub ends: [[f32; 3]; 2], pub radius: f32 }
+        impl Capsule { pub fn touches_segment(&self, _: [[f32; 3]; 2]) -> bool { true } }
+    }
+    #[derive(Clone, Copy)]
+    struct Body { accessor: usize }
+    impl Body { fn live(self) -> bool { super::OWNER.get() == (1, 10) } }
+    #[derive(Clone, Copy)]
+    struct PerfectBodies { player: Body, cpu: Body }
+    // EDGE_PAIR
+    // EDGE_CORE
+
+    #[test]
+    fn edge_discards_the_original_pair_after_a_player_endpoint_or_cpu_hip() {
+        for (at, next, calls, expected) in [
+            (33, (1, 10), 4, Some(true)),
+            (33, (2, 10), 1, None),
+            (77, (1, 11), 3, None),
+        ] {
+            super::OWNER.set((1, 10));
+            super::NEXT.set(next);
+            super::CHANGE_AT.set(at);
+            super::JOINTS.set(0);
+            let bodies = PerfectBodies { player: Body { accessor: 33 }, cpu: Body { accessor: 77 } };
+            assert_eq!(unsafe { attack_reaches_core(bodies) }, expected);
+            assert_eq!(super::JOINTS.get(), calls);
         }
     }
 }

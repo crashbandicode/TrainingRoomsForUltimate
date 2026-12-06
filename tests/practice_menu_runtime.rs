@@ -1718,12 +1718,17 @@ fn btt_and_eggs_revalidate_each_end_of_the_issuing_attack() {
         let end = start + text[start..].find("\n}").unwrap() + 2;
         &text[start..end]
     }
+    let edge = src("src/runtime/features/edge_juggle.rs");
     let runtime = src("src/runtime/features/hitbox.rs");
     let eggs = src("src/model/eggs.rs");
     let state = src("src/model/state/mod.rs");
     let projectiles = src("src/runtime/features/btt_projectiles.rs");
     assert!(source(&projectiles, "unsafe fn hits(").contains("let live = || owner.live() && article.live();"));
+    assert!(!runtime.contains("fn object_hits(at:"));
+    assert!(source(&edge, "unsafe fn ledge_hot(").contains("object_hits_for(bodies.player.accessor, &|| bodies.current())"));
     let fixture = include_str!("support/collision_joint_lifetime.rs")
+        .replace("// EDGE_PAIR", source(&edge, "impl PerfectBodies {"))
+        .replace("// EDGE_CORE", source(&edge, "unsafe fn attack_reaches_core("))
         .replace("// READER", source(&runtime, "struct CollisionReader"))
         .replace("// JOINT", source(&runtime, "unsafe fn collision_joint("))
         .replace("// FIGHTER_PILLS", source(&runtime, "unsafe fn object_hits_for("))

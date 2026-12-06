@@ -149,7 +149,7 @@ pub(super) unsafe fn fighter_speed(accessor: usize) -> Option<(f32, f32)> {
     fighter_speed_while(accessor, &|| actor.live())
 }
 
-unsafe fn fighter_speed_while(accessor: usize, live: &dyn Fn() -> bool) -> Option<(f32, f32)> {
+pub(super) unsafe fn fighter_speed_while(accessor: usize, live: &dyn Fn() -> bool) -> Option<(f32, f32)> {
     use smash::app::{lua_bind::KineticModule, BattleObjectModuleAccessor};
     use smash::lib::lua_const::KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN;
     if !crate::runtime::macros::ready() || accessor == 0 {

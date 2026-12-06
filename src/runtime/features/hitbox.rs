@@ -803,11 +803,6 @@ pub(super) unsafe fn p1_read(actor: super::placement::Actor) -> Option<P1> {
     Some((top, hits, n, aerial, kind))
 }
 
-/// Native attack pills of a live fighter or article, independent of visualizer settings.
-pub(crate) unsafe fn object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
-    object_hits_for(at, &|| true)
-}
-
 struct CollisionReader<'a> { attacks: GameAttacks, live: &'a dyn Fn() -> bool }
 
 impl hitbox::AttackReader for CollisionReader<'_> {
