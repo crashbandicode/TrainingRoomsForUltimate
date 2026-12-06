@@ -1118,8 +1118,22 @@ fn a_pending_drill_start_does_not_publish_the_previous_run() {
     let frame = item(&runtime, "pub unsafe fn frame(");
     let branch = &frame[frame.find("if !owns_setup() {").unwrap()..];
     let branch = &branch[..branch.find("return;").unwrap()];
-    let guard = branch.find("if START.load(Ordering::Acquire) == 0 {").expect("a pending Start belongs to the next run");
+    let guard = branch.find("if pending_start(origin).is_none() {").expect("a pending Start belongs to the next run");
     assert!(guard < branch.find("report_drill_state(capture, run, None, None);").unwrap());
+}
+
+#[test]
+fn edge_start_keeps_the_worker_and_frame_issuer() {
+    let edge = include_str!("../src/runtime/features/edge_juggle.rs");
+    let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
+    let start = item(edge, "static START:").lines().next().unwrap();
+    let entries = ["pub(super) fn start(", "fn pending_start(", "fn take_start("]
+        .map(|name| item(edge, name)).join("\n");
+    let fixture = include_str!("support/session_edge_start.rs")
+        .replace("// PRACTICE_CLOCK", clock)
+        .replace("// START_REQUEST", start)
+        .replace("// EDGE_START", &entries);
+    super::roster_request_handoff::run_fixture("session-edge-start", &fixture);
 }
 
 #[test]

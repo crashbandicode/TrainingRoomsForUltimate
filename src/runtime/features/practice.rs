@@ -114,7 +114,7 @@ pub fn start(game: Game, how: How, origin: crate::model::scene::session::Session
         Game::Btt => super::btt::start(how.place_targets, next & !STARTING, how.btt_path_entry),
         Game::Mashout => super::mashout::start(origin),
         Game::Parry => super::parry::start(how.resume_parry),
-        Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(origin, how.edge_juggle_setup),
+        Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(origin, game, how.edge_juggle_setup),
         Game::Tech => super::tech::start(origin, how.tech_point, how.tech_wizard, !direct_tech),
     }
     if ACTIVE.compare_exchange(next, next & !STARTING, Ordering::AcqRel, Ordering::Acquire).is_err() {
@@ -144,6 +144,13 @@ pub fn finish(game: Game) {
     let word = ACTIVE.load(Ordering::Acquire);
     if word as u8 == game.code() {
         let _ = ACTIVE.compare_exchange(word, word & !GAME_MASK, Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
+/// Refuse only the activation that entered its native setup.
+pub(super) fn finish_activation(origin: crate::runtime::scene::Session, activation: u64) {
+    if crate::runtime::scene::PRACTICE.owns(origin) {
+        let _ = ACTIVE.compare_exchange(activation, activation & !GAME_MASK, Ordering::AcqRel, Ordering::Acquire);
     }
 }
 

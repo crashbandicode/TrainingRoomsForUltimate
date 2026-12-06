@@ -39,7 +39,7 @@ pub(in crate::runtime) mod practice_cpu;
 #[path = "edge_juggle/saved.rs"]
 pub(in crate::runtime) mod saved;
 use crate::model::notify::DEFAULT_COLOR;
-use crate::model::practice_games::best_time;
+use crate::model::practice_games::{best_time, Game};
 use crate::model::practice_state::CpuView;
 use crate::model::settings::Snapshot;
 use crate::model::storage::FixedPath;
@@ -104,7 +104,7 @@ static CONFIG: Published<Config> = Published::new(Config {
 });
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static P1_BUTTONS: AtomicU32 = AtomicU32::new(0);
-static START: AtomicU8 = AtomicU8::new(0);
+static START: scene::Request = scene::Request::new();
 static ENGINE_ACTIVE: AtomicBool = AtomicBool::new(false);
 static RESTART: scene::Request = scene::Request::new();
 static OPEN: AtomicBool = AtomicBool::new(false);
@@ -303,15 +303,24 @@ pub fn publish(snapshot: &Snapshot) {
     });
 }
 
-pub fn start(origin: scene::Session, edit: bool) {
+pub(super) fn start(origin: scene::Session, game: Game, edit: bool) {
+    let Some(drill) = Drill::from_game(game) else { return; };
+    // Keep admission of the next practice behind this short set of shared model writes.
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return; };
     clear_trap_publication(origin);
-    if let Some(drill) = wanted() {
-        OPPONENT.publish(CONFIG.read().opponent[drill as usize]);
-    }
+    OPPONENT.publish(CONFIG.read().opponent[drill as usize]);
     super::cpu_level::drill_started();
     P1_BUTTONS.store(0, Ordering::Release);
     RESTART.clear_for(origin);
-    START.store(if edit { 2 } else { 1 }, Ordering::Release);
+    START.post(&scene::PRACTICE, origin, if edit { 2 } else { 1 });
+}
+
+fn pending_start(origin: scene::Session) -> Option<u8> {
+    START.peek_for(&scene::PRACTICE, origin)
+}
+
+fn take_start(origin: scene::Session, expected: u8) -> bool {
+    START.take_if(&scene::PRACTICE, |posted| posted == expected && scene::PRACTICE.owns(origin)).is_some()
 }
 
 pub fn menu_opened() {
@@ -412,7 +421,7 @@ pub(super) fn stock_level() -> Option<u8> {
 
 pub(super) fn cpu_selection() -> Option<u32> {
     let drill = wanted()?;
-    if START.load(Ordering::Acquire) == 0 {
+    if START.peek(&scene::PRACTICE).is_none() {
         if let Some(engine) = ENGINE.try_lock() {
             if let Some(run) = engine.run.as_ref().filter(|run| run.drill == drill) {
                 return run.opponent.fighter;
@@ -645,7 +654,7 @@ pub(super) unsafe fn ai_correction(origin: scene::Session, ai: usize, accessor: 
         || published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire)
         || states::is_loading()
         || states::buff_hold()
-        || START.load(Ordering::Acquire) != 0
+        || pending_start(origin).is_some()
     {
         return Correction::default();
     }
@@ -2211,7 +2220,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     };
     if body.is_none()
         && drill == Some(Drill::GuardEdge)
-        && START.load(Ordering::Acquire) == 0
+        && pending_start(origin).is_none()
         && RESTART.peek(&scene::PRACTICE).is_none()
     {
         if let Some(run) = engine.run.as_mut().filter(|run| {
@@ -2261,13 +2270,15 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
             run.placement_point = None;
             run.notice = FixedPath::new();
             // A pending Start belongs to the next run.
-            if START.load(Ordering::Acquire) == 0 {
+            if pending_start(origin).is_none() {
                 report_drill_state(capture, run, None, None);
             }
         }
         return;
     }
-    let start = START.load(Ordering::Acquire);
+    let (activation, game) = practice::activation();
+    if game != Some(drill.game()) || activation & practice::STARTING != 0 { return; }
+    let start = pending_start(origin).unwrap_or(0);
     let Some(kind) = natives::fighter_kind(cpu) else {
         clear_trap_publication(origin);
         return;
@@ -2315,23 +2326,26 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
         clear_trap_publication(origin);
         let own = crate::model::edge_juggle::saved::own_start(engine.kept[drill as usize], engine.own_floor[drill as usize], stage_key)
             .and_then(|kept| setup_stage_at(p1, drill, kept.setup.p1).ok().filter(|(stage, _)| stage.ledges == kept.run));
-        let (stage, p1_start) = match own.map_or_else(|| setup_stage(p1, drill), Ok) {
+        let found = own.map_or_else(|| setup_stage(p1, drill), Ok);
+        let still_starting = || pair_live() && practice::activation().0 == activation;
+        if !still_starting() { return; }
+        let (stage, p1_start) = match found {
             Ok(found) => found,
             Err(_) if start == 0 => return,
             // A Start that cannot happen says why and ends the game, so the menu reads Start again.
             Err(refusal) => {
+                engine.wake_cpu(origin, Some(body));
+                if !still_starting() || !take_start(origin, start) { return; }
                 clear_trap_publication(origin);
                 match refusal {
                     StartRefusal::Unread => notices::refuse(crate::model::edge_juggle::saved::STAGE_UNREAD), // restriction: edge-juggle-stage-unread
                     StartRefusal::NoFloor => notices::refuse("Stand on the stage to start this drill"), // restriction: edge-juggle-start-no-floor
                     StartRefusal::NoLedge => notices::refuse(crate::model::edge_juggle::saved::NO_LEDGE), // restriction: edge-juggle-no-open-ledge
                 }
-                engine.wake_cpu(origin, Some(body));
                 engine.run = None;
-                START.store(0, Ordering::Release);
                 ENGINE_ACTIVE.store(false, Ordering::Release);
                 published::WIZARDS.set_up(Kind::DrillStart, false);
-                practice::finish(drill.game());
+                practice::finish_activation(origin, activation);
                 return;
             }
         };
@@ -2350,6 +2364,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
         let Some(wizard) = Wizard::on(drill, stage, p1_start, percent, stage_key, natives::fighter_kind(cpu), open) else {
             return;
         };
+        if !still_starting() || (start != 0 && !take_start(origin, start)) { return; }
         let last = engine.kept[drill as usize]
             .filter(|(stage, ..)| *stage == stage_key)
             .and_then(|(_, kept)| wizard.kept_setup(stage, kept, config.options));
@@ -2405,7 +2420,6 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
             notice: FixedPath::new(),
             buffs: states::BOTH,
         });
-        let _ = START.compare_exchange(start, 0, Ordering::AcqRel, Ordering::Acquire);
         ENGINE_ACTIVE.store(true, Ordering::Release);
         published::WIZARDS.set_up(Kind::DrillStart, editing);
         // Close the race with Stop on the menu worker.
@@ -2721,7 +2735,7 @@ pub(super) fn end_placement_sleep(origin: scene::Session) {
 
 pub(super) fn end_practice(origin: scene::Session) {
     stopped(origin);
-    START.store(0, Ordering::Release);
+    START.clear_for(origin);
     RESTART.clear_for(origin);
     BACK.store(false, Ordering::Release);
     ENGINE_ACTIVE.store(false, Ordering::Release);
