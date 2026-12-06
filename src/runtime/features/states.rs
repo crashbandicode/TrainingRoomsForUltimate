@@ -1562,7 +1562,7 @@ unsafe fn pt_wait(origin: scene::Session, raw: &Raw, role: Role) {
 unsafe fn kirby_copy(origin: scene::Session, accessor: usize, role: Role, copied: i32) {
     if !origin_live(origin) { return; }
     if let Some(kind) = u32::try_from(copied).ok().filter(|_| crate::runtime::roster::running()) {
-        crate::runtime::roster::kirby_hats::restore(accessor as *mut smash::app::BattleObjectModuleAccessor, kind);
+        crate::runtime::roster::kirby_hats::restore(origin, accessor as *mut smash::app::BattleObjectModuleAccessor, kind);
         return;
     }
     let opponent = 1 - role.index();

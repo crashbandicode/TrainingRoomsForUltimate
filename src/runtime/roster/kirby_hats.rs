@@ -481,11 +481,12 @@ pub fn fighter_committed(role: usize, kind: u32) {
 
 /// Restore uses the same asynchronous source acquisition as the shortcut. The
 /// native save loader may finish first; an opponent slot is never hard-coded.
-pub unsafe fn restore(body: *mut app::BattleObjectModuleAccessor, kind: u32) {
-    let Some(origin) = crate::runtime::scene::receipt() else { return; };
+pub unsafe fn restore(origin: crate::runtime::scene::Session, body: *mut app::BattleObjectModuleAccessor, kind: u32) {
+    if crate::runtime::scene::receipt() != Some(origin) { return; }
     let role = if role_body(0) == Some(body) { 0 }
         else if role_body(1) == Some(body) { 1 } else { return; };
     let mut state = STATES[role].lock();
+    if !crate::runtime::scene::PRACTICE.owns(origin) { return; }
     clear_pending(role, &mut state);
     state.pending = Some(Pending { origin, body_id: (*body).battle_object_id, kind,
         age: 0, started: false, cleared: false, leases_released: false,

@@ -16956,7 +16956,7 @@
    "dest": "src/runtime/roster/kirby_hats.rs",
    "crate": "root",
    "src_sha256": "3e2e73f9157b54434492472cf64ae8993af5f508e47fbc67c944667da95d6f52",
-   "dest_sha256": "20dac94a76551d1479cb73ffa47c09e0d40a008ad2e557773419b191db8a5a1d",
+   "dest_sha256": "4a775a7fe1c4e6d64d12bc36d1ef6f6df29fd2705a9ee8dffbfd9f44b864aaab",
    "edits": [
     {
      "old": "fn notice(role: usize, text: String) {",
@@ -17296,6 +17296,11 @@
      "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
      "old": "\n#[derive(Clone, Copy)]\nstruct Pending {\n    body_id: u32,\n    kind: u32,\n    age: u16,\n",
      "new": "\n#[derive(Clone, Copy)]\nstruct Pending {\n    origin: crate::runtime::scene::Session,\n    body_id: u32,\n    kind: u32,\n    age: u16,\n"
+    },
+    {
+     "reason": "Keep the accepted save owner when requesting the stored Kirby copy.",
+     "old": "\n/// Restore uses the same asynchronous source acquisition as the shortcut. The\n/// native save loader may finish first; an opponent slot is never hard-coded.\npub unsafe fn restore(body: *mut app::BattleObjectModuleAccessor, kind: u32) {\n    let Some(origin) = crate::runtime::scene::receipt() else { return; };\n    let role = if role_body(0) == Some(body) { 0 }\n        else if role_body(1) == Some(body) { 1 } else { return; };\n    let mut state = STATES[role].lock();\n    clear_pending(role, &mut state);\n    state.pending = Some(Pending { origin, body_id: (*body).battle_object_id, kind,\n        age: 0, started: false, cleared: false, leases_released: false,\n",
+     "new": "\n/// Restore uses the same asynchronous source acquisition as the shortcut. The\n/// native save loader may finish first; an opponent slot is never hard-coded.\npub unsafe fn restore(origin: crate::runtime::scene::Session, body: *mut app::BattleObjectModuleAccessor, kind: u32) {\n    if crate::runtime::scene::receipt() != Some(origin) { return; }\n    let role = if role_body(0) == Some(body) { 0 }\n        else if role_body(1) == Some(body) { 1 } else { return; };\n    let mut state = STATES[role].lock();\n    if !crate::runtime::scene::PRACTICE.owns(origin) { return; }\n    clear_pending(role, &mut state);\n    state.pending = Some(Pending { origin, body_id: (*body).battle_object_id, kind,\n        age: 0, started: false, cleared: false, leases_released: false,\n"
     }
    ]
   },
@@ -33765,7 +33770,7 @@
    "dest": "src/runtime/lobby/training/practice.rs",
    "crate": "root",
    "src_sha256": "290e866742b0665a4d8b487a3c24f034adba166b43901e0bfd5e04a3769de49d",
-   "dest_sha256": "87a680a290e7b795aa41d61cf3416a908710d9af8108ef887463e1b71566f22a",
+   "dest_sha256": "7aa02e514a8d26c71a5a27b719d944444204d99a36a53969a2523ae5ee946a24",
    "edits": [
     {
      "old": "    common::try_get_battle_object(owner).is_some_and(|body|\n        body.module_accessor.as_ref().is_some_and(|module|\n            module.battle_object_id == owner && role(module).is_some()))",
@@ -33926,6 +33931,11 @@
      "old": "use super::practice_policy::{self, Context, Entries, EntryLease};",
      "new": "use super::practice_policy::{Context, Entries, EntryLease};",
      "reason": "Keep body-lease replacement separate from true lifetime retirement and route departure to its actual native owner."
+    },
+    {
+     "reason": "Bind panel stop and its native return to the session and exact original actor.",
+     "old": "\npub fn scene_departed() {\n    crate::runtime::scene::poll(false);\n    super::named_macros::forget_stopped_scene();\n    super::tech::forget_hidden_scene();\n    forget();\n}\n",
+     "new": "\npub fn scene_departed() {\n    crate::runtime::scene::poll(false);\n    super::tech::forget_hidden_scene();\n    forget();\n}\n"
     }
    ]
   },
