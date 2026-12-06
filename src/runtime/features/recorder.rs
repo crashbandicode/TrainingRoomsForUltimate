@@ -285,6 +285,13 @@ unsafe fn on_ai_frame(ai: usize) {
         native_training && owns_controller(natives::fighter_entry(entry))
     });
     let Some(body) = matched else {
+        if native_training {
+            for entry in 1..8 {
+                if !owns_controller(natives::fighter_entry(entry)) { continue; }
+                if let Some(body) = body_of(entry) { reaction_pad(session, body, controller); }
+                break;
+            }
+        }
         return;
     };
     let buttons = ((controller + CTRL_BUTTONS) as *const u32).read();
@@ -362,18 +369,6 @@ unsafe fn on_ai_frame(ai: usize) {
         bump(COUNT_INJECT);
         write_controller(controller, write);
     }
-    // Aerial Drift: on the mashed aerial's airborne frames the rolled drift holds the stick x the AI just wrote.
-    if let (None, None, Some(key)) = (control, role.write, key) {
-        let cpu_x = game::natives::pos_x(body.accessor);
-        if let Some(drift) = cpu::aerial_drift(key, cpu_x, f32::from(facing)) {
-            let stick = drift.unwrap_or(0.0) as i64;
-            event("aerial_drift", "x", cpu_x as i64, "stick", stick);
-            if let Some(x) = drift {
-                ((controller + CTRL_STICK_X) as *mut u32).write(x.to_bits());
-                ((controller + CTRL_CLAMPED_X) as *mut u32).write(x.to_bits());
-            }
-        }
-    }
     if role.hold_cliff_timer {
         maintain_cliff_rest(body.accessor);
     }
@@ -404,7 +399,10 @@ unsafe fn on_ai_frame(ai: usize) {
     let state = recording_host::cpu_playback(queue_head.is_some());
     cpu::set_playback(state);
     bump(COUNT_NOTICE);
-    host_cpu(controller);
+    let library_wrote = host_cpu(controller);
+    if control.is_none() && role.write.is_none() && !library_wrote {
+        reaction_pad(session, body, controller);
+    }
     report_counts();
 }
 
@@ -448,11 +446,31 @@ unsafe fn write_controller(controller: usize, write: Inject) {
     at(CTRL_CLAMPED_Y).write(write.clamped_y.to_bits());
 }
 
-unsafe fn host_cpu(controller: usize) {
+unsafe fn host_cpu(controller: usize) -> bool {
     // CPU-role recording captures the player poll; this controller receives CPU playback.
     // The macro owns the pad through the start restore, including before its first queued frame.
     if let Some(write) = crate::engine::rr_host::cpu_controller(recording_host::take_cpu_frame) {
         write_controller(controller, write);
+        true
+    } else { false }
+}
+
+/// All exclusive owners of this CPU pad have declined. This is the sole call-in
+/// for reaction input, including Training's other live CPU roles.
+unsafe fn reaction_pad(session: scene::Session, body: Body, controller: usize) {
+    if published::input_owners().any() || states::is_loading() || rr_host::roster_occupied()
+        || !scene::PRACTICE.owns(session) { return; }
+    let Some(key) = cpu::role_of(body.accessor) else { return };
+    let stock = Inject {
+        buttons: ((controller + CTRL_BUTTONS) as *const u32).read(),
+        stick_x: ((controller + CTRL_STICK_X) as *const f32).read(),
+        stick_y: ((controller + CTRL_STICK_Y) as *const f32).read(),
+        clamped_x: ((controller + CTRL_CLAMPED_X) as *const f32).read(),
+        clamped_y: ((controller + CTRL_CLAMPED_Y) as *const f32).read(),
+    };
+    let contribution = cpu::reaction_contribution(session, key, body.accessor, stock);
+    if let Some(pad) = contribution.filter(|_| scene::receipt() == Some(session)) {
+        write_controller(controller, pad);
     }
 }
 

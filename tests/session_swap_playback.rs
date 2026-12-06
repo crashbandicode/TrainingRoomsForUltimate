@@ -1,5 +1,10 @@
 use super::{chord, fixture, host, poll, tick, HostGuard, InputFrame, LoopCount, Role};
+use crate::engine::mii::ordinary_player::Requester;
 use crate::model::state::costume_restore::recording_blocks_swap;
+
+fn blocked(owner: Requester) -> bool {
+    recording_blocks_swap(owner.owns_reload(), host::roster_occupied())
+}
 
 #[test]
 fn session_swap_admission_blocks_ordinary_requests_during_either_infinite_library_run() {
@@ -22,11 +27,8 @@ fn session_swap_admission_blocks_ordinary_requests_during_either_infinite_librar
                 host::playback_roles(),
                 [role == Role::Player, role == Role::Cpu]
             );
-            assert!(
-                recording_blocks_swap(false, host::roster_occupied()),
-                "{role:?} frame {frame}"
-            );
-            assert!(!recording_blocks_swap(true, host::roster_occupied()));
+            assert!(blocked(Requester::User), "{role:?} frame {frame}");
+            assert!(!blocked(Requester::RecordingSwitch));
             assert!(
                 poll(role).is_some(),
                 "{role:?} lost playback at frame {frame}"
@@ -61,8 +63,8 @@ fn session_swap_admission_blocks_active_takes_until_they_are_discarded() {
             },
         );
         assert_eq!(host::captured_frames(), 1);
-        assert!(recording_blocks_swap(false, host::roster_occupied()));
-        assert!(!recording_blocks_swap(true, host::roster_occupied()));
+        assert!(blocked(Requester::User));
+        assert!(!blocked(Requester::SavedCostume));
         assert_eq!(host::captured_frames(), 1);
 
         host::note_load();
@@ -83,8 +85,8 @@ fn session_swap_admission_keeps_owned_clip_reloads_available_but_blocks_ordinary
         Some(host::HomeWarp::Start { .. })
     ));
     assert!(host::previewing());
-    assert!(recording_blocks_swap(false, host::roster_occupied()));
-    assert!(!recording_blocks_swap(true, host::roster_occupied()));
+    assert!(blocked(Requester::User));
+    assert!(!blocked(Requester::Clip));
 
     host::warp_landed();
     tick(&f.root);
@@ -99,7 +101,7 @@ fn session_swap_admission_keeps_owned_clip_reloads_available_but_blocks_ordinary
     assert!(host::slot_start_mash(0, host::slot_take(0).unwrap(), 1)
         .unwrap()
         .is_some());
-    assert!(recording_blocks_swap(false, host::roster_occupied()));
+    assert!(blocked(Requester::User));
     assert_eq!(host::slot_control(false).unwrap().buttons, 1);
     assert!(host::slot_stop());
     assert!(!host::roster_occupied());

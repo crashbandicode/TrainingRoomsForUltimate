@@ -11,7 +11,7 @@ use crate::runtime::{game, published};
 use scene::session::{self, Departure};
 pub(crate) use scene::session::{Request, Session, PRACTICE};
 
-fn eligible() -> Option<Scene> {
+pub(super) fn eligible() -> Option<Scene> {
     let words = crate::runtime::lobby::game_mode::current().map(|m| crate::model::lobby_flag::Scene {
         initialized: m.initialized, mode: m.mode, melee: m.melee,
     });
@@ -23,7 +23,10 @@ fn eligible() -> Option<Scene> {
 pub(crate) fn poll(initialized_player: bool) {
     let before = PRACTICE.observe();
     let scene = eligible();
-    let present = scene.is_some() && unsafe { game::natives::fighter_entry(0) != 0 };
+    crate::runtime::features::stage_hazards::observe_mode(scene);
+    let same_swap = before.session().is_some_and(|s| Some(s.scene()) == scene)
+        && published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire);
+    let present = scene.is_some() && (same_swap || unsafe { game::natives::fighter_entry(0) != 0 });
     if let Some(end) = PRACTICE.sample(before, scene, present, initialized_player) {
         depart(end);
     }
@@ -36,7 +39,7 @@ pub(crate) fn player_destroyed() {
 }
 
 fn depart(end: Departure) {
-    crate::runtime::features::session::end();
+    crate::runtime::features::session::end(end.owner);
     PRACTICE.finish(end);
 }
 

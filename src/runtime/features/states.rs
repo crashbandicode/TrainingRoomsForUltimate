@@ -78,6 +78,12 @@ static DEPARTED: AtomicBool = AtomicBool::new(false);
 pub(super) fn end_practice() {
     DEPARTED.store(true, Ordering::Release);
     SESSION_ACTIVE.store(false, Ordering::Release);
+    SAVE_REQUEST.clear();
+    LOAD_REQUEST.clear();
+    quick_reset::clear();
+    preview::clear();
+    costume_restore::on_clear(None);
+    setups::retire_session();
     for flag in [&SAVE_IN_FLIGHT, &LOADING, &KILLING, &TEMPORARY] { flag.store(false, Ordering::Release); }
     BUFF_REQUEST.store(0, Ordering::Release);
     for cell in &BUFF_ACC { cell.store(0, Ordering::Release); }

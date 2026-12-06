@@ -45,6 +45,7 @@ pub(crate) mod session;
 pub mod state_effects;
 pub mod state_restore;
 pub mod states;
+mod native_loan;
 pub mod stage_hazards;
 #[cfg(feature = "diag")]
 pub mod tech_spike;

@@ -2561,6 +2561,7 @@ impl CameraRequests {
         if want { self.0.fetch_or(owner, Ordering::AcqRel); }
         else { self.0.fetch_and(!owner, Ordering::AcqRel); }
     }
+    pub fn clear(&self) { self.0.store(0, std::sync::atomic::Ordering::Release); }
     pub fn interrupt(&self) {
         self.request(INTERRUPTED, true);
     }

@@ -918,6 +918,7 @@ fn post_recording_effect(menu: &mut Menu, observed: Option<(u64, u64)>) {
     use crate::model::recording_menu::Effect;
     use crate::engine::rr_host;
 
+    let Some(origin) = rr_host::Work::current().filter(|w| Some(w.session) == menu_session()) else { return };
     let screens = menu.recording_mut();
     let selection = screens.selection();
     rr_host::publish_menu_role(selection.record_role);
@@ -930,7 +931,7 @@ fn post_recording_effect(menu: &mut Menu, observed: Option<(u64, u64)>) {
         }
         follow_recording_drill(menu);
     }
-    if version != rr_host::recording_version() {
+    if !origin.live() || version != rr_host::recording_version() {
         return;
     }
     if effect == Effect::RecordDrill {
@@ -952,7 +953,7 @@ fn post_recording_effect(menu: &mut Menu, observed: Option<(u64, u64)>) {
             crate::runtime::macros::replay_capture::delete_recording(&id);
             menu.recording_mut().set_recordings(crate::runtime::macros::replay_capture::recordings());
         }
-        effect => rr_host::post_effect_at(effect, Some(version)),
+        effect => rr_host::post_work_effect(origin, effect, version),
     }
 }
 

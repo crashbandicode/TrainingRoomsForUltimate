@@ -14192,7 +14192,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "3f76fe5b61dfd755e5e84f5248830d7de176584be65cfe2d6d770d66091ee397",
+   "dest_sha256": "af40eadc8dbe41cf0eb6c6352273a30aeb99a3e6dc302c19de966a7bceb5c9f2",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -16565,6 +16565,11 @@
      "old": "pub(super) fn request_owned_kind(role: Role, kind: u32, owner: Requester) -> bool {",
      "new": "pub(super) fn request_recording_kind(player: bool, kind: u32, owner: Requester) -> bool {\n    request_owned_kind(if player { Role::Player } else { Role::Cpu }, kind, owner)\n}\n\nfn request_owned_kind(role: Role, kind: u32, owner: Requester) -> bool {",
      "reason": "The recording mailbox identifies the role and the origin of its reload."
+    },
+    {
+     "old": "    let accepted = request_owned_kind(role, target, Requester::Clip);",
+     "new": "    let accepted = match role {\n        Role::Player => request_player_kind(target),\n        Role::Cpu => request_cpu_kind(target),\n    };",
+     "reason": "Bound late recording-page work and preview returns to the take revision and retain normal Mii Editor roster admission."
     }
    ]
   },
@@ -32876,7 +32881,7 @@
    "dest": "src/runtime/lobby/training/lobby.rs",
    "crate": "root",
    "src_sha256": "1b98ab33c03afaacea5620a2702f868253cb0fd8f68046ad3cd838d172c03d78",
-   "dest_sha256": "176bb9b9b3d23f9e4bff5feda0135f3a3c82b9d353314383e5e8ea5048704ca4",
+   "dest_sha256": "53c286735b91f259354396d1f9a4069341c26be5c8f880831108cf4757fbec0b",
    "edits": [
     {
      "old": "use {training_mod_consts::Action, crate::runtime::compat::consts::FighterId, training_mod_consts::LedgeOption, crate::engine::compat::menu::OnOff, crate::runtime::compat::menu::MENU};",
@@ -32967,6 +32972,16 @@
      "reason": "Toggle review: keep the ticket and the editor aligned at withdrawal, commit, and teardown",
      "old": "    if now != previous {\n        SEEN_ENTRIES.store(0, Ordering::Relaxed);\n        crate::runtime::features::cpu::set_lobby(now);\n        super::clear_session_state();\n        // The CPU's cached rolls start from the live menu, as after a Training reset.\n        super::cpu_rolls::request_all();\n        trace!(\n",
      "new": "    if now != previous {\n        SEEN_ENTRIES.store(0, Ordering::Relaxed);\n        crate::runtime::features::cpu::set_lobby(now);\n        super::clear_session_state(false);\n        // The CPU's cached rolls start from the live menu, as after a Training reset.\n        super::cpu_rolls::request_all();\n        trace!(\n"
+    },
+    {
+     "old": "            if decision.suspend_waiting {\n                super::named_macros::suspend_waiting();\n            }\n",
+     "new": "",
+     "reason": "Keep body-lease replacement separate from true lifetime retirement and route departure to its actual native owner."
+    },
+    {
+     "old": "        super::clear_session_state(false);\n        // The CPU's cached rolls start from the live menu, as after a Training reset.\n        super::cpu_rolls::request_all();",
+     "new": "        super::set_session_open(now);\n        if now { super::cpu_rolls::request_all(); }",
+     "reason": "Keep body-lease replacement separate from true lifetime retirement and route departure to its actual native owner."
     }
    ]
   },
@@ -32975,7 +32990,7 @@
    "dest": "src/runtime/lobby/training/practice.rs",
    "crate": "root",
    "src_sha256": "290e866742b0665a4d8b487a3c24f034adba166b43901e0bfd5e04a3769de49d",
-   "dest_sha256": "503c55346d2fae3f9c917986bc2e6c431018d3f6fc69f77808f0806b47ee4fac",
+   "dest_sha256": "87a680a290e7b795aa41d61cf3416a908710d9af8108ef887463e1b71566f22a",
    "edits": [
     {
      "old": "    common::try_get_battle_object(owner).is_some_and(|body|\n        body.module_accessor.as_ref().is_some_and(|module|\n            module.battle_object_id == owner && role(module).is_some()))",
@@ -33121,6 +33136,21 @@
      "old": "    crate::runtime::features::practice::retire_btt_scene();",
      "new": "    crate::runtime::scene::poll(false);",
      "reason": "Practice-session ownership, decision 2026-12-06."
+    },
+    {
+     "old": "    if owned || owner == 0 {\n        if super::lobby::is_waiting_scene() { super::named_macros::suspend_waiting(); }\n        if owner == 0 { depart_session(); } else { retire(); }\n    }",
+     "new": "    if owner == 0 { forget(); }\n    else if owned {\n        if super::lobby::is_waiting_scene() { super::named_macros::suspend_waiting(); }\n        retire();\n    }",
+     "reason": "Keep body-lease replacement separate from true lifetime retirement and route departure to its actual native owner."
+    },
+    {
+     "old": "    depart_session();\n}\n\nfn depart_session() {\n    clear_scenario_lease();\n    practice_policy::depart_session(\n        || { OWNED.lock().retire(); },\n        || super::clear_session_state(false),\n    );\n}",
+     "new": "    forget();\n}",
+     "reason": "Keep body-lease replacement separate from true lifetime retirement and route departure to its actual native owner."
+    },
+    {
+     "old": "use super::practice_policy::{self, Context, Entries, EntryLease};",
+     "new": "use super::practice_policy::{Context, Entries, EntryLease};",
+     "reason": "Keep body-lease replacement separate from true lifetime retirement and route departure to its actual native owner."
     }
    ]
   },

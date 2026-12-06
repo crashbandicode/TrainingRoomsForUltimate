@@ -130,7 +130,10 @@ pub(crate) fn arm_editor_return(fighters: [Option<u32>; 2]) {
 
 fn retry_editor_return(role: Role, kind: u32) -> bool {
     let Some(target) = EDITOR_RETURN.lock().observe(role as usize, kind) else { return false; };
-    let accepted = request_owned_kind(role, target, Requester::Clip);
+    let accepted = match role {
+        Role::Player => request_player_kind(target),
+        Role::Cpu => request_cpu_kind(target),
+    };
     if accepted {
         EDITOR_RETURN.lock().accepted(role as usize, target);
     }

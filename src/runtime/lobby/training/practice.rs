@@ -3,7 +3,7 @@
 use hos_lock::Mutex;
 use smash::{app::{self, lua_bind::*, BattleObjectModuleAccessor}, lib::lua_const::*};
 use {crate::runtime::compat::common, crate::engine::seams::native_fields};
-use super::practice_policy::{self, Context, Entries, EntryLease};
+use super::practice_policy::{Context, Entries, EntryLease};
 
 static OWNED: Mutex<EntryLease> = Mutex::new(EntryLease::new());
 
@@ -111,9 +111,10 @@ pub fn entry_departed(entry: usize, owner: u32) {
     super::named_macros::forget_stopped_entry(entry);
     super::tech::forget_hidden_entry(owner as usize);
     let owned = OWNED.lock().owns(entry);
-    if owned || owner == 0 {
+    if owner == 0 { forget(); }
+    else if owned {
         if super::lobby::is_waiting_scene() { super::named_macros::suspend_waiting(); }
-        if owner == 0 { depart_session(); } else { retire(); }
+        retire();
     }
 }
 
@@ -121,15 +122,7 @@ pub fn scene_departed() {
     crate::runtime::scene::poll(false);
     super::named_macros::forget_stopped_scene();
     super::tech::forget_hidden_scene();
-    depart_session();
-}
-
-fn depart_session() {
-    clear_scenario_lease();
-    practice_policy::depart_session(
-        || { OWNED.lock().retire(); },
-        || super::clear_session_state(false),
-    );
+    forget();
 }
 
 pub unsafe fn role(module: &BattleObjectModuleAccessor) -> Option<usize> {

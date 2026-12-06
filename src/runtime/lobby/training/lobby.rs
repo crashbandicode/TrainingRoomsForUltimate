@@ -127,9 +127,6 @@ pub fn update() {
         if let Some(mode) = current {
             // A native Training departure need not change lobby::active(). Drop
             // preview values and pending injection at the actual scene boundary.
-            if decision.suspend_waiting {
-                super::named_macros::suspend_waiting();
-            }
             crate::runtime::roster::character_roster::scene_changed(mode);
             super::practice::scene_departed();
             crate::runtime::lobby::practice_stage_request::depart();
@@ -152,9 +149,8 @@ pub fn update() {
     if now != previous {
         SEEN_ENTRIES.store(0, Ordering::Relaxed);
         crate::runtime::features::cpu::set_lobby(now);
-        super::clear_session_state(false);
-        // The CPU's cached rolls start from the live menu, as after a Training reset.
-        super::cpu_rolls::request_all();
+        super::set_session_open(now);
+        if now { super::cpu_rolls::request_all(); }
         trace!(
             "[LobbyPractice] active={} mode={:?}",
             now,

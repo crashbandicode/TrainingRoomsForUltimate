@@ -326,6 +326,8 @@ impl Work {
         Some(Self { session: crate::model::scene::session::PRACTICE.current()?, revision: revision() })
     }
 
+    pub fn stamp(self, value: u8) -> u64 { (u64::from(self.revision) << 8) | u64::from(value) }
+
     pub fn live(self) -> bool {
         crate::model::scene::session::PRACTICE.owns(self.session) && self.revision == revision()
     }
@@ -435,7 +437,7 @@ static CUT_PLAYER: AtomicBool = AtomicBool::new(false);
 static CUT_CPU: AtomicBool = AtomicBool::new(false);
 static MACHINE: Mutex<Option<Playback>> = Mutex::new(None);
 static BOOK: Mutex<Option<Box<HeldBook>>> = Mutex::new(None);
-type MenuEffect = (Option<(u64, u64)>, Effect);
+type MenuEffect = (Option<Work>, Option<(u64, u64)>, Effect);
 static MENU_EFFECT: Mutex<Option<MenuEffect>> = Mutex::new(None);
 static PREVIEW: AtomicU8 = AtomicU8::new(0);
 static ACTION_WATCH: hos_lock::Mutex<(u32, Watch)> = hos_lock::Mutex::new((0, Watch::new()));
@@ -909,13 +911,20 @@ pub fn post_effect(effect: Effect) {
     post_effect_at(effect, None);
 }
 
-pub fn post_effect_at(effect: Effect, expected: Option<(u64, u64)>) {
+#[cfg(test)]
+pub fn post_effect_at(effect: Effect, expected: Option<(u64, u64)>) { queue_effect(None, effect, expected); }
+
+pub fn post_work_effect(origin: Work, effect: Effect, expected: (u64, u64)) {
+    if origin.live() { queue_effect(Some(origin), effect, Some(expected)); }
+}
+
+fn queue_effect(origin: Option<Work>, effect: Effect, expected: Option<(u64, u64)>) {
     if expected.is_some_and(|version| version != recording_version()) {
         return;
     }
     if effect == Effect::RecordDrill { arm_drill_record(true); return; }
     if !matches!(effect, Effect::None) {
-        *lock(&MENU_EFFECT) = Some((expected, effect));
+        *lock(&MENU_EFFECT) = Some((origin, expected, effect));
     }
 }
 
@@ -1002,7 +1011,8 @@ pub fn reap_interrupted() {
     lock(&DRILL_ASK).take();
     lock(&PREVIEW_CLIP).take();
     *lock(&PREVIEW_ASK) = PreviewRequests::default();
-    lock(&MENU_EFFECT).take();
+    let mut menu = lock(&MENU_EFFECT);
+    if !menu.as_ref().is_some_and(|(origin, _, _)| origin.is_some_and(Work::live)) { menu.take(); }
     MAKE_ROLE.store(0, Ordering::Release);
     CLEAN_REVISION.store(generation, Ordering::Release);
 }
@@ -2473,7 +2483,8 @@ fn ask_drill(root: &Path, tick: &mut Tick) {
 }
 
 fn apply_menu(root: &Path, machine: &mut Playback, book: &Book, tick: &mut Tick) {
-    let Some((expected, effect)) = lock(&MENU_EFFECT).take() else { return };
+    let Some((origin, expected, effect)) = lock(&MENU_EFFECT).take() else { return };
+    if origin.is_some_and(|work| !work.live()) { return; }
     if expected.is_some_and(|version| version != recording_version()) {
         return;
     }
@@ -2944,7 +2955,7 @@ fn refresh_held(held: &mut Option<Box<HeldBook>>, root: &Path, chords: [bool; 2]
     }
     let preview = lock(&PREVIEW_ASK).start.as_ref().map(|start| (start.role, start.source.clone()));
     let make = lock(&MAKE_ASK).as_ref().map(|ask| (ask.role, ask.source.clone()));
-    let menu_make = lock(&MENU_EFFECT).as_ref().and_then(|(_, effect)| match effect {
+    let menu_make = lock(&MENU_EFFECT).as_ref().and_then(|(_, _, effect)| match effect {
         Effect::MakeCombo { source, .. } => Some((Role::Player, source.clone())),
         _ => None,
     });

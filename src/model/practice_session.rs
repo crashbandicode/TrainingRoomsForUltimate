@@ -56,7 +56,7 @@ impl Observation {
 
 /// Only the thread that closed admission receives this receipt. It finishes the
 /// synchronous end dispatch before any thread can open the next session.
-pub struct Departure { retiring: u64, next: u64 }
+pub struct Departure { pub owner: Session, retiring: u64, next: u64 }
 
 pub struct PracticeClock(AtomicU64);
 
@@ -110,14 +110,16 @@ impl PracticeClock {
             let phase = if Observation(word).session().is_some() { RETIRING | 1 } else { DESTROYED };
             Some((word & !MASK).wrapping_add(GENERATION) | phase)
         }).ok()?;
-        Observation(previous).session().map(|_| Departure {
+        Observation(previous).session().map(|owner| Departure {
+            owner,
             retiring: (previous & !MASK).wrapping_add(GENERATION) | RETIRING | 1,
             next: DESTROYED,
         })
     }
 
     fn end(&self, before: Observation, next: u64) -> Option<Departure> {
-        self.change(before, RETIRING).map(|retiring| Departure { retiring, next })
+        let owner = before.session()?;
+        self.change(before, RETIRING).map(|retiring| Departure { owner, retiring, next })
     }
 
     pub fn finish(&self, departure: Departure) {
@@ -147,6 +149,13 @@ impl Request {
         });
     }
 
+    pub fn post_if_empty(&self, clock: &PracticeClock, origin: Session, value: u8) {
+        let packed = origin.0 | (u64::from(value) << 3);
+        let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            (clock.owns(origin) && (word & !DATA) != origin.0).then_some(packed)
+        });
+    }
+
     pub fn peek(&self, clock: &PracticeClock) -> Option<u8> {
         let word = self.0.load(Ordering::Acquire);
         let origin = clock.current()?;
@@ -173,10 +182,10 @@ impl Default for Request {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activity {
-    Recording, Editors, Drills, Cpu, States, Games, GameSpeed, Input, Requests, Pilot, MatchReplayAndVault,
+    Recording, Editors, Drills, Cpu, States, Games, GameSpeed, Input, Requests, Pilot, StageLoad, MatchReplayAndVault,
 }
 
 impl Activity {
-    pub const ALL: [Self; 11] = [Self::Recording, Self::Editors, Self::Drills, Self::Cpu, Self::States,
-        Self::Games, Self::GameSpeed, Self::Input, Self::Requests, Self::Pilot, Self::MatchReplayAndVault];
+    pub const ALL: [Self; 12] = [Self::Recording, Self::Editors, Self::Drills, Self::Cpu, Self::States,
+        Self::Games, Self::GameSpeed, Self::Input, Self::Requests, Self::Pilot, Self::StageLoad, Self::MatchReplayAndVault];
 }

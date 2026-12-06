@@ -6,7 +6,12 @@ use super::{btt, btt_camera, chords, cpu, cpu_level, edge_juggle, egg_zone, game
 #[derive(Clone, Copy)]
 pub(crate) enum Reset { Passed, Destroyed, Waiting }
 
-pub(crate) fn end() {
+pub(crate) fn end(owner: crate::runtime::scene::Session) {
+    let owner_valid = match owner.scene() {
+        crate::model::scene::Scene::Training => crate::runtime::scene::is_native_training(),
+        crate::model::scene::Scene::Lobby => crate::runtime::scene::waiting_room_now(),
+    };
+    btt_camera::end_practice(owner_valid);
     for activity in Activity::ALL {
         match activity {
             Activity::Recording => crate::engine::rr_host::clear_playback(Clear::Session),
@@ -35,6 +40,7 @@ pub(crate) fn end() {
                 crate::runtime::ui::worker::push_reset();
             }
             Activity::Pilot => crate::runtime::p1::end_practice(),
+            Activity::StageLoad => super::stage_hazards::observe_mode(None),
             Activity::MatchReplayAndVault => {}
         }
     }

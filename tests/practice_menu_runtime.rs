@@ -1392,8 +1392,8 @@ fn actual_scene_exit_retires_btt_before_a_new_stage_can_reuse_its_layout() {
     assert!(native_departure.contains("scene::poll(false)"));
     assert!(item(&lease, "pub fn entry_departed(").contains("if owner == 0 { crate::runtime::scene::player_destroyed(); }"));
     let session = src("src/runtime/features/session.rs");
-    assert!(item(&session, "pub(crate) fn end()").contains("Activity::Games => {"));
-    assert!(item(&session, "pub(crate) fn end()").contains("practice::end_practice();"));
+    assert!(item(&session, "pub(crate) fn end(").contains("Activity::Games => {"));
+    assert!(item(&session, "pub(crate) fn end(").contains("practice::end_practice();"));
     assert!(item(&src("src/runtime/features/practice.rs"), "pub(super) fn end_practice()").contains("btt::retire_scene();"));
     let runtime = src("src/runtime/features/btt.rs");
     let pass = item(&runtime, "unsafe fn pass(");
