@@ -298,19 +298,20 @@ pub fn entry_departed(owner: u32) {
         role_adapter::entry_departed(cpu, owner);
         hide_cpu::publish(cpu);
     });
-    if owner == 0 { forget_player_position(); clear_taunts(); }
+    if owner == 0 { forget_player_position(); }
     if owner == 1 || owner == LOBBY_CPU_ENTRY as u32 { super::edge_juggle::practice_cpu::cpu_entry_departed(); }
 }
 
 /// Unconditional scene retirement, including when no save/record lease exists.
 pub fn scene_departed() {
+    let origin = crate::runtime::scene::PRACTICE.current();
     with(|cpu| {
         role_adapter::scene_departed(cpu);
         hide_cpu::publish(cpu);
     });
     hide_cpu::restore();
     forget_player_position();
-    clear_taunts(owner);
+    if let Some(owner) = origin { clear_taunts(owner); }
 }
 
 fn forget_player_position() {

@@ -1808,6 +1808,9 @@ pub unsafe fn on_destroy(entry: *const u8) {
         return;
     }
     let owner = read::<u32>(entry, 0xe0);
+    // The numeric role, entry lease and roster consumers below all belong to this destruction.
+    // A P1 on-init during native handback is retained and admitted after the full tail returns.
+    let _destructor = (owner == 0).then(|| crate::runtime::scene::PRACTICE.destructor_dispatch());
     if let Some(origin) = crate::runtime::scene::receipt() {
         crate::model::lra_reset::RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(owner);
     }

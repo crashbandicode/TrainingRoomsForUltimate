@@ -83,11 +83,16 @@ impl Drop for ResetDispatch<'_> {
 impl PracticeClock {
     pub const fn new() -> Self { Self { state: AtomicU64::new(CLOSED), resets: AtomicU64::new(0), destructions: AtomicU64::new(0) } }
 
+    /// Keep successor admission pending through every plugin cleanup in the original P1 entry destructor.
+    pub fn destructor_dispatch(&self) -> ResetDispatch<'_> {
+        self.resets.fetch_add(1, Ordering::AcqRel);
+        ResetDispatch(self)
+    }
+
     /// Departure still closes immediately. Only admission of the next owner waits for an already-executing
     /// reset to leave its shared model fields. A native initialization observed meanwhile is retained.
     pub fn reset_dispatch(&self, owner: Session) -> Option<ResetDispatch<'_>> {
-        self.resets.fetch_add(1, Ordering::AcqRel);
-        let guard = ResetDispatch(self);
+        let guard = self.destructor_dispatch();
         // Publish the new count into the clock's modification order before a later departure.
         (self.state.fetch_add(0, Ordering::AcqRel) == owner.0).then_some(guard)
     }

@@ -953,3 +953,31 @@ fn a_retiring_reset_cannot_clear_a_new_take_or_plan_and_the_first_p1_init_surviv
         if let Some(end) = clock.player_destroyed() { clock.finish(end); }
     }
 }
+
+#[test]
+fn p1_destruction_holds_the_new_entry_until_the_roster_tail_returns() {
+    use model::scene::{Scene, session::PracticeClock};
+    for scene in [Scene::Training, Scene::Lobby] {
+        let clock = PracticeClock::new();
+        clock.sample(clock.observe(), Some(scene), true, true);
+        let old = clock.current().unwrap();
+        let destructor = clock.destructor_dispatch();
+        let end = clock.player_destroyed().unwrap();
+        clock.sample(clock.observe(), Some(scene), true, true);
+        clock.finish(end);
+        assert!(clock.current().is_none(), "numeric role and lease cleanup still belongs to A");
+        clock.sample(clock.observe(), Some(scene), true, false);
+        assert!(clock.current().is_none(), "a poll during the roster cleanup cannot expose B");
+        drop(destructor);
+        let fresh = clock.current().expect("the first positive P1 init is admitted without another poll");
+        assert_ne!(old, fresh);
+    }
+    let src = include_str!("../src/runtime/roster/character_roster.rs");
+    let body = src.split_once("pub unsafe fn on_destroy(").unwrap().1.split_once("\n}").unwrap().0;
+    let acquire = body.find("let _destructor = (owner == 0).then(||").unwrap();
+    for tail in ["training::practice::entry_departed(", "body_bank::on_destroy(", "if practice_departure {",
+        "sources::scene_changed()", "character_items::scene_changed()"] {
+        assert!(acquire < body.find(tail).unwrap(), "the P1 lifetime includes {tail}");
+    }
+    assert!(!body.contains("drop(_destructor)"));
+}
