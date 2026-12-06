@@ -272,7 +272,7 @@ fn trap_review_climb_query_cannot_wait_on_the_cpu_or_read_the_menu_under_it() {
     let src = include_str!("../src/runtime/features/cpu.rs");
     let hook = body(src, "cpu_transition_term_hook");
     let from = hook.find("super::edge_juggle::trap_options(accessor)").unwrap();
-    let trap_branch = &hook[from..hook[from..].find("role_of(accessor)").unwrap() + from];
+    let trap_branch = &hook[from..hook[from..].find("owner.role()").unwrap() + from];
     assert!(!trap_branch.contains("with(|cpu|"), "trap ownership in the climb hook goes through blocking CPU.lock()");
     assert!(trap_branch.contains("return"), "a trap query must not fall through to ordinary blocking role lookup");
     let g = graph();
@@ -281,7 +281,10 @@ fn trap_review_climb_query_cannot_wait_on_the_cpu_or_read_the_menu_under_it() {
     let key = helper.key();
     let blocking = callgraph::lex("CPU.lock(");
     assert!(!helper.body.windows(blocking.len()).any(|w| w == blocking), "blocking CPU acquisition in {key}");
-    ordered(body(src, &helper.name), &["try_role_scene()", "natives::status_kind(accessor)", "CPU.try_lock()?", "role_adapter::role", "cpu.trap_transition_term"]);
+    ordered(body(src, &helper.name), &["try_role_scene()", "owner.accessor()?", "natives::status_kind(accessor)", "owner.accessor()?", "owner.decide", "role_adapter::role", "cpu.trap_transition_term"]);
+    let decision = &g.funcs[one(&g, "cpu::decide")].body;
+    let try_lock = callgraph::lex("CPU.try_lock()?");
+    assert!(decision.windows(try_lock.len()).any(|w| w == try_lock));
     let reach = reachable(&g, &key);
     assert!(!reach.contains("cpu::with") && !reach.contains("cpu::role_scene"), "trap answer reaches a blocking acquisition: {key}");
 }
@@ -291,7 +294,7 @@ fn the_ledge_query_reads_live_owed_before_locking_the_cpu() {
     let cpu = include_str!("../src/runtime/features/cpu.rs");
     ordered(body(cpu, "cpu_transition_term_hook"),
         &["let owed = crate::engine::rr_host::slot_owed();",
-            "with(|cpu| cpu.ledge_transition_term(key, status, term, original, owed))"]);
+            "owner.decide(|cpu|", "cpu.ledge_transition_term(key, status, term, original, owed)"]);
 }
 
 /// Step 2a: a settings publish (the menu worker's commit, the diag reload) only notes the roster's re-plan and the preload
