@@ -282,7 +282,7 @@ fn the_drills_run_in_a_waiting_room_against_the_first_training_partner() {
 
     let level = src("src/runtime/features/cpu_level.rs");
     let poll = item(&level, "fn poll_drill_locked(");
-    assert!(poll.contains("scene::practice_scene()"));
+    assert!(poll.contains("let scene = origin.scene();"));
     let partner = poll.find("step_drill_partner(").unwrap();
     let panel = poll.find("step_drill_panel(").unwrap();
     assert!(partner < panel);
@@ -410,9 +410,9 @@ fn lobby_practice_off_stops_the_drill_and_waits_for_the_partner() {
     assert!(item(&level, "pub(super) fn end_practice()").contains("DRILL_PARTNER_HELD.store(false, Ordering::Release)"));
     assert_eq!(level.matches("DRILL_PARTNER_HELD.store(").count(), 2);
     let poll = item(&level, "fn poll_drill_locked(");
-    let branch = &poll[poll.find("if scene.is_none() {").unwrap()..poll.find("let level =").unwrap()];
-    assert!(branch.contains("PartnerLease::new()"));
-    assert!(!branch.contains("set_behavior") && !branch.contains("write_unchecked"));
+    assert!(poll.contains("let scene = origin.scene();"));
+    let owner_check = updated.find("scene::receipt() != Some(origin)").unwrap();
+    assert!(owner_check < updated.find("poll_drill_locked(").unwrap());
 }
 
 #[test]
@@ -547,13 +547,14 @@ fn drill_cpu_behavior_between_ai_kinds_skips_the_native_pause() {
     let done = check + branch.find("return false;").expect("no pause");
     let pulse = step.find("state.drill_pause.pulse(").expect("stock pause fallback");
     assert!(direct < setter && setter < check && check < mirror && mirror < level);
+    assert!(step[setter..check].contains("if !live() { return false; }"));
     assert!(level < behavior && behavior < done && done < pulse);
     assert!(branch.contains("field::write_unchecked(entry, ENTRY_BEHAVIOR, control)"));
     let table = src("data/tables/rows_edge_juggle.ROWS.tsv");
     let row = table.lines().find(|line| line.starts_with("\"edge_juggle.ai_set_behavior\"")).unwrap();
     assert!(row.contains("\tSeamKind::Called\t"));
     let chords = src("src/runtime/features/chords.rs");
-    let injection = chords.find("if super::cpu_level::poll_drill(").expect("pause poll");
+    let injection = chords.find("if live() && super::cpu_level::poll_drill(origin, quiet) && live()").expect("pause poll");
     let body = &chords[injection..];
     let body = &body[..body.find("\n    }\n").unwrap()];
     assert!(body.contains("at.read_volatile() | chords::bit::PLUS"));
@@ -1632,4 +1633,16 @@ fn the_stale_moves_byte_belongs_to_the_incoming_live_training_menu() {
     let fixture = include_str!("support/session_stale_moves.rs")
         .replace("// NATIVE_TOGGLE", item(notices, "pub unsafe fn stale_moves_toggle("));
     super::roster_request_handoff::run_fixture("stale-moves-owner", &fixture);
+}
+
+#[test]
+fn cpu_rank_writes_require_the_issuing_practice_and_controller() {
+    let runtime = include_str!("../src/runtime/features/cpu_level.rs");
+    let rank = [
+        "struct CpuController {",
+        "unsafe fn cpu_controller(",
+        "unsafe fn apply_rank(",
+    ].map(|header| item(runtime, header)).join("\n");
+    let fixture = include_str!("support/session_cpu_rank_runtime.rs").replace("// CPU_LEVEL_RANK", &rank);
+    super::roster_request_handoff::run_fixture("session-cpu-rank", &fixture);
 }

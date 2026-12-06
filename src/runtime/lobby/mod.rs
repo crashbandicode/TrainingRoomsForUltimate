@@ -166,7 +166,7 @@ pub(crate) unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene:
             crate::runtime::roster::cycle_preload::on_frame(&mut *body);
             drop(_preload);
             // rc.6 CPU level: the session's notice and the CPUs' rank, after the roster's steps of this frame.
-            crate::runtime::features::cpu_level::frame();
+            crate::runtime::features::cpu_level::frame(origin);
         }
         // rc.8 game speed: the waiting-room practice's slot (nothing elsewhere; a record left from the practice is dropped
         // without a write).
