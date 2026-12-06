@@ -251,8 +251,9 @@ pub fn eggs_reset() {
 /// Player 1's pass (entry 0, Ice Climbers' Nana too) steps the run: the clock, the egg, its pills against the egg. It runs
 /// ahead of the visualizer's Off return, so it does not depend on Hitbox Visualization. Off, no run, an ended run and every
 /// other fighter make no game call.
-unsafe fn eggs_pass(fighter: usize) -> Option<()> {
-    let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Eggs);
+unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut Option<usize>) -> Option<()> {
+    let origin = actor.origin;
+    let capture = crate::runtime::bridge_state::PracticeCapture::in_session(Game::Eggs, Some(origin));
     let mut state = RUN.lock();
     let seed = EGG_START.swap(false, Ordering::AcqRel).then(seed);
     let bytes = EGG_LIVE.load(Ordering::Acquire).to_le_bytes();
@@ -275,22 +276,23 @@ unsafe fn eggs_pass(fighter: usize) -> Option<()> {
     }
     // V2.6: the CPU is hidden while a practice game runs and `CPU during a game` says Hide, unless it is the target
     // (`eggs::hides_cpu`). The CPU's body, its tag and its panel follow this one request (`cpu::hide::step`).
+    if scene::receipt() != Some(origin) { return None; }
     let armed = run.armed();
     EGG_ARMED.store(armed, Ordering::Release);
     EGG_FINISHED.store(armed && !Run::running(run), Ordering::Release);
-    super::hide_cpu::hide(super::tech::running() || eggs::hides_cpu(PRACTICE_HIDE_RUN.load(Ordering::Acquire), armed, run.cpu_target(), btt::running()));
+    super::hide_cpu::hide(origin, super::tech::running() || eggs::hides_cpu(PRACTICE_HIDE_RUN.load(Ordering::Acquire), armed, run.cpu_target(), btt::running()));
     if plan == eggs::Plan::Clear {
         streak.restart(false);
         super::notices::clear(NOTICE_ID);
     }
     if entry != 0 {
-        return eggs_cpu(run, streak, cpu_streak_dirty, fighter, entry);
+        return eggs_cpu(run, streak, cpu_streak_dirty, fighter, entry, origin, kept_cursor);
     }
     // Any menu over the game holds the clock: the plugin's, the game's own pause menu (the fighters' frames run on under
     // it: Eden wa-eggs-07bae4c1-1, E11) and the waiting room's busy native UI.
     let held = egg_input_held() || super::states::is_loading();
     (plan == eggs::Plan::Read).then_some(())?;
-    let at = Some(natives::fighter_accessor(fighter)).filter(|at| *at != 0)?;
+    let at = actor.accessor;
     let tick = run.keeper(at) && !held;
     #[cfg(feature = "diag")]
     {
@@ -299,11 +301,11 @@ unsafe fn eggs_pass(fighter: usize) -> Option<()> {
             crate::runtime::diag_log::diagnostic(format_args!("[Eggs] held={held} owners={:#x}", crate::runtime::published::input_owners().bits()));
         }
     }
-    let (top, hits, n, aerial, kind) = p1_read(at);
+    let (top, hits, n, aerial, kind) = p1_read(actor)?;
     let hits = &hits[..if held { 0 } else { n }];
     let before = streak.counts();
     let owner = if !held && !run.ended() {
-        super::btt_projectiles::sample(streak, at, hits.iter().any(|h| h.3 > 0.0), false)
+        super::btt_projectiles::sample(streak, actor, hits.iter().any(|h| h.3 > 0.0), false)
     } else {
         None
     };
@@ -414,11 +416,11 @@ unsafe fn eggs_pass(fighter: usize) -> Option<()> {
                 if held {
                     return None;
                 }
-                let helper = super::lockon::hit(at, 0, target, rule, aerial, projectiles).map(|(source, _)| source);
+                let helper = super::lockon::hit(origin, at, 0, target, rule, aerial, projectiles).map(|(source, _)| source);
                 source = helper;
                 eggs::other_break(grader, helper.is_some(), |deepest| {
                     let (projectile, depth) = super::btt_projectiles::hit(
-                        at,
+                        actor,
                         egg,
                         rule,
                         aerial,
@@ -449,6 +451,7 @@ unsafe fn eggs_pass(fighter: usize) -> Option<()> {
     // The fighter whose attack broke the egg freezes on contact, including a pending break.
     let broke = contact && run.melee();
     if let Some(frames) = broke.then(scene::facts).and_then(eggs::hitlag) {
+        if scene::receipt() != Some(origin) { return None; }
         let _ = natives::set_hit_stop_frame(at, frames, false);
     }
     capture.submit(|| run.practice_fields());
@@ -668,6 +671,8 @@ unsafe fn eggs_cpu(
     streak_dirty: &mut bool,
     fighter: usize,
     entry: i32,
+    origin: scene::Session,
+    kept_cursor: &mut Option<usize>,
 ) -> Option<()> {
     run.cpu_target().then_some(())?;
     let primary = [1, LOBBY_CPU_ENTRY][usize::from(scene::current()? == Scene::Lobby)];
@@ -729,20 +734,25 @@ unsafe fn eggs_cpu(
     eggs_cpu_diag(run, score, at, damage, stopped, moved);
     // The game turns the placed CPU's tag flag off in the air: while TR owns the placement and the body is shown, the CPU frame
     // wrapper writes it on again right after this pass (`hide_cpu::write_kept_cursor`).
-    super::hide_cpu::keep_cursor(fighter, eggs::keeps_cursor(moved, super::hide_cpu::hidden()));
+    if scene::receipt() != Some(origin) { return None; }
+    *kept_cursor = eggs::keeps_cursor(moved, super::hide_cpu::hidden()).then_some(at);
     let ([x, y], put) = moved?;
     state_natives::set_pos(at, &state_natives::Vector3f { x, y, z: 0.0 });
+    if scene::receipt() != Some(origin) { return None; }
     state_natives::clear_speed_all(at);
     let air = match put {
         eggs::Put::Hold => return Some(()),
         eggs::Put::Fresh(air) => {
-            state_natives::heal(at, -natives::damage(at, 0));
+            let damage = natives::damage(at, 0);
+            if scene::receipt() != Some(origin) { return None; }
+            state_natives::heal(at, -damage);
             air
         }
         eggs::Put::Land => false,
     };
     let name = ["FIGHTER_STATUS_KIND_WAIT", "FIGHTER_STATUS_KIND_FALL"][usize::from(air)];
     if let Some(status) = game::lua_const(lua_bind_hash(name)) {
+        if scene::receipt() != Some(origin) { return None; }
         state_natives::status_request(at, status);
     }
     Some(())
@@ -780,24 +790,79 @@ unsafe fn eggs_cpu_diag(run: &eggs::Run, before: u32, at: usize, damage: f32, st
 /// and its kind.
 pub(crate) type P1 = ([f32; 3], [eggs::Hit; hitbox::SLOTS as usize], usize, bool, i32);
 
-/// # Safety
-/// `at` is a live fighter's accessor.
-pub(crate) unsafe fn p1_read(at: usize) -> P1 {
-    let top = natives::joint_position(at, hash40("top"), &[0.0; 3]).unwrap_or_default();
-    let (hits, n) = object_hits(at);
-    let (aerial, kind) = (natives::status_kind(at) == eggs::ATTACK_AIR, natives::fighter_kind(at));
-    (top, hits, n, aerial, kind.unwrap_or(-1))
+/// Native fighter lifetime from the on-init hook, including linked bodies sharing entry 0.
+/// The optional projectile module-accessor row is unnecessary for an existing fighter's own frame.
+#[derive(Clone, Copy)]
+pub(super) struct CollisionFighter {
+    pub(super) origin: scene::Session,
+    pub(super) accessor: usize,
+    pub(super) life: FighterLife,
 }
 
-/// Native attack pills of a live fighter or article, independent of visualizer settings.
-pub(crate) unsafe fn object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
+impl CollisionFighter {
+    pub(super) unsafe fn capture(origin: scene::Session, accessor: usize) -> Option<Self> {
+        if accessor == 0 || scene::receipt() != Some(origin) { return None; }
+        let life = FIGHTER_GENERATIONS.stamp(natives::battle_object_id(accessor))?;
+        Some(Self { origin, accessor, life })
+    }
+
+    pub(super) unsafe fn collision_live(self) -> bool {
+        let issued = || scene::receipt() == Some(self.origin) && FIGHTER_GENERATIONS.is_current(self.life);
+        issued() && state_natives::object_is_active(self.life.id) && issued()
+            && natives::battle_object_id(self.accessor) == self.life.id
+    }
+}
+
+/// # Safety
+/// `at` is a live fighter's accessor.
+pub(super) unsafe fn p1_read(actor: CollisionFighter) -> Option<P1> {
+    use crate::model::state::read_while_current;
+    let at = actor.accessor;
+    let live = || actor.collision_live();
+    let top = read_while_current(&live, || natives::joint_position(at, hash40("top"), &[0.0; 3]))?.unwrap_or_default();
+    let (hits, n) = object_hits_for(at, &live);
+    let aerial = read_while_current(&live, || natives::status_kind(at))? == eggs::ATTACK_AIR;
+    let kind = read_while_current(&live, || natives::fighter_kind(at))?.unwrap_or(-1);
+    Some((top, hits, n, aerial, kind))
+}
+
+mod collision_attacks {
+    use super::{hitbox::AttackReader, GameAttacks};
+
+    pub(super) struct CollisionReader<'a> {
+        pub(super) attacks: GameAttacks,
+        pub(super) live: &'a dyn Fn() -> bool,
+    }
+
+    impl AttackReader for CollisionReader<'_> {
+        fn active(&mut self, slot: i32) -> bool {
+            (self.live)() && GameAttacks::active(&mut self.attacks, slot) && (self.live)()
+        }
+        fn data(&mut self, slot: i32) -> usize {
+            crate::model::state::read_while_current(self.live, || GameAttacks::data(&mut self.attacks, slot)).unwrap_or(0)
+        }
+        // The planner copies shape fields together after data(), before it calls another native.
+        fn read_f32(&mut self, at: usize) -> f32 { GameAttacks::read_f32(&mut self.attacks, at) }
+        fn read_u64(&mut self, at: usize) -> u64 { GameAttacks::read_u64(&mut self.attacks, at) }
+    }
+}
+
+unsafe fn collision_joint(at: usize, joint: u64, offset: &[f32; 3], live: &dyn Fn() -> bool) -> Option<[f32; 3]> {
+    crate::model::state::read_while_current(live, || natives::joint_position(at, joint, offset)).flatten()
+}
+
+pub(super) unsafe fn object_hits_for(at: usize, live: &dyn Fn() -> bool) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
     let (mut wants, mut len) = ([Sphere::NONE; 2 * hitbox::SLOTS as usize], 0);
-    hitbox::want_hitboxes(&mut GameAttacks(at), &mut wants, &mut len);
+    let mut reader = collision_attacks::CollisionReader { attacks: GameAttacks(at), live };
+    hitbox::want_hitboxes(&mut reader, &mut wants, &mut len);
     let mut hits = [eggs::Hit::default(); hitbox::SLOTS as usize];
-    let place = |s: &Sphere| natives::joint_position(at, s.joint, &s.pos);
-    let power = |slot| GameAttacks(at).read_f32(GameAttacks(at).data(slot) + layout::POWER);
+    let place = |s: &Sphere| collision_joint(at, s.joint, &s.pos, live);
+    let power = |slot| {
+        let data = reader.data(slot);
+        if data == 0 { 0.0 } else { reader.read_f32(data + layout::POWER) }
+    };
     let n = eggs::pills(&wants[..len], place, power, &mut hits);
-    (hits, n)
+    (hits, if live() { n } else { 0 })
 }
 
 use crate::engine::seams::native_fields as trace_fields;
@@ -871,36 +936,48 @@ unsafe fn trace_slot(at: usize, table: (usize, i32), slot: i32) -> Option<(usize
 
 /// Called only for an active slot below the checked native count.
 unsafe fn trace_data(at: usize, table: (usize, i32), slot: i32) -> Option<(usize, u8)> {
+    trace_data_for(at, table, slot, &|| true)
+}
+
+unsafe fn trace_data_for(at: usize, table: (usize, i32), slot: i32, live: &dyn Fn() -> bool) -> Option<(usize, u8)> {
+    if !live() { return None; }
     let data = natives::attack_data(at, slot);
-    if table.0.checked_add(slot as usize * 0x130)? != data || !trace_fields::object(data) { return None; }
+    if !live() || table.0.checked_add(slot as usize * 0x130)? != data || !trace_fields::object(data) { return None; }
     Some((data, u8::try_from(trace_fields::read::<u32>(data, 0x110)?).ok()?))
 }
 
-unsafe fn trace_pill(at: usize, data: usize) -> Option<eggs::Hit> {
+unsafe fn trace_pill_for(at: usize, data: usize, live: &dyn Fn() -> bool) -> Option<eggs::Hit> {
+    if !live() { return None; }
     let joint = trace_fields::read(data, layout::NODE)?;
-    let read = |offset| {
-        let xyz = core::array::from_fn(|i| trace_fields::read(data, offset + 4 * i).unwrap_or(f32::NAN));
-        natives::joint_position(at, joint, &xyz).filter(|pos| pos.iter().all(|x| x.is_finite()))
-    };
-    let a = read(layout::OFFSET)?;
-    let b = if trace_fields::read::<u8>(data, 0x73)? == 2 { read(layout::OFFSET2)? } else { a };
+    let xyz = |offset| core::array::from_fn(|i| trace_fields::read(data, offset + 4 * i).unwrap_or(f32::NAN));
+    // Finish reading this AttackData row before calling any joint getter.
+    let first = xyz(layout::OFFSET);
+    let second = (trace_fields::read::<u8>(data, 0x73)? == 2).then(|| xyz(layout::OFFSET2));
     let radius: f32 = trace_fields::read(data, layout::SIZE)?;
     let damage: f32 = trace_fields::read(data, layout::POWER)?;
+    let point = |offset| collision_joint(at, joint, offset, live).filter(|pos| pos.iter().all(|x| x.is_finite()));
+    let a = point(&first)?;
+    if !live() { return None; }
+    let b = if let Some(second) = second { let b = point(&second)?; if !live() { return None; } b } else { a };
     (radius.is_finite() && radius > 0.0 && damage.is_finite()).then_some(eggs::Hit(a, b, radius, damage))
 }
 
 /// New nested weapons use the validated slot count for unrestricted courses as well.
-pub(super) unsafe fn guarded_object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
+pub(super) unsafe fn guarded_object_hits(at: usize, current: &dyn Fn() -> bool) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
     let (mut hits, mut n) = ([eggs::Hit::default(); hitbox::SLOTS as usize], 0);
+    if !current() { return (hits, 0); }
     if let Some(table) = trace_table(at) {
+        let live = || current() && trace_table(at) == Some(table);
         for slot in 0..table.1 {
-            if let Some(pill) = trace_slot(at, table, slot).and_then(|(data, _)| trace_pill(at, data)) {
+            if !live() { return (hits, 0); }
+            if !natives::attack_is_attack(at, slot) { continue; }
+            if let Some(pill) = trace_data_for(at, table, slot, &live).and_then(|(data, _)| trace_pill_for(at, data, &live)) {
                 hits[n] = pill;
                 n += 1;
             }
         }
     }
-    (hits, n)
+    (hits, if current() { n } else { 0 })
 }
 
 unsafe fn prune_trace_writes(writes: &mut Writes) {
@@ -916,11 +993,21 @@ unsafe fn prune_trace_writes(writes: &mut Writes) {
 }
 
 unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f32)) -> bool {
+    trace_object_for(at, body, &|| true, visit)
+}
+
+unsafe fn trace_object_for(at: usize, body: bool, current: &dyn Fn() -> bool, visit: &mut dyn FnMut(TraceHit, f32)) -> bool {
+    if !current() { return false; }
     let Some(source) = trace_source(at) else { return false; };
+    let live = || current() && source.epoch == trace_receipt_epoch()
+        && state_natives::object_is_active(source.object) && current()
+        && smash::app::sv_battle_object::module_accessor(source.object) as usize == at && current();
+    if !live() { return false; }
     let Some(table) = trace_table(at) else { return !body; };
     let motion = natives::motion_kind(at);
+    if !live() { return false; }
     let frame = natives::motion_frame(at);
-    if !frame.is_finite() { return false; }
+    if !live() || !frame.is_finite() { return false; }
     let Some(execution) = TRACE_WRITES.get().and_then(Mutex::try_lock)
         .map(|mut writes| {
             prune_trace_writes(&mut writes);
@@ -929,9 +1016,11 @@ unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f3
     if execution == 0 { return false; }
     let mut complete = true;
     let mut stopped = None;
+    let table_live = || live() && trace_table(at) == Some(table);
     for slot in 0..table.1 {
+        if !table_live() { return false; }
         if !natives::attack_is_attack(at, slot) { continue; }
-        let Some((data, part)) = trace_data(at, table, slot) else {
+        let Some((data, part)) = trace_data_for(at, table, slot, &table_live) else {
             complete = false;
             continue;
         };
@@ -940,11 +1029,12 @@ unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f3
         }
         let result = (|| {
             let key = TRACE_WRITES.get().and_then(Mutex::try_lock)?.get(source, slot as u8, part, motion, execution)?;
-            let pill = trace_pill(at, data)?;
             let rehit = u16::try_from(trace_fields::read::<u32>(data, 0x78)?).unwrap_or(0);
+            let pill = trace_pill_for(at, data, &table_live)?;
             let stopped = *stopped.get_or_insert_with(|| {
                 !game::granted(crate::model::sites_pkg4::STOP_IS_STOP_OFFSET) || natives::is_stop(at)
             });
+            if !table_live() { return None; }
             Some(TraceHit {
                 key, object: source.object, execution, motion_frame: frame, pill,
                 rehit, stopped,
@@ -965,15 +1055,17 @@ pub(super) unsafe fn visit_btt_body_hits(owner: usize, mut visit: impl FnMut(Tra
     trace_object(owner, true, &mut |hit, _| visit(hit))
 }
 
-unsafe fn visit_trace_slots(owner: usize, include_body: bool, mut visit: impl FnMut(TraceHit, f32)) -> (bool, bool) {
-    if !(trace_needed() || projectile_receipts_needed()) || natives::module_accessor(0) != Some(owner) {
+unsafe fn visit_trace_slots(owner: usize, include_body: bool, current: &dyn Fn() -> bool, mut visit: impl FnMut(TraceHit, f32)) -> (bool, bool) {
+    if !(trace_needed() || projectile_receipts_needed()) || !current() || natives::module_accessor(0) != Some(owner) || !current() {
         return (false, false);
     }
-    let body_complete = !include_body || trace_object(owner, true, &mut visit);
+    let body_complete = !include_body || trace_object_for(owner, true, current, &mut visit);
+    if !current() { return (false, false); }
     let mut projectile_complete = true;
-    let walk = super::btt_projectiles::visit_articles(owner, true, true, &mut |_, at| {
-        projectile_complete &= trace_object(at, false, &mut visit);
-        false
+    let walk = super::btt_projectiles::visit_articles(owner, true, true, current, &mut |_, at, article_live| {
+        if !current() { return true; }
+        projectile_complete &= trace_object_for(at, false, article_live, &mut visit);
+        !current()
     });
     (body_complete, projectile_complete && walk.is_some())
 }
@@ -1067,8 +1159,8 @@ fn trace_phase_end(phase: &str, complete: bool) {
     crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] phase={phase} tick={tick} sample=end complete={complete}"));
 }
 
-unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SETS]) {
-    if scene::current().is_none() { return; }
+unsafe fn sample_target_trace(queued: &[Option<QueuedFighter>; hitbox::FIGHTER_SETS], origin: Option<scene::Session>) {
+    let Some(origin) = origin.filter(|s| scene::receipt() == Some(*s)) else { return };
     let keyed = trace_needed();
     let attempt = super::btt::post_sim_attempt().or_else(egg_post_sim_attempt).filter(|_| projectile_receipts_needed());
     if !keyed && attempt.is_none() {
@@ -1079,19 +1171,20 @@ unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SE
         }
         return;
     }
-    let capture = super::target_trace::wants_sample();
+    let capture = super::target_trace::sample_status();
     #[cfg(not(feature = "diag"))]
-    if !capture && attempt.is_none() { return; }
+    if capture.is_none() && attempt.is_none() { return; }
     let Some(owner) = natives::module_accessor(0) else { return; };
-    if !queued.iter().flatten().any(|&(_, at)| at == owner) { return; }
-    let Some(source) = trace_source(owner) else {
-        if capture { super::target_trace::sample(0, &[]); }
-        return;
-    };
-    if !queued.contains(&Some((source.object, owner))) {
-        if capture { super::target_trace::sample(0, &[]); }
+    let Some(&fighter) = queued.iter().flatten().find(|fighter| fighter.origin == origin && fighter.accessor == owner && fighter.trace_owned())
+        else { return; };
+    if !fighter.trace_player_live() {
+        if let Some(capture) = capture { super::target_trace::sample(fighter, capture, None); }
         return;
     }
+    let Some(source) = trace_source(owner).filter(|s| s.object == fighter.life.id && s.epoch == fighter.trace_epoch) else {
+        if let Some(capture) = capture { super::target_trace::sample(fighter, capture, None); }
+        return;
+    };
     #[cfg(feature = "diag")]
     trace_phase_begin(owner, "overlay");
     // The walk visits the fighter before projectiles. Reserve room for both
@@ -1100,11 +1193,11 @@ unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SE
     let mut len = 0;
     let mut body = 0;
     let (body_complete, projectile_complete) = visit_trace_slots(
-        owner, capture || (cfg!(feature = "diag") && keyed), |hit, _frame| {
+        owner, capture.is_some() || (cfg!(feature = "diag") && keyed), &|| fighter.trace_player_live(), |hit, _frame| {
             #[cfg(feature = "diag")]
             trace_log("overlay", hit.object, hit.key, true, _frame);
             let is_body = hit.object == source.object;
-            if capture || (attempt.is_some() && !is_body) {
+            if capture.is_some() || (attempt.is_some() && !is_body) {
                 if let Some(slot) = hits.get_mut(len) { *slot = hit; }
                 len += 1;
                 body += usize::from(is_body);
@@ -1114,18 +1207,15 @@ unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SE
     let complete = body_complete && projectile_complete;
     #[cfg(feature = "diag")]
     trace_phase_end("overlay", complete);
-    if let Some(attempt) = attempt {
+    if let Some(attempt) = attempt.filter(|_| fighter.trace_player_live()) {
         let stamp = PostSimStamp { source, attempt, tick: trace_tick() };
         let n = len - body;
         let end = body + n.min(trace_hit::POST_SIM_HITS);
         publish_btt_projectiles(stamp, &hits[body..end], projectile_complete && n <= trace_hit::POST_SIM_HITS);
     }
-    if capture {
-        if !complete || len > trace_hit::POST_SIM_HITS {
-            super::target_trace::sample(0, &[]);
-        } else {
-            super::target_trace::sample(owner, &hits[..len]);
-        }
+    if let Some(capture) = capture {
+        let hits = if complete && len <= trace_hit::POST_SIM_HITS { Some(&hits[..len]) } else { None };
+        super::target_trace::sample(fighter, capture, hits);
     }
 }
 
@@ -1253,7 +1343,28 @@ struct OverlaySample {
 // SAFETY: zero is a valid value of every field; the compiler rejects this initializer otherwise.
 static BOARD: Mutex<OverlaySample> = Mutex::new(unsafe { core::mem::zeroed() });
 static SAMPLE: AtomicU32 = AtomicU32::new(0);
-static FIGHTERS: Mutex<[Option<(u32, usize)>; hitbox::FIGHTER_SETS]> =
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct QueuedFighter {
+    pub(super) origin: scene::Session,
+    pub(super) life: FighterLife,
+    pub(super) accessor: usize,
+    pub(super) trace_epoch: u32,
+}
+
+impl QueuedFighter {
+    pub(super) fn trace_owned(self) -> bool {
+        scene::PRACTICE.owns(self.origin) && self.trace_epoch == trace_receipt_epoch()
+    }
+
+    pub(super) unsafe fn trace_player_live(self) -> bool {
+        self.trace_owned() && FIGHTER_GENERATIONS.is_current(self.life) && scene::receipt() == Some(self.origin)
+            && natives::module_accessor(0) == Some(self.accessor)
+            && self.trace_owned() && FIGHTER_GENERATIONS.is_current(self.life)
+            && natives::battle_object_id(self.accessor) == self.life.id
+    }
+}
+
+static FIGHTERS: Mutex<[Option<QueuedFighter>; hitbox::FIGHTER_SETS]> =
     Mutex::new([None; hitbox::FIGHTER_SETS]);
 
 /// The renderer can hold its last board while projecting. A fighter frame never waits on it.
@@ -1406,11 +1517,16 @@ pub(super) unsafe fn trace_preview_shift(frame: super::target_trace::CameraFrame
     let mut bounds = frame.bounds;
     // Include the feet and allow clearance for costume mesh around hurt parts.
     bounds.include_capsule(frame.root, frame.root, 4.0);
-    let mut reader = hitbox::GameHurt { accessor: player, load: mem_load };
+    let live = || super::target_trace::camera_frame_current(&frame);
+    let mut reader = hitbox::GameHurt { accessor: player, load: |at, out: &mut [u8]| {
+        if live() { mem_load(at, out); } else { out.fill(0); }
+    } };
     let mut complete = true;
     let parts = hitbox::hurt_parts(&mut reader, false, |_, shape, _| {
-        let a = natives::joint_position(player, shape.joint, &shape.a);
-        let b = shape.b.map_or(a, |offset| natives::joint_position(player, shape.joint, &offset));
+        let joint = |offset: [f32; 3]| crate::model::state::read_while_current(&live,
+            || natives::joint_position(player, shape.joint, &offset)).flatten();
+        let a = joint(shape.a);
+        let b = shape.b.map_or(a, joint);
         if let (Some(a), Some(b)) = (a, b) {
             if a.into_iter().chain(b).all(f32::is_finite) && shape.size.is_finite() {
                 bounds.include_capsule(a, b, shape.size + 4.0);
@@ -1419,9 +1535,9 @@ pub(super) unsafe fn trace_preview_shift(frame: super::target_trace::CameraFrame
         }
         complete = false;
     });
-    if parts == 0 || !complete { return None; }
+    if parts == 0 || !complete || !live() { return None; }
     let half = hud_half()?;
-    let project = |world| project_to_canvas(world, half);
+    let project = |world| crate::model::state::read_while_current(&live, || project_to_canvas(world, half)).flatten();
     #[cfg(feature = "diag")]
     crate::runtime::diag_log::enqueue_diagnostic(format_args!(
         "[TargetTrace] frame-camera-observed cursor={} bounds={:?}", frame.cursor, bounds.projected_now(&project),
@@ -1462,13 +1578,14 @@ pub unsafe fn fighter_screen_anchors(name: &[u8]) -> Option<[Option<FighterScree
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; called on the UI job thread inside the tick.
-pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, mut course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>) {
+pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, mut course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>, origin: Option<crate::runtime::scene::Session>) {
     use crate::model::panes as p;
     use crate::runtime::ui::{pane, tick};
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
     let Ok(scene) = overlay_layout_scene(name) else { return };
+    if crate::runtime::scene::receipt() != origin { return; }
     let active = scene.is_some();
     if layout.is_null() {
         return;
@@ -1520,14 +1637,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
     let mut cache = ORB_PANES.lock();
     let registrations = tick::REGISTRATIONS.load(Ordering::Acquire);
     if !active {
-        // Review HB-1: the waiting layout outlives its practice request (and Training's layout can tick outside
-        // Training), and the orb container sits outside the plugin host `tick` hides. Hide what the last tick showed,
-        // but only in the layout those panes belong to: another layout's cached panes may be gone.
-        if cache.layout == layout as usize && cache.registrations == registrations && cache.container != 0 {
-            let shown = cache.shown;
-            write_tick(&mut cache, [orbs::pane_tick(0, shown[0]), orbs::pane_tick(0, shown[1])]);
-            write_eggs(&mut cache, &[], #[cfg(feature = "diag")] None);
-        }
+        hide_layout_orbs(&mut cache, layout as usize, registrations);
         return;
     }
     let on = SETTING.load(Ordering::Acquire) && !zone_wizard && !trace;
@@ -1608,7 +1718,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
         if let Some(at) = marks.pointer {
             pointer(at);
         }
-        let hide = super::hide_cpu::draw_hide();
+        let hide = super::hide_cpu::draw_hide(origin);
         let combat = board.as_ref().filter(|_| on).map(|sample| &sample.board);
         // Hitboxes and grabs take the panes first. Uncertain snapshots yield no fighter panes this tick.
         let bits = SHOWN.load(Ordering::Acquire);
@@ -1728,6 +1838,20 @@ pub(super) unsafe fn observe_placement_extent(stage: i32, blast: [[f32; 2]; 2]) 
 }
 
 /// Show one cap or band picture (`target`, 0 when the layout lacks it) at `at`, `size` (width, height), turned by `rot`.
+pub(crate) unsafe fn retire_layout_orbs(layout: *mut skyline::nn::ui2d::Layout) {
+    let Some(mut cache) = ORB_PANES.try_lock() else { return };
+    hide_layout_orbs(&mut cache, layout as usize, crate::runtime::ui::tick::REGISTRATIONS.load(Ordering::Acquire));
+}
+
+unsafe fn hide_layout_orbs(cache: &mut OrbPanes, layout: usize, registrations: u32) {
+    if cache.layout == layout && cache.registrations == registrations && cache.container != 0
+        && (cache.shown != [0; 2] || cache.egg.1 != [0; 3]) {
+        let shown = cache.shown;
+        write_tick(cache, [orbs::pane_tick(0, shown[0]), orbs::pane_tick(0, shown[1])]);
+        write_eggs(cache, &[], #[cfg(feature = "diag")] None);
+    }
+}
+
 unsafe fn write_pane(target: usize, at: [f32; 2], size: [f32; 2], rot: f32, color: [u8; 4]) {
     use crate::runtime::ui::pane;
     let target = target as *mut skyline::nn::ui2d::Pane;
@@ -1880,13 +2004,15 @@ static CLEAR_ARTICLES: AtomicBool = AtomicBool::new(false);
 /// article that is gone (its id inactive or now another object's), or whose attack, grab and wind ended, is forgotten.
 /// `sv_battle_object` as `cpu_pilot` uses it.
 unsafe fn draw_articles(
+    origin: scene::Session,
     board: &mut Board,
     articles: &mut orbs::Articles,
     owners: &[usize],
     #[cfg(feature = "diag")] article_signatures: &mut [(u32, u64); 8],
 ) -> u32 {
+    if scene::receipt() != Some(origin) { return 0; }
     articles.clear_evicted(board);
-    let hide = super::hide_cpu::draw_hide();
+    let hide = super::hide_cpu::draw_hide(Some(origin));
     let wind = shown(legend::WINDBOXES);
     let hurt = shown(legend::ARTICLE_HURTBOXES) && matches!(scene::current(), Some(Scene::Training));
     let (mut dropped, mut budget) = (0, hitbox::ARTICLE_HURT_BATCH);
@@ -1927,7 +2053,8 @@ unsafe fn draw_articles(
         }
     }
     for (id, key) in articles.tracked().into_iter().filter(|t| t.0 != 0) {
-        let live = smash::app::sv_battle_object::is_active(id) && smash::app::sv_battle_object::module_accessor(id) as usize == key;
+        if scene::receipt() != Some(origin) { return dropped; }
+        let live = article_is_current(origin, id, key);
         // `key` is the live article's accessor (checked above); the natives check their own grants. Tracked: its set.
         let Some((set, attacking)) = articles.track(id, key, Some(board), false) else { continue };
         let place = |s: &Sphere| sphere_world_position(key, s);
@@ -1944,11 +2071,12 @@ unsafe fn draw_articles(
                 #[cfg(feature = "diag")]
                 stats::article_hurt(id, key, len, cut);
             }
+            let read_owner = || sample_article_owner(origin, id, key, || hide.owner(|| natives::team_owner_id(key)));
             let extras = orbs::Extras {
                 lr: shown(legend::ANGLES).then(|| natives::lr(key)),
                 areas: &areas[..found],
                 hurt: &hurts[..len],
-                owner: hide.owner(|| article_owner(id, key)),
+                owner: Some(&read_owner),
             };
             let kept = orbs::article_pass(board, set, (id, key), natives::status_kind(key), &mut GameAttacks(key), place, extras);
             *attacking = found != 0 || set.spheres().any(|s| s.key >> 24 != hitbox::KIND_ARTICLE_HURT);
@@ -1963,13 +2091,23 @@ unsafe fn draw_articles(
     dropped
 }
 
-/// The combat owner of a validated live item or weapon, when it is still a live fighter.
-pub(crate) unsafe fn article_owner(id: u32, key: usize) -> Option<u32> {
-    if !matches!(id >> 28, 1 | 4) {
-        return None;
+unsafe fn article_is_current(origin: scene::Session, id: u32, key: usize) -> bool {
+    key != 0 && scene::receipt() == Some(origin) && state_natives::object_is_active(id)
+        && scene::receipt() == Some(origin) && smash::app::sv_battle_object::module_accessor(id) as usize == key
+        && scene::receipt() == Some(origin)
+}
+
+unsafe fn sample_article_owner(origin: scene::Session, id: u32, key: usize, read: impl FnOnce() -> Option<u32>) -> orbs::ArticleOwner {
+    orbs::live_owner_id(|| article_is_current(origin, id, key), || matches!(id >> 28, 1 | 4).then(read).flatten(),
+        |owner| state_natives::object_is_active(owner))
+}
+
+/// The input grader only consumes positive ownership; an absent owner or a revoked sample gives it no fighter.
+pub(crate) unsafe fn article_owner(origin: scene::Session, id: u32, key: usize) -> Option<u32> {
+    match sample_article_owner(origin, id, key, || natives::team_owner_id(key)) {
+        orbs::ArticleOwner::Live(owner) => owner,
+        orbs::ArticleOwner::Departed => None,
     }
-    let owner = natives::team_owner_id(key)?;
-    (owner >> 28 == 0 && state_natives::object_is_active(owner)).then_some(owner)
 }
 
 /// *Frame data colours* (spots-3): what this fighter's hitboxes launch, by which they rank: its own damage multiplier (the smash charge) and
@@ -1992,28 +2130,32 @@ unsafe fn fighter_launch(accessor: usize) -> crate::model::spots::Launch {
 ///
 /// # Safety
 /// `fighter` is the fighter object the game just ran a frame of.
-pub unsafe fn frame(fighter: usize) {
+pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>, kept_cursor: &mut Option<usize>) {
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
     let _scope = HookScope::enter_hook(HookId::HitboxFrame);
-    super::egg_zone::frame(fighter);
-    eggs_pass(fighter);
+    let Some(origin) = origin.filter(|s| scene::receipt() == Some(*s)) else { return };
     let accessor = natives::fighter_accessor(fighter);
-    if accessor == 0 {
-        return;
-    }
+    if accessor == 0 { return; }
+    let Some(life) = FIGHTER_GENERATIONS.stamp(natives::battle_object_id(accessor)) else { return };
+    let queued = QueuedFighter { origin, life, accessor, trace_epoch: trace_receipt_epoch() };
+    let collision = CollisionFighter { origin, accessor, life };
+    super::egg_zone::frame(fighter);
+    if scene::receipt() != Some(origin) || !FIGHTER_GENERATIONS.is_current(life) { return; }
+    eggs_pass(fighter, collision, kept_cursor);
+    if !scene::PRACTICE.owns(origin) || !FIGHTER_GENERATIONS.is_current(life) { return; }
     #[cfg(feature = "diag")]
     if trace_needed() && natives::module_accessor(0) == Some(accessor) && trace_source(accessor).is_some() {
         trace_phase_begin(accessor, "fighter");
         let (body_complete, projectile_complete) = visit_trace_slots(
-            accessor, true, |hit, frame| trace_log("fighter", hit.object, hit.key, true, frame),
+            accessor, true, &|| queued.trace_player_live(), |hit, frame| trace_log("fighter", hit.object, hit.key, true, frame),
         );
         trace_phase_end("fighter", body_complete && projectile_complete);
     }
-    let id = (*(accessor as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
+    if !scene::PRACTICE.owns(origin) || !FIGHTER_GENERATIONS.is_current(life) { return; }
     if let Some(mut fighters) = FIGHTERS.try_lock() {
-        let object = Some((id, accessor));
+        let object = Some(queued);
         if !fighters.contains(&object) {
             if let Some(slot) = fighters.iter_mut().find(|slot| slot.is_none()) {
                 *slot = object;
@@ -2054,7 +2196,8 @@ unsafe fn perfect_visualizer_height(player: usize) -> Option<f32> {
 
 /// The one game-thread sampling point for combat geometry and the practice discs.
 /// The HUD projects the completed sample with the current camera.
-unsafe fn sample_overlay() {
+unsafe fn sample_overlay(origin: Option<scene::Session>) {
+    if scene::receipt() != origin { return; }
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
@@ -2066,7 +2209,7 @@ unsafe fn sample_overlay() {
     }
     let queued = std::mem::take(&mut *fighters);
     drop(fighters);
-    sample_target_trace(&queued);
+    sample_target_trace(&queued, origin);
     let sample_id = SAMPLE.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
     let Some(mut sample) = BOARD.try_lock() else { return };
     let Some(mut store) = STORE.try_lock() else { return };
@@ -2085,8 +2228,9 @@ unsafe fn sample_overlay() {
     let mut owners = [0; hitbox::FIGHTER_SETS];
     let mut owner_count = 0;
     for (slot, object) in queued.into_iter().enumerate() {
-        let Some((id, accessor)) = object else { continue };
-        let Some(life) = FIGHTER_GENERATIONS.stamp(id) else { continue };
+        let Some(QueuedFighter { life, accessor, origin, .. }) = object else { continue };
+        if !FIGHTER_GENERATIONS.is_current(life) || !scene::PRACTICE.owns(origin) { continue; }
+        let id = life.id;
         if !state_natives::object_is_active(id)
             || smash::app::sv_battle_object::module_accessor(id) as usize != accessor
         {
@@ -2114,8 +2258,9 @@ unsafe fn sample_overlay() {
         }
         sample_fighter(&mut store, board, accessor, life, enabled);
     }
-    if owner_count != 0 {
+    if let Some(owner) = origin.filter(|s| owner_count != 0 && scene::receipt() == Some(*s)) {
         let _ = draw_articles(
+            owner,
             board,
             &mut articles,
             &owners[..owner_count],
@@ -2385,9 +2530,10 @@ pub unsafe fn hitbox_rebound_hook(accessor: usize, rebound: bool) {
 /// BattleObjectManager's last simulation phase updates the live object models before sampling.
 #[skyline::hook(offset = sites_hitbox::OVERLAY_PROCESS_END_OFFSET)]
 unsafe fn overlay_process_end_hook(context: usize) {
+    let origin = scene::receipt();
     call_original!(context);
     let _scope = HookScope::enter_hook(HookId::HitboxFrame);
-    sample_overlay();
+    sample_overlay(origin);
     if scene::current().is_some() {
         TRACE_TICK.fetch_add(1, Ordering::Relaxed);
     }

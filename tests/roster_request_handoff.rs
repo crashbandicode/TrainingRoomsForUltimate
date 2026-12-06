@@ -30,14 +30,14 @@ fn player_receipt_checks_the_derived_control_and_the_protected_union() {
 #[test]
 fn selector_receipts_preserve_control_on_bank_switches_and_for_parked_owners() {
     let selector = include_str!("../src/runtime/mii/mii_selector_native.rs");
-    for phase in ["pub(crate) unsafe fn publication_in(", "pub(crate) unsafe fn completed("] {
+    for phase in ["pub(super) unsafe fn publication_in(", "pub(crate) unsafe fn completed("] {
         let guard = block(selector, phase);
         assert!(guard.contains("source.is_none()"), "{phase}");
         assert!(guard.contains("role_owner::expected_control(before.control, before.binding.owner, &before.descriptor, descriptor)?"), "{phase}");
         assert!(guard.contains("else { before.control }"), "{phase}");
         assert!(guard.contains("now.control == control") && guard.contains("now.protected == before.protected"), "{phase}");
     }
-    assert!(block(selector, "pub(crate) unsafe fn publication_in(")
+    assert!(block(selector, "pub(super) unsafe fn publication_in(")
         .contains("phase == PublicationPhase::Reload && source.is_none()"));
 }
 
@@ -50,18 +50,43 @@ fn generic_cpu_ready_uses_the_same_selector_as_the_ordinary_cpu() {
 }
 
 #[test]
+fn both_warm_mii_writers_keep_the_original_raw_mode_after_g() {
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let player = block(include_str!("../src/runtime/mii/mii_ordinary_native.rs"), "pub(super) unsafe fn bank_publish(");
+    let cpu = block(include_str!("../src/runtime/mii/mii_ordinary_cpu_native.rs"), "pub(super) unsafe fn bank_publish(");
+    let selector = include_str!("../src/runtime/mii/mii_selector_native.rs");
+    let selector_lock = block(selector, "pub(super) unsafe fn publication_in(");
+    fn span<'a>(source: &'a str, first: &str, after: &str) -> &'a str {
+        let begin = source.find(first).unwrap();
+        let end = source[begin..].find(after).unwrap() + begin;
+        &source[begin..end]
+    }
+    assert!(cpu.contains("ExpectedMutation::None, Some((owned,bank.token)))"));
+    let fixture = include_str!("support/mii_warm_mode.rs")
+        .replace("// BOUND_IN_MODE", block(roster, "unsafe fn bound_in_mode("))
+        .replace("// PLAYER_LOCK", span(player, "check(owned.permits(bank.token) && owned.bound_in_mode", "let now=current_locked"))
+        .replace("// PLAYER_WRITE", span(player, "check(owned.bound_in_mode(bank.token),\"bank publication issuing actor/mode retired before write", "drop(registry)"))
+        .replace("// CPU_SELECTOR_LOCK", span(selector_lock, "let warm_live", "// A bank switch publishes"))
+        .replace("// CPU_NATIVE_WRITE", span(cpu, "check(owned.bound_in_mode(bank.token)", "drop(registry)"))
+        .replace("// CPU_WRITER_IMPL", block(selector, "impl PublicationGuard {"));
+    run_fixture("mii-warm-mode", &fixture);
+}
+
+#[test]
 fn cold_reload_costume_writer_requires_a_staged_change_and_valid_row() {
-    let reload = block(
-        include_str!("../src/runtime/roster/character_roster.rs"),
-        "unsafe fn reload_at_pose(",
-    );
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let reload = [
+        block(roster, "struct ReloadOwner {"), block(roster, "impl ReloadOwner {"),
+        block(roster, "struct OwnedReloadPose {"), block(roster, "unsafe fn reload_at_pose("),
+        block(roster, "unsafe fn prepare_visible_reload("), block(roster, "unsafe fn issue_visible_reload("),
+    ].join("\n");
     let writer = block(
         include_str!("../src/runtime/roster/presentation.rs"),
         "pub(super) unsafe fn publish_costume(",
     );
     let model = include_str!("../src/model/mii/role_owner.rs");
     let fixture = include_str!("support/form_receipt_writer.rs")
-        .replace("// RELOAD_WRITER", reload)
+        .replace("// RELOAD_WRITER", &reload)
         .replace("// ROW_WRITER", &writer.replace("pub(super)", "pub(crate)"))
         .replace("// MODEL", &[
             block(model, "pub(crate) fn costume_row_allowed("),
@@ -69,6 +94,45 @@ fn cold_reload_costume_writer_requires_a_staged_change_and_valid_row() {
             block(model, "pub fn expected_control("),
         ].join("\n"));
     run_fixture_with_flags("form-receipt-writer", &fixture, &["-C", "debug-assertions=no"]);
+}
+
+#[test]
+fn published_costume_keys_require_the_issuing_practice_and_native_owner() {
+    let source = include_str!("../src/runtime/roster/identity_view.rs");
+    let model = include_str!("../src/model/swap/identity_view.rs");
+    let model = &model[model.find("/// R.O.B.").unwrap()
+        ..model.find("/// The per-body costume a selector copy must produce.").unwrap()];
+    let declaration = |seam| source.lines().find(|line| line.starts_with(seam)).unwrap();
+    let ledger = include_str!("../src/runtime/roster/r_handle.rs");
+    let native_dispatch = [
+        ledger.lines().find(|line| line.starts_with("const RELEASE_KIND:")).unwrap(),
+        ledger.lines().find(|line| line.starts_with("const RELEASE_KEY:")).unwrap(),
+        block(ledger, "unsafe fn execute("),
+    ].join("\n");
+    let g68 = include_str!("../src/runtime/roster/g68_step.rs");
+    let g68 = &g68[g68.find("use core::sync::atomic").unwrap()
+        ..g68.find("pub(crate) fn install_hook(").unwrap()];
+    let g68 = g68.replace("use skyline::hooks::InlineCtx;", "use super::{skyline, InlineCtx};")
+        .replace("#[skyline::hook(offset = 0x17e87ac, inline)]\n", "");
+    let production = [
+        declaration("const OWNER_TABLE:"), declaration("const OWNERS:"),
+        declaration("static BASE:"), declaration("static VIEWS:"),
+        block(source, "struct View {"), block(source, "impl View {"),
+        block(source, "fn object("), block(source, "unsafe fn word("),
+        block(source, "unsafe fn header("), block(source, "unsafe fn native_owner("),
+        block(source, "unsafe fn published("), block(source, "unsafe fn region("),
+        block(source, "unsafe fn rekey("), block(source, "fn reg_w("),
+        block(source, "fn reg_x("), block(source, "unsafe fn acquire("),
+        block(source, "unsafe fn release("), block(source, "pub(crate) unsafe fn publish("),
+    ].join("\n");
+    let publish_adapter = "unsafe fn publish_body(origin: scene::Session, r: usize, kind: u32) { publish(origin, r, kind); }";
+    let fixture = include_str!("support/resource_identity_receipt.rs")
+        .replace("// IDENTITY_MODEL", model)
+        .replace("// IDENTITY_PRODUCTION", &production)
+        .replace("// PUBLISH_ADAPTER", publish_adapter)
+        .replace("// NATIVE_DISPATCH", &native_dispatch)
+        .replace("// NATIVE_G68_STEP", &g68);
+    run_fixture("resource-identity-receipt", &fixture);
 }
 
 fn replace_once(template: String, marker: &str, replacement: &str) -> String {
@@ -102,7 +166,7 @@ fn derived_type<'a>(source: &'a str, name: &str) -> &'a str {
 }
 
 // Find the Rust function body without counting braces inside strings or comments.
-fn block<'a>(source: &'a str, marker: &str) -> &'a str {
+pub(super) fn block<'a>(source: &'a str, marker: &str) -> &'a str {
     assert_eq!(
         source.matches(marker).count(),
         1,
@@ -439,7 +503,11 @@ impl Role {
     run_fixture("roster-request-handoff", &fixture);
 }
 
-fn run_fixture(label: &str, fixture: &str) {
+pub(super) fn native_read_guard() -> &'static str {
+    block(include_str!("../src/model/state/mod.rs"), "pub fn read_while_current<")
+}
+
+pub(super) fn run_fixture(label: &str, fixture: &str) {
     run_fixture_with_flags(label, fixture, &[]);
 }
 
@@ -459,17 +527,21 @@ fn run_fixture_with_flags(label: &str, fixture: &str, flags: &[&str]) {
         .unwrap();
     assert!(
         compiled.status.success(),
-        "actual roster fragments did not compile: {}",
+        "actual runtime fragments did not compile: {}",
         String::from_utf8_lossy(&compiled.stderr)
     );
     let run = Command::new(&binary)
         .args(["--test-threads=1", "--nocapture"])
         .output()
         .unwrap();
-    print!("{}", String::from_utf8_lossy(&run.stdout));
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    print!("{stdout}");
+    assert!(stdout.lines().any(|line| line.strip_prefix("running ").and_then(|s| s.split_whitespace().next())
+        .and_then(|n| n.parse::<usize>().ok()).is_some_and(|n| n > 0)), "{label} ran zero nested tests: {stdout}");
     assert!(
         run.status.success(),
-        "{label} regression failed:\n{}\n{}",
+        "{label} regression failed ({}):\n{}\n{}",
+        run.status,
         String::from_utf8_lossy(&run.stdout),
         String::from_utf8_lossy(&run.stderr)
     );
@@ -482,15 +554,22 @@ fn only_the_own_install_clear_preserves_the_editor() {
     let training = include_str!("../src/runtime/lobby/training/mod.rs");
     let recorder = include_str!("../src/runtime/features/recorder.rs");
     assert!(block(training, "pub(crate) fn clear_session_state(keep_clip:").contains("clear_session_state_for(keep_clip, None)"));
-    assert!(block(training, "pub(crate) fn clear_session_state_for(").contains("recorder::session_clear(keep_clip)"));
+    assert!(block(training, "pub(crate) fn clear_session_state_for(").contains("recorder::session_clear(origin, keep_clip)"));
     assert!(block(recorder, "pub fn session_clear(").contains("named_macros::clear_session(keep_clip)"));
     for (production, sites) in [
         (include_str!("../src/runtime/roster/character_roster.rs"), 1),
         (include_str!("../src/runtime/mii/mii_ordinary_player.rs"), 2),
         (include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"), 2),
     ] {
-        let clears: Vec<_> = production.lines().filter(|l| l.contains("training::clear_session_state(") || l.trim_start().starts_with("clear_roster_session(")).collect();
-        assert_eq!(clears.len(), sites);
+        let clears: Vec<_> = production.lines().filter(|line| {
+            let line = line.trim_start();
+            line.contains("training::clear_session_state(")
+                || (line.contains("clear_roster_session(") && !line.starts_with("fn clear_roster_session("))
+        }).collect();
+        assert_eq!(clears.len(), sites, "each warm and cold dispatch retains its clear");
+        if sites == 2 {
+            assert!(clears.iter().any(|line| line.contains("if owned.permits(track.token) { clear_roster_session(")));
+        }
         assert!(clears.iter().all(|l| l.contains("roster_requests::owns_install(") || l.contains("clear_roster_session(")));
         if production.contains("fn clear_roster_session(") {
             assert!(block(production, "fn clear_roster_session(").contains("clear_session_state_for(!saved && super::roster_requests::owns_install(player, kind)"));
@@ -598,9 +677,13 @@ fn dropped_and_refused_clip_tickets_show_their_own_notices() {
 fn saved_costume_and_drill_borrow_use_owned_look_requests() {
     let roster = include_str!("../src/runtime/roster/character_roster.rs");
     let save = block(roster, "fn request_saved_costume(");
-    let drill = block(roster, "fn request_practice_cpu(");
+    let drill = block(roster, "fn request_practice_cpu_in(");
+    assert!(drill.contains("scope(Role::Cpu).filter(|s| s.session == session)"));
     assert!(save.contains("FighterLook::exact(kind, costume)"));
     assert!(save.contains("Requester::SavedCostume"));
+    assert!(save.contains("scope(role).filter(|scope| scope.session == origin)"));
+    let costume = include_str!("../src/runtime/features/states/costume_restore.rs");
+    assert!(costume.contains("roster::request_saved_costume(pending.origin,"));
     assert!(drill.contains("Requester::Practice"));
     assert!(block(roster, "enum Selection").contains("Direct(FighterLook)"));
     for adapter in [
@@ -671,4 +754,43 @@ fn original_and_repeated_partner_transitions() {
             .replace("ROLE_CPU", if label == "cpu" { "true" } else { "false" });
         run_fixture(label, &fixture);
     }
+}
+
+#[test]
+fn waiting_hud_writes_keep_the_issuing_pane_and_pre_p1_loader() {
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let portrait = include_str!("../src/runtime/mii/mii_hud_portrait.rs");
+    let mut fixture = include_str!("support/waiting_hud_receipts.rs").to_owned();
+    for (marker, source, items) in [
+        ("// ICON_LOADER", roster, &[
+            "struct WaitingIconLoader {", "impl WaitingIconLoader {", "unsafe fn waiting_icon_loader(",
+            "unsafe fn load_local_waiting_icons(", "unsafe fn load_online_waiting_icons(",
+            "unsafe fn preload_waiting_icons(",
+        ][..]),
+        ("// WAITING_PORTRAIT", portrait, &["unsafe fn bind_target(", "unsafe fn waiting_uv("][..]),
+    ] {
+        let selected = items.iter().map(|item| block(source, item)).collect::<Vec<_>>().join("\n");
+        fixture = fixture.replace(marker, &selected);
+    }
+    run_fixture("waiting-hud-receipts", &fixture);
+}
+
+#[test]
+fn clip_browser_release_status_needs_the_issuing_actor() {
+    let named = include_str!("../src/runtime/macros/named_macros.rs");
+    let browser = include_str!("../src/runtime/macros/replay_capture.rs");
+    let practice = include_str!("../src/runtime/lobby/training/practice.rs");
+    let mut fixture = include_str!("support/browser_panel_release_receipts.rs").to_owned();
+    for (marker, source, items) in [
+        ("// NAMED_PANEL", named, &["unsafe fn panel_actor_live(", "pub unsafe fn hold_panel_fighter("][..]),
+        ("// CLIP_BROWSER", browser, &["pub(super) unsafe fn browser_needs_native_update("][..]),
+        ("// PANEL_LOOKUP", practice, &[
+            "pub unsafe fn panel_entry_in(", "unsafe fn native_entry_while(", "pub(crate) unsafe fn role_in_while(",
+        ][..]),
+    ] {
+        let selected = items.iter().map(|item| block(source, item)).collect::<Vec<_>>().join("
+");
+        fixture = fixture.replace(marker, &selected);
+    }
+    run_fixture("clip-browser-release-receipt", &fixture);
 }

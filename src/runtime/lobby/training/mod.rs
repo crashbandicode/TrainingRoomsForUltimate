@@ -11,7 +11,7 @@ pub(crate) mod lobby;
 pub(crate) mod practice;
 
 /// The fork's `training::named_macros`: package 4's named-macro runtime (the waiting-room side the carried lobby and roster files call
-/// is `suspend_waiting`, `resume_waiting`, `suspended`, `forget_stopped_entry`, `forget_stopped_scene`, `waiting_scene_changed`).
+/// is `suspend_waiting`, `resume_waiting`, `suspended`, `forget_stopped_entry`, `waiting_scene_changed`).
 pub(crate) use crate::runtime::macros::named_macros;
 
 /// The fork's `tech` module as the lobby names it: package 2's CPU state drops the hidden-tech record of a departed body.
@@ -72,9 +72,10 @@ pub(crate) fn session_open() -> bool {
 pub(crate) fn clear_session_state(keep_clip: bool) { clear_session_state_for(keep_clip, None); }
 
 pub(crate) fn clear_session_state_for(keep_clip: bool, saved: Option<(usize, u32, u8)>) {
+    let origin = crate::runtime::scene::receipt();
     crate::runtime::features::cpu::scene_departed();
     crate::runtime::features::states::clear_session(saved);
-    crate::runtime::features::recorder::session_clear(keep_clip);
+    crate::runtime::features::recorder::session_clear(origin, keep_clip);
     crate::runtime::features::egg_zone::reset();
     SESSION_OPEN.store(crate::runtime::scene::lobby_active(), Ordering::Release);
 }

@@ -20,6 +20,16 @@ pub struct PlaybackState {
 }
 
 impl PlaybackState {
+    pub fn bits(self) -> u8 {
+        u8::from(self.running) | (u8::from(self.owed) << 1) | (u8::from(self.recording) << 2)
+            | (u8::from(self.standby) << 3) | (u8::from(self.queued) << 4)
+    }
+
+    pub fn from_bits(bits: u8) -> Self {
+        Self { running: bits & 1 != 0, owed: bits & 2 != 0, recording: bits & 4 != 0,
+            standby: bits & 8 != 0, queued: bits & 16 != 0 }
+    }
+
     /// A playback has possession of the CPU's inputs now.
     pub const fn possesses_cpu(&self) -> bool {
         self.running && !self.recording

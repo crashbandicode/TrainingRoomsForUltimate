@@ -107,6 +107,7 @@ pub fn entry_id(role: FighterId) -> i32 {
 /// Called before input processing and UI dispatch. Cleanup only touches plugin state;
 /// do not roll Smash RNG, dereference departing fighters or request a game status here.
 pub fn update() {
+    let origin = crate::runtime::scene::PRACTICE.current().filter(|s| s.scene() == crate::model::scene::Scene::Lobby);
     let current = game_mode::current();
     let observed = current.map(|mode| crate::model::lobby_flag::Scene {
         initialized: mode.initialized,
@@ -127,7 +128,7 @@ pub fn update() {
     };
     RELEASING.store(releasing, Ordering::Release);
     if stop {
-        crate::runtime::features::edge_juggle::stop_for_release();
+        crate::runtime::features::edge_juggle::stop_for_release(origin);
     }
     let (next, decision) = crate::model::lobby_flag::step(crate::model::lobby_flag::released_clock(clock, releasing), observed, practice_on);
     if decision.scene_changed {

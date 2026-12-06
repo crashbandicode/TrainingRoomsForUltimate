@@ -1,7 +1,7 @@
 //! Training and waiting-room practice adapter for the edge and juggle games: the opponent is entry 1 or the first
 //! training partner. No additional game hooks.
 use std::fmt::Write;
-use std::sync::atomic::{AtomicBool, AtomicI8, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use hos_lock::{Mutex, Published};
 
@@ -39,7 +39,7 @@ pub(in crate::runtime) mod practice_cpu;
 #[path = "edge_juggle/saved.rs"]
 pub(in crate::runtime) mod saved;
 use crate::model::notify::DEFAULT_COLOR;
-use crate::model::practice_games::best_time;
+use crate::model::practice_games::{best_time, Game};
 use crate::model::practice_state::CpuView;
 use crate::model::settings::Snapshot;
 use crate::model::storage::FixedPath;
@@ -104,17 +104,17 @@ static CONFIG: Published<Config> = Published::new(Config {
 });
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static P1_BUTTONS: AtomicU32 = AtomicU32::new(0);
-static START: AtomicU8 = AtomicU8::new(0);
+static START: scene::Request = scene::Request::new();
 static ENGINE_ACTIVE: AtomicBool = AtomicBool::new(false);
-static RESTART: AtomicU8 = AtomicU8::new(0);
+static RESTART: scene::Request = scene::Request::new();
 static OPEN: AtomicBool = AtomicBool::new(false);
 static BACK: AtomicBool = AtomicBool::new(false);
-static TRAP_REACH: AtomicI8 = AtomicI8::new(0);
-static TRAP_LIVE: AtomicBool = AtomicBool::new(false);
+static TRAP_REACH: scene::Request = scene::Request::new();
+static TRAP_LIVE: scene::Request = scene::Request::new();
 
-fn clear_trap_publication() {
-    TRAP_REACH.store(0, Ordering::Release);
-    TRAP_LIVE.store(false, Ordering::Release);
+fn clear_trap_publication(origin: scene::Session) {
+    TRAP_REACH.clear_for(origin);
+    TRAP_LIVE.clear_for(origin);
 }
 
 struct Engine {
@@ -130,10 +130,12 @@ struct Engine {
     bests: [Option<(BestKey, u32)>; 24],
     streaks: [Option<(BestKey, u32)>; 24],
     held_cpu: Option<CpuBody>,
-    /// The picker’s hold on the CPU at its picked start (`placement::preview`).
+    /// The picker’s hold on the CPU at its picked start (`placement::hold_at`).
     preview: Option<CpuPreview>,
+    preview_body: Option<placement::Actor>,
     rng: Rng,
 }
+static SLEEP: placement::SleepLoan = placement::SleepLoan::new();
 static ENGINE: Mutex<Engine> = Mutex::new(Engine {
     run: None,
     kept: [None; 3],
@@ -144,6 +146,7 @@ static ENGINE: Mutex<Engine> = Mutex::new(Engine {
     streaks: [None; 24],
     held_cpu: None,
     preview: None,
+    preview_body: None,
     rng: Rng::new(0),
 });
 
@@ -300,26 +303,35 @@ pub fn publish(snapshot: &Snapshot) {
     });
 }
 
-pub fn start(edit: bool) {
-    clear_trap_publication();
-    if let Some(drill) = wanted() {
-        OPPONENT.publish(CONFIG.read().opponent[drill as usize]);
-    }
+pub(super) fn start(origin: scene::Session, game: Game, edit: bool) {
+    let Some(drill) = Drill::from_game(game) else { return; };
+    // Keep admission of the next practice behind this short set of shared model writes.
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return; };
+    clear_trap_publication(origin);
+    OPPONENT.publish(CONFIG.read().opponent[drill as usize]);
     super::cpu_level::drill_started();
     P1_BUTTONS.store(0, Ordering::Release);
-    RESTART.store(0, Ordering::Release);
-    START.store(if edit { 2 } else { 1 }, Ordering::Release);
+    RESTART.clear_for(origin);
+    START.post(&scene::PRACTICE, origin, if edit { 2 } else { 1 });
+}
+
+fn pending_start(origin: scene::Session) -> Option<u8> {
+    START.peek_for(&scene::PRACTICE, origin)
+}
+
+fn take_start(origin: scene::Session, expected: u8) -> bool {
+    START.take_if(&scene::PRACTICE, |posted| posted == expected && scene::PRACTICE.owns(origin)).is_some()
 }
 
 pub fn menu_opened() {
-    clear_trap_publication();
+    if let Some(origin) = crate::runtime::ui::worker::menu_session() { clear_trap_publication(origin); }
     OPEN.store(true, Ordering::Release);
     notices::clear(NOTICE);
 }
 
 /// Stop from the menu worker lowers the bit; the next frame retires the run.
-pub fn stopped() {
-    clear_trap_publication();
+pub fn stopped(origin: scene::Session) {
+    clear_trap_publication(origin);
     published::WIZARDS.set_up(Kind::DrillStart, false);
 }
 
@@ -335,9 +347,9 @@ pub(super) enum Restart {
     Loaded,
 }
 
-pub(super) fn restart(cause: Restart) {
+pub(super) fn restart(origin: scene::Session, cause: Restart) {
     if practice::active().and_then(Drill::from_game).is_some() {
-        RESTART.fetch_max(cause as u8, Ordering::AcqRel);
+        RESTART.post_max(&scene::PRACTICE, origin, cause as u8);
     }
 }
 
@@ -394,8 +406,8 @@ pub(crate) fn holds_partner() -> bool {
     wanted().is_some() || ENGINE_ACTIVE.load(Ordering::Acquire) || super::cpu_level::partner_held() || practice_cpu::restoring()
 }
 
-pub(crate) fn stop_for_release() {
-    clear_trap_publication();
+pub(crate) fn stop_for_release(origin: Option<scene::Session>) {
+    if let Some(origin) = origin { clear_trap_publication(origin); }
     if let Some(drill) = wanted() { practice::finish(drill.game()); }
 }
 
@@ -409,7 +421,7 @@ pub(super) fn stock_level() -> Option<u8> {
 
 pub(super) fn cpu_selection() -> Option<u32> {
     let drill = wanted()?;
-    if START.load(Ordering::Acquire) == 0 {
+    if START.peek(&scene::PRACTICE).is_none() {
         if let Some(engine) = ENGINE.try_lock() {
             if let Some(run) = engine.run.as_ref().filter(|run| run.drill == drill) {
                 return run.opponent.fighter;
@@ -444,8 +456,9 @@ pub unsafe fn controls_cpu(accessor: usize) -> bool {
 }
 
 /// The Ledge options of the running Ledge Trap, for the body it controls.
-pub(super) unsafe fn trap_options(accessor: usize) -> Option<Weights<10>> {
-    (TRAP_LIVE.load(Ordering::Acquire) && wanted() == Some(Drill::LedgeTrap) && controls_cpu(accessor))
+pub(super) unsafe fn trap_options(origin: scene::Session, accessor: usize) -> Option<Weights<10>> {
+    (TRAP_LIVE.peek_for(&scene::PRACTICE, origin) == Some(1) && wanted() == Some(Drill::LedgeTrap)
+        && controls_cpu(accessor) && scene::receipt() == Some(origin))
         .then(|| CONFIG.read().trap_options)
 }
 
@@ -453,8 +466,10 @@ pub(super) unsafe fn trap_inactive(accessor: usize) -> bool {
     wanted() == Some(Drill::LedgeTrap) && controls_cpu(accessor)
 }
 
-pub(super) fn reach_pad(buttons: u32) -> Option<Correction> {
-    trap::reach_pad(TRAP_REACH.load(Ordering::Acquire), buttons)
+pub(super) fn reach_pad(origin: scene::Session, buttons: u32) -> Option<Correction> {
+    let toward = TRAP_REACH.peek_for(&scene::PRACTICE, origin)? as i8;
+    if scene::receipt() != Some(origin) { return None; }
+    trap::reach_pad(toward, buttons)
 }
 
 pub(super) fn suspends_cpu_settings(key: FighterKey) -> bool {
@@ -633,23 +648,25 @@ impl StockPad {
     }
 }
 
-pub(super) unsafe fn ai_correction(ai: usize, accessor: usize, stock: StockPad) -> Correction {
-    let buttons = stock.buttons;
+pub(super) unsafe fn ai_correction(origin: scene::Session, ai: usize, accessor: usize, stock: StockPad) -> Correction {
     if !INSTALLED.load(Ordering::Acquire)
         || OPEN.load(Ordering::Acquire)
         || published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire)
         || states::is_loading()
         || states::buff_hold()
-        || START.load(Ordering::Acquire) != 0
+        || pending_start(origin).is_some()
     {
         return Correction::default();
     }
-    if let Some(reach) = controls_cpu(accessor).then(|| reach_pad(buttons)).flatten() {
+    let Some(actor) = placement::Actor::from_live_accessor(origin, accessor) else { return Correction::default(); };
+    let buttons = stock.buttons;
+    if let Some(reach) = controls_cpu(accessor).then(|| reach_pad(origin, buttons)).flatten() {
         return reach;
     }
     let Some(mut engine) = ENGINE.try_lock() else {
         return Correction::default();
     };
+    if !actor.live() { return Correction::default(); }
     let Some(run) = engine.run.as_mut().filter(|run| wanted() == Some(run.drill)) else {
         return Correction::default();
     };
@@ -686,14 +703,17 @@ pub(super) unsafe fn ai_correction(ai: usize, accessor: usize, stock: StockPad) 
         return run.rounds.trap().pad(hanging, toward, buttons);
     }
     match run.opponent.mode {
-        Mode::Drill(DrillId::Zoom) => return run.zoom.zoom_pad(accessor, buttons),
+        Mode::Drill(DrillId::Zoom) => return run.zoom.zoom_pad(accessor, buttons, &|| actor.live()),
         Mode::Cpu(_) => return Correction::default(),
         Mode::Perfect => {}
     }
-    let status = natives::status_kind(accessor);
-    let Some(p1) = natives::module_accessor(0) else {
-        return Correction::default();
-    };
+    use crate::model::state::read_while_current;
+    let cpu_live = || actor.live();
+    let Some(status) = read_while_current(&cpu_live, || natives::status_kind(accessor)) else { return Correction::default(); };
+    let Some(player) = read_while_current(&cpu_live, || natives::module_accessor(0)).flatten()
+        .and_then(|at| placement::Actor::from_live_accessor(origin, at)) else { return Correction::default(); };
+    let bodies = PerfectBodies { player, cpu: actor };
+    let p1 = player.accessor;
     if run.drill == Drill::Juggler {
         let reflect = konst(C::StatusDamageFlyReflectD);
         let previous = std::mem::replace(&mut run.last_cpu_status, status);
@@ -765,7 +785,7 @@ pub(super) unsafe fn ai_correction(ai: usize, accessor: usize, stock: StockPad) 
         if !airborne_recovery(accessor, status) {
             return Correction::default();
         }
-        return recovery_pad(run, p1, ai, accessor, position, stock);
+        return recovery_pad(run, bodies, ai, position, stock);
     }
     let player = [natives::pos_x(p1), natives::pos_y(p1)];
     let correction = air_hit_recovery(run, player, accessor, position, status);
@@ -778,7 +798,7 @@ pub(super) unsafe fn ai_correction(ai: usize, accessor: usize, stock: StockPad) 
     }
     let air = konst(C::SituationAir);
     if air != UNRESOLVED && natives::situation_kind(accessor) == air {
-        let correction = landing_dodge(run, p1, accessor, status, buttons);
+        let correction = landing_dodge(run, bodies, status, buttons);
         if correction != Correction::default() {
             return stock.observe(
                 correction, PerfectRule::ReactDodge, run, run.threat.trigger_frame(), run.reaction.frames().into(),
@@ -938,16 +958,30 @@ unsafe fn air_hit_recovery(
     }
 }
 
-/// P1's current attack: its motion once the status shows it, the raw input before that.
-unsafe fn player_attack(p1: usize) -> (Option<u64>, i32) {
-    let input = P1_BUTTONS.load(Ordering::Acquire);
-    let status = natives::status_kind(p1);
-    let attack = perfect::attack_key(status, input, || natives::motion_kind(p1), konst);
-    (attack, status)
+#[derive(Clone, Copy)]
+struct PerfectBodies {
+    player: placement::Actor,
+    cpu: placement::Actor,
 }
 
-unsafe fn landing_dodge(run: &mut Run, p1: usize, cpu: usize, cpu_status: i32, buttons: u32) -> Correction {
-    let (attack, status) = player_attack(p1);
+impl PerfectBodies {
+    unsafe fn both_fighters_live(self) -> bool { self.player.live() && self.cpu.live() }
+}
+
+/// P1's current attack: its motion once the status shows it, the raw input before that.
+unsafe fn player_attack(bodies: PerfectBodies) -> Option<(Option<u64>, i32)> {
+    use crate::model::state::read_while_current;
+    let live = || bodies.both_fighters_live();
+    let input = P1_BUTTONS.load(Ordering::Acquire);
+    let p1 = bodies.player.accessor;
+    let status = read_while_current(&live, || natives::status_kind(p1))?;
+    let attack = read_while_current(&live, || perfect::attack_key(status, input, || natives::motion_kind(p1), konst))?;
+    Some((attack, status))
+}
+
+unsafe fn landing_dodge(run: &mut Run, bodies: PerfectBodies, cpu_status: i32, buttons: u32) -> Correction {
+    let (p1, cpu) = (bodies.player.accessor, bodies.cpu.accessor);
+    let Some((attack, status)) = player_attack(bodies) else { return Correction::default(); };
     if attack.is_none() && status != konst(C::StatusWait) {
         run.threat = ThreatClock::default();
         return Correction::default();
@@ -955,7 +989,7 @@ unsafe fn landing_dodge(run: &mut Run, p1: usize, cpu: usize, cpu_status: i32, b
     let escape = konst(C::TermContEscapeAir);
     let can_dodge = escape != UNRESOLVED && natives::is_enable_transition_term(cpu, escape);
     let contact = if attack.is_some() && can_dodge {
-        let Some(contact) = attack_reaches_core(p1, cpu) else {
+        let Some(contact) = attack_reaches_core(bodies) else {
             return Correction::default();
         };
         contact || (falling(cpu_status) && startup_dodge::covers_contact(p1, cpu, status))
@@ -1000,21 +1034,23 @@ unsafe fn remaining_jumps(cpu: usize) -> Option<u8> {
 }
 
 /// Test the live attack volume against the CPU's current and projected torso axis.
-unsafe fn attack_reaches_core(p1: usize, cpu: usize) -> Option<bool> {
-    use crate::model::{eggs::Hit, hash40::hash40};
+unsafe fn attack_reaches_core(bodies: PerfectBodies) -> Option<bool> {
+    use crate::model::{eggs::Hit, hash40::hash40, state::read_while_current};
     use perfect::Capsule;
 
-    let (hits, count) = super::hitbox::object_hits(p1);
-    if count == 0 {
-        return Some(false);
-    }
-    let hip = natives::joint_position(cpu, hash40("hip"), &[0.0; 3])?;
-    let head = natives::joint_position(cpu, hash40("head"), &[0.0; 3])?;
+    let (p1, cpu) = (bodies.player.accessor, bodies.cpu.accessor);
+    let live = || bodies.both_fighters_live();
+    let (hits, count) = super::hitbox::object_hits_for(p1, &live);
+    if !live() { return None; }
+    if count == 0 { return Some(false); }
+    let joint = |name| read_while_current(&live, || natives::joint_position(cpu, hash40(name), &[0.0; 3])).flatten();
+    let hip = joint("hip")?;
+    let head = joint("head")?;
     if !hip.into_iter().chain(head).all(f32::is_finite) || hip == head {
         return None;
     }
-    let (px, py) = super::recording_host::fighter_speed(p1)?;
-    let (cx, cy) = super::recording_host::fighter_speed(cpu)?;
+    let (px, py) = super::recording_host::fighter_speed_while(p1, &live)?;
+    let (cx, cy) = super::recording_host::fighter_speed_while(cpu, &live)?;
     let core = [hip, head];
     let future = core.map(|[x, y, z]| [x + cx - px, y + cy - py, z]);
     Some(hits[..count].iter().any(|&Hit(a, b, radius, _)| {
@@ -1038,8 +1074,7 @@ enum MeasuredReach {
 
 unsafe fn route_guide(
     run: &mut Run,
-    p1: usize,
-    cpu: usize,
+    bodies: PerfectBodies,
     air: AirPhysics,
     pos: [f32; 2],
     speed: [f32; 2],
@@ -1047,6 +1082,7 @@ unsafe fn route_guide(
     player_top: f32,
     measured: Option<MeasuredReach>,
 ) -> Option<RecoveryGuide> {
+    let (p1, cpu) = (bodies.player.accessor, bodies.cpu.accessor);
     let read_outline = || {
         let (midpoint, limits) =
             perfect::outline_probe(natives::camera_limit_range()?, run.stage.blast())?;
@@ -1154,7 +1190,8 @@ unsafe fn route_guide(
             special,
             lucas_lx: measured == Some(MeasuredReach::LucasLx),
         };
-        row = niche_pad::NicheGuide::prepare_niche(cpu, p1, fighter, &facts, band, inputs);
+        row = niche_pad::NicheGuide::prepare_niche(bodies, fighter, &facts, band, inputs);
+        if !bodies.both_fighters_live() { return None; }
     }
     // An extension row is a need. A crossing row is one candidate of the roll.
     let needed = row.as_ref().is_some_and(|(guide, _)| guide.selected_niche_row().route == Route::Near);
@@ -1235,18 +1272,19 @@ unsafe fn guarder_zone(p1: usize, player: [f32; 2], reach: f32, ledge: [f32; 2],
 }
 
 /// P1's live attack volume lies within one body of the ledge the fighter is about to grab.
-unsafe fn ledge_hot(run: &mut Run, p1: usize, [x, y]: [f32; 2]) -> bool {
+unsafe fn ledge_hot(run: &mut Run, bodies: PerfectBodies, [x, y]: [f32; 2]) -> Option<bool> {
     use crate::model::eggs::Hit;
-    let attack = player_attack(p1).0.filter(|_| run.zone == Zone::Ledge);
+    let attack = player_attack(bodies)?.0.filter(|_| run.zone == Zone::Ledge);
     let body = run.player_reach;
     let volume = attack.is_some() && body.is_finite() && body > 0.0 && {
-        let (hits, count) = super::hitbox::object_hits(p1);
+        let (hits, count) = super::hitbox::object_hits_for(bodies.player.accessor, &|| bodies.both_fighters_live());
+        if !bodies.both_fighters_live() { return None; }
         hits[..count].iter().any(|&Hit(a, b, radius, _)| {
             perfect::Capsule { ends: [a, b], radius: radius + body * 0.5 }
                 .touches_segment([[x, y, 0.0], [x, y - body, 0.0]])
         })
     };
-    run.ledge_watch.hot(attack, volume, run.rounds.frames, run.reaction.frames())
+    Some(run.ledge_watch.hot(attack, volume, run.rounds.frames, run.reaction.frames()))
 }
 
 fn route_code(route: Route) -> u32 {
@@ -1353,12 +1391,12 @@ unsafe fn last_dodge_reach(snapshot: usize, cpu: usize) -> perfect::DodgeReach {
 
 unsafe fn recovery_pad(
     run: &mut Run,
-    p1: usize,
+    bodies: PerfectBodies,
     ai: usize,
-    cpu: usize,
     pos: [f32; 2],
     stock: StockPad,
 ) -> Correction {
+    let (p1, cpu) = (bodies.player.accessor, bodies.cpu.accessor);
     let buttons = stock.buttons;
     let jump = konst(C::TermContJumpAerial);
     let jump_transition = jump != UNRESOLVED && natives::is_enable_transition_term(cpu, jump);
@@ -1422,7 +1460,9 @@ unsafe fn recovery_pad(
             };
             match plan {
                 Ok((top, reach)) => {
-                    run.guide = route_guide(run, p1, cpu, physics, pos, speed, reach, top, measured);
+                    let guide = route_guide(run, bodies, physics, pos, speed, reach, top, measured);
+                    if !bodies.both_fighters_live() { return Correction::default(); }
+                    run.guide = guide;
                     if run.niche.is_some() {
                         return niche_correction(run, ai, cpu, p1, pos, natives::status_kind(cpu), stock);
                     }
@@ -1573,7 +1613,10 @@ unsafe fn recovery_pad(
             return stock.observe(correction, PerfectRule::Reach, run, 0, 0);
         }
     }
-    let hot = can_wait && ledge_hot(run, p1, ledge);
+    let hot = if can_wait {
+        let Some(hot) = ledge_hot(run, bodies, ledge) else { return Correction::default(); };
+        hot
+    } else { false };
     // The delay applies only to the chosen resource.
     let frame = run.rounds.frames;
     let left = jumps.unwrap_or(0);
@@ -1598,7 +1641,7 @@ fn axis(pressed: u16, negative: u8, positive: u8) -> i16 {
 }
 
 /// P1's raw poll. The next fighter frame resolves the floor under the new cursor.
-pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
+pub unsafe fn poll(origin: scene::Session, controller: usize, sample: Sample) -> bool {
     if !wizard_active() {
         return false;
     }
@@ -1631,7 +1674,7 @@ pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
         run.confirm_player = false;
         run.confirm_cpu = None;
         if !wizard.back() {
-            clear_trap_publication();
+            clear_trap_publication(origin);
             practice::finish(run.drill.game());
             published::WIZARDS.set_up(Kind::DrillStart, false);
             BACK.store(true, Ordering::Release);
@@ -1685,7 +1728,7 @@ pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
             run.placement = Placement::ResetResources;
             run.reach_frames = 0;
             run.placement_point = None;
-            clear_trap_publication();
+            clear_trap_publication(origin);
             published::WIZARDS.set_up(Kind::DrillStart, false);
         } else {
             wizard.advance();
@@ -1725,7 +1768,7 @@ fn middle_cursor(stage: Stage) -> [f32; 2] {
 }
 
 /// Give the native fighter scripts one grounded transition before a new fall.
-unsafe fn reset_recovery_resources(p1: usize, cpu: usize, stage: Stage) -> bool {
+unsafe fn reset_recovery_resources(p1: usize, cpu: usize, stage: Stage, live: &dyn Fn() -> bool) -> bool {
     use crate::model::sites_pkg3 as s;
     let [ground, wait] = [C::SituationGround, C::StatusWait].map(konst);
     if [ground, wait].contains(&UNRESOLVED)
@@ -1744,11 +1787,15 @@ unsafe fn reset_recovery_resources(p1: usize, cpu: usize, stage: Stage) -> bool 
     let Some([x, y]) = snap_player(p1, Drill::GuardEdge, stage, cursor) else {
         return false;
     };
+    if !live() { return false; }
     state::clear_speed_all(cpu);
+    if !live() { return false; }
     state::init_pos(cpu, &state::Vector3f { x, y, z: 0.0 });
+    if !live() { return false; }
     state::set_situation_kind(cpu, ground);
+    if !live() { return false; }
     state::status_request(cpu, wait);
-    true
+    live()
 }
 
 unsafe fn player_ko(p1: usize) -> bool {
@@ -1814,9 +1861,9 @@ unsafe fn placement_frame(p1: usize, cpu: usize, drill: Drill, reach_frames: u8)
     })
 }
 
-unsafe fn clear_trap_no_catch(cpu: usize, drill: Drill) {
+unsafe fn clear_trap_no_catch(cpu: usize, drill: Drill, live: &dyn Fn() -> bool) {
     if let Some((id, value)) = trap::cliff_no_catch_write(drill, konst(C::WorkIntCliffNoCatchFrame)) {
-        if !game::granted(crate::model::sites_pkg4::WORK_SET_INT_OFFSET) {
+        if !game::granted(crate::model::sites_pkg4::WORK_SET_INT_OFFSET) || !live() {
             return;
         }
         natives::set_int(cpu, value, id);
@@ -1832,7 +1879,9 @@ struct PlacementOptions {
 
 unsafe fn try_place(
     bodies: &Bodies, drill: Drill, stage_key: StageKey, stage: Stage, setup: Setup, place: PlacementOptions,
+    pair_live: &dyn Fn() -> bool,
 ) -> Option<[f32; 2]> {
+    if !pair_live() { return None; }
     use crate::model::sites_pkg3 as s;
     let PlacementOptions { start: options, wizard, facing: stored } = place;
     let [cx, _] = setup.cpu;
@@ -1885,18 +1934,22 @@ unsafe fn try_place(
     };
     let [facing, cpu_facing] = crate::model::edge_juggle::placed_facing(drill, stored, default_p1, default_cpu, trap_cpu);
     if round.is_some() {
-        placement::stand(bodies.p1, [x, y], facing);
+        placement::stand_for(bodies.p1, [x, y], facing, pair_live);
     }
-    placement::lift(bodies.cpu, setup.cpu, cpu_facing);
-    clear_trap_no_catch(bodies.cpu, drill);
+    placement::lift_for(bodies.cpu, setup.cpu, cpu_facing, pair_live);
+    clear_trap_no_catch(bodies.cpu, drill, pair_live);
     if let Some((jump_count, damage)) = round {
+        if !pair_live() { return None; }
         let jump_max = if options.jumps_used { state::get_param_int(bodies.cpu, crate::model::hash40::hash40("jump_count_max"), 0) } else { 0 };
+        if !pair_live() { return None; }
         natives::set_int(bodies.cpu, drill.placed_jump_count(options.jumps_used, jump_max), jump_count);
+        if !pair_live() { return None; }
         state::heal(bodies.cpu, -damage);
+        if !pair_live() { return None; }
         state::add_damage(bodies.cpu, f32::from(setup.percent));
     }
-    placement::fall(bodies.cpu);
-    Some([x, y])
+    placement::fall_for(bodies.cpu, pair_live);
+    pair_live().then_some([x, y])
 }
 
 fn report_drill_state(capture: PracticeCapture, run: &Run, best: Option<u32>, best_streak: Option<u32>) {
@@ -2019,15 +2072,20 @@ fn post_notice(capture: PracticeCapture, run: &mut Run, best: Option<u32>, best_
 }
 
 impl Engine {
-    unsafe fn wake_cpu(&mut self, current: Option<CpuBody>) {
+    unsafe fn wake_cpu(&mut self, origin: scene::Session, current: Option<CpuBody>) {
         let held = self.held_cpu.take();
-        if let Some(current) = current.filter(|&body| held == Some(body)) {
-            state::set_sleep(current.accessor, false);
+        let actor = |body: CpuBody| placement::Actor {
+            origin, accessor: body.accessor, object: body.object_id,
+        };
+        let live = |body| actor(body).live();
+        if let Some(current) = current.filter(|&body| held == Some(body) && live(body)) {
+            SLEEP.set_placement_sleep(actor(current), false, &|| live(current));
         }
         // A left picker puts the CPU back where it stood. A loading save state places the fighters itself.
-        if let Some(preview) = self.preview.take() {
-            if let Some(current) = current.filter(|body| body.object_id == preview.body() && !states::is_loading()) {
-                placement::restore(current.accessor, preview.origin());
+        if let (Some(preview), Some(actor)) = (self.preview.take(), self.preview_body.take()) {
+            if let Some(current) = current.filter(|body| actor.origin == origin && actor.accessor == body.accessor
+                && actor.object == body.object_id && actor.object == preview.body() && !states::is_loading()) {
+                placement::restore_for(current.accessor, preview.origin(), &|| live(current));
             }
         }
     }
@@ -2039,37 +2097,40 @@ unsafe fn hold_preview(
     held_cpu: &mut Option<CpuBody>,
     body: CpuBody,
     at: [f32; 2],
+    live: &dyn Fn() -> bool, sleep: &dyn Fn(bool) -> bool,
 ) -> CpuView {
-    if placement::preview(preview, body.accessor, body.object_id, at) == Some(true) {
+    if placement::hold_at(preview, body.accessor, body.object_id, at, false, live, sleep) == Some(true) {
         *held_cpu = Some(body);
     }
     crosshair::cpu_view(preview.as_ref())
 }
 
 /// One step per primary P1 fighter frame, with current owned accessors and no waits.
-pub unsafe fn frame(fighter: usize) {
+pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
+    let Some(origin) = origin.filter(|&owner| states::origin_live(owner)) else { return; };
     if OPEN.load(Ordering::Acquire) || saved::frame_asked() {
         saved::menu_pass(fighter);
     }
     unsafe fn execute_placement_step(
-        run: &mut Run, held_cpu: &mut Option<CpuBody>, body: CpuBody, p1: usize, frame: PlacementFrame,
-        point: [f32; 2], wizard: bool,
+        origin: scene::Session, run: &mut Run, held_cpu: &mut Option<CpuBody>, body: CpuBody, p1: usize, frame: PlacementFrame,
+        point: [f32; 2], wizard: bool, pair_live: &dyn Fn() -> bool, sleep: &dyn Fn(bool) -> bool,
     ) {
+        if !pair_live() { return; }
         let cpu = body.accessor;
         let drill = run.drill;
         match run.placement.action(frame) {
             PlacementAction::RestartPlacement => {
-                if held_cpu.take() == Some(body) {
-                    state::set_sleep(cpu, false);
+                if pair_live() && held_cpu.take() == Some(body) {
+                    sleep(false);
                 }
                 run.placement = Placement::ResetResources;
                 run.reach_frames = 0;
             }
             PlacementAction::ResetResources => {
-                if reset_recovery_resources(p1, cpu, run.stage) {
+                if reset_recovery_resources(p1, cpu, run.stage, pair_live) {
                     run.placement = Placement::Grounded;
                 }
             }
@@ -2081,7 +2142,7 @@ pub unsafe fn frame(fighter: usize) {
                     && game::granted(sites::POS_X_OFFSET) && game::granted(sites::POS_Y_OFFSET);
                 let setup = Setup { cpu: point, ..run.setup };
                 if let Some(at) = try_place(&Bodies { p1, cpu }, drill, run.stage_key, run.stage, setup,
-                    PlacementOptions { start: run.options, wizard, facing: run.facing }) {
+                    PlacementOptions { start: run.options, wizard, facing: run.facing }, pair_live) {
                     if !wizard {
                         run.settle = watch.then_some(at);
                     }
@@ -2092,8 +2153,8 @@ pub unsafe fn frame(fighter: usize) {
             PlacementAction::AwaitNativeWait => {}
             PlacementAction::Reach => {
                 run.reach_frames = run.reach_frames.saturating_add(1);
-                let toward = if run.stage.side(point[0]) == 0 { 1 } else { -1 };
-                TRAP_REACH.store(toward, Ordering::Release);
+                let toward: i8 = if run.stage.side(point[0]) == 0 { 1 } else { -1 };
+                TRAP_REACH.post(&scene::PRACTICE, origin, toward as u8);
             }
             action @ (PlacementAction::RequestFall | PlacementAction::HoldStart) => {
                 let falling = action == PlacementAction::HoldStart;
@@ -2106,15 +2167,16 @@ pub unsafe fn frame(fighter: usize) {
                 if let (true, Some(at)) = (rewrite, run.settle) {
                     let default = if run.setup.cpu[0] < at[0] { -1.0 } else { 1.0 };
                     let facing = crate::model::edge_juggle::placed_facing(run.drill, run.facing, default, 0.0, 0.0)[0];
-                    placement::stand(p1, at, facing);
+                    placement::stand_for(p1, at, facing, pair_live);
                     run.rounds.player_rewritten();
                 }
+                if !pair_live() { return; }
                 if falling {
                     if drill == Drill::LedgeTrap {
-                        state::set_sleep(cpu, true);
-                        recorder::maintain_cliff_rest(cpu);
-                    } else {
-                        placement::hold(cpu, point);
+                        if !sleep(true) { return; }
+                        recorder::maintain_cliff_rest(cpu, pair_live);
+                    } else if !placement::hold_for(cpu, point, pair_live, sleep) {
+                        return;
                     }
                     *held_cpu = Some(body);
                 } else if !wizard {
@@ -2129,9 +2191,9 @@ pub unsafe fn frame(fighter: usize) {
         }
     }
     let drill = wanted();
-    let capture = drill.map(|drill| PracticeCapture::of(drill.game()));
+    let capture = drill.map(|drill| PracticeCapture::in_session(drill.game(), Some(origin)));
     if drill.is_none() && !ENGINE_ACTIVE.load(Ordering::Acquire) {
-        clear_trap_publication();
+        clear_trap_publication(origin);
         return;
     }
     let p1 = if fighter == 0 {
@@ -2140,35 +2202,39 @@ pub unsafe fn frame(fighter: usize) {
         natives::module_accessor(0).filter(|&p1| p1 == natives::fighter_accessor(fighter))
     };
     if p1.is_some() {
-        TRAP_REACH.store(0, Ordering::Release);
+        TRAP_REACH.clear_for(origin);
     }
     let Some(mut engine) = ENGINE.try_lock() else {
         return;
     };
+    if !states::origin_live(origin) { return; }
     if DEPARTED.swap(false, Ordering::AcqRel) {
         engine.run = None;
         engine.held_cpu = None;
         engine.preview = None;
+        engine.preview_body = None;
     }
     saved::apply(&mut engine);
     if scene::practice_scene().is_none() {
-        clear_trap_publication();
+        clear_trap_publication(origin);
         if let Some(old) = engine.run.take() {
             practice::finish(old.drill.game());
         }
         engine.held_cpu = None;
         engine.preview = None;
+        engine.preview_body = None;
         ENGINE_ACTIVE.store(false, Ordering::Release);
         published::WIZARDS.set_up(Kind::DrillStart, false);
         return;
     }
     if published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire) {
-        clear_trap_publication();
+        clear_trap_publication(origin);
         return;
     }
     let Some(p1) = p1 else {
         return;
     };
+    let Some(player) = placement::Actor::from_live_accessor(origin, p1) else { return; };
     let body = CpuBody::current();
     let owns_setup = || {
         super::cpu_level::drill_applied()
@@ -2180,8 +2246,8 @@ pub unsafe fn frame(fighter: usize) {
     };
     if body.is_none()
         && drill == Some(Drill::GuardEdge)
-        && START.load(Ordering::Acquire) == 0
-        && RESTART.load(Ordering::Acquire) == 0
+        && pending_start(origin).is_none()
+        && RESTART.peek(&scene::PRACTICE).is_none()
     {
         if let Some(run) = engine.run.as_mut().filter(|run| {
             run.rounds.phase == Phase::Live
@@ -2196,8 +2262,8 @@ pub unsafe fn frame(fighter: usize) {
         }
     }
     let Some((drill, body)) = drill.zip(body) else {
-        clear_trap_publication();
-        engine.wake_cpu(body);
+        clear_trap_publication(origin);
+        engine.wake_cpu(origin, body);
         if engine.run.take().is_some() {
             ENGINE_ACTIVE.store(false, Ordering::Release);
             published::WIZARDS.set_up(Kind::DrillStart, false);
@@ -2216,9 +2282,13 @@ pub unsafe fn frame(fighter: usize) {
     };
     let capture = capture.unwrap_or_default();
     let cpu = body.accessor;
+    let partner = placement::Actor { origin, accessor: cpu, object: body.object_id };
+    let pair_live = || player.live() && partner.live();
+    let sleep = |asleep| SLEEP.set_placement_sleep(partner, asleep, &pair_live);
+    if !pair_live() { return; }
     if !owns_setup() {
-        clear_trap_publication();
-        engine.wake_cpu(Some(body));
+        clear_trap_publication(origin);
+        engine.wake_cpu(origin, Some(body));
         if let Some(run) = &mut engine.run {
             run.rounds.discard_attempt();
             run.placement = Placement::ResetResources;
@@ -2226,20 +2296,22 @@ pub unsafe fn frame(fighter: usize) {
             run.placement_point = None;
             run.notice = FixedPath::new();
             // A pending Start belongs to the next run.
-            if START.load(Ordering::Acquire) == 0 {
+            if pending_start(origin).is_none() {
                 report_drill_state(capture, run, None, None);
             }
         }
         return;
     }
-    let start = START.load(Ordering::Acquire);
+    let (activation, game) = practice::activation();
+    if game != Some(drill.game()) || activation & practice::STARTING != 0 { return; }
+    let start = pending_start(origin).unwrap_or(0);
     let Some(kind) = natives::fighter_kind(cpu) else {
-        clear_trap_publication();
+        clear_trap_publication(origin);
         return;
     };
     let owned = engine.run.as_ref().is_some_and(|run| run.body == body);
     if CpuObject::sighted(owned, kind, natives::status_kind(cpu)) == CpuObject::Arriving {
-        clear_trap_publication();
+        clear_trap_publication(origin);
         // The swap makes the replacement active before its first status. No run binds it, no
         // request is consumed for it and nothing is asked of it. A live measured swap keeps
         // its clock, as for the empty slot.
@@ -2257,13 +2329,13 @@ pub unsafe fn frame(fighter: usize) {
         crate::runtime::roster::character_roster::observed_practice_cpu(kind as u32, cpu)
             .is_none_or(|live| !practice_cpu::answers(wanted, live))
     }) {
-        clear_trap_publication();
-        engine.wake_cpu(Some(body));
+        clear_trap_publication(origin);
+        engine.wake_cpu(origin, Some(body));
         return;
     }
     let id = natives::stage_id();
     let Some(form) = natives::stage_form(id) else {
-        clear_trap_publication();
+        clear_trap_publication(origin);
         return;
     };
     let stage_key = (id, form);
@@ -2277,30 +2349,33 @@ pub unsafe fn frame(fighter: usize) {
             .as_ref()
             .is_none_or(|run| run.drill != drill || run.stage_key != stage_key)
     {
-        clear_trap_publication();
+        clear_trap_publication(origin);
         let own = crate::model::edge_juggle::saved::own_start(engine.kept[drill as usize], engine.own_floor[drill as usize], stage_key)
             .and_then(|kept| setup_stage_at(p1, drill, kept.setup.p1).ok().filter(|(stage, _)| stage.ledges == kept.run));
-        let (stage, p1_start) = match own.map_or_else(|| setup_stage(p1, drill), Ok) {
+        let found = own.map_or_else(|| setup_stage(p1, drill), Ok);
+        let still_starting = || pair_live() && practice::activation().0 == activation;
+        if !still_starting() { return; }
+        let (stage, p1_start) = match found {
             Ok(found) => found,
             Err(_) if start == 0 => return,
             // A Start that cannot happen says why and ends the game, so the menu reads Start again.
             Err(refusal) => {
-                clear_trap_publication();
+                engine.wake_cpu(origin, Some(body));
+                if !still_starting() || !take_start(origin, start) { return; }
+                clear_trap_publication(origin);
                 match refusal {
                     StartRefusal::Unread => notices::refuse(crate::model::edge_juggle::saved::STAGE_UNREAD), // restriction: edge-juggle-stage-unread
                     StartRefusal::NoFloor => notices::refuse("Stand on the stage to start this drill"), // restriction: edge-juggle-start-no-floor
                     StartRefusal::NoLedge => notices::refuse(crate::model::edge_juggle::saved::NO_LEDGE), // restriction: edge-juggle-no-open-ledge
                 }
-                engine.wake_cpu(Some(body));
                 engine.run = None;
-                START.store(0, Ordering::Release);
                 ENGINE_ACTIVE.store(false, Ordering::Release);
                 published::WIZARDS.set_up(Kind::DrillStart, false);
-                practice::finish(drill.game());
+                practice::finish_activation(origin, activation);
                 return;
             }
         };
-        engine.wake_cpu(Some(body));
+        engine.wake_cpu(origin, Some(body));
         let config = CONFIG.read();
         let (percent, limit) = match drill {
             Drill::GuardEdge => (config.edge_percent, config.edge_limit),
@@ -2315,6 +2390,7 @@ pub unsafe fn frame(fighter: usize) {
         let Some(wizard) = Wizard::on(drill, stage, p1_start, percent, stage_key, natives::fighter_kind(cpu), open) else {
             return;
         };
+        if !still_starting() || (start != 0 && !take_start(origin, start)) { return; }
         let last = engine.kept[drill as usize]
             .filter(|(stage, ..)| *stage == stage_key)
             .and_then(|(_, kept)| wizard.kept_setup(stage, kept, config.options));
@@ -2370,7 +2446,6 @@ pub unsafe fn frame(fighter: usize) {
             notice: FixedPath::new(),
             buffs: states::BOTH,
         });
-        let _ = START.compare_exchange(start, 0, Ordering::AcqRel, Ordering::Acquire);
         ENGINE_ACTIVE.store(true, Ordering::Release);
         published::WIZARDS.set_up(Kind::DrillStart, editing);
         // Close the race with Stop on the menu worker.
@@ -2378,10 +2453,11 @@ pub unsafe fn frame(fighter: usize) {
             published::WIZARDS.set_up(Kind::DrillStart, false);
         }
     }
-    let restart = RESTART.swap(0, Ordering::AcqRel);
+    if !pair_live() { return; }
+    let restart = RESTART.take_for(&scene::PRACTICE, origin).unwrap_or(0);
     if restart != 0 {
-        clear_trap_publication();
-        engine.wake_cpu(Some(body));
+        clear_trap_publication(origin);
+        engine.wake_cpu(origin, Some(body));
         if let Some(run) = &mut engine.run {
             run.rounds.restart_drill();
             run.placement = Placement::ResetResources;
@@ -2401,6 +2477,7 @@ pub unsafe fn frame(fighter: usize) {
         streaks,
         held_cpu,
         preview,
+        preview_body,
         rng,
         ..
     } = &mut *engine
@@ -2434,7 +2511,7 @@ pub unsafe fn frame(fighter: usize) {
         run.ledge_watch = LedgeWatch::default();
         run.jump_delay = 0;
     } else if run.body != body {
-        clear_trap_publication();
+        clear_trap_publication(origin);
         run.body = body;
         if restart != Restart::Loaded as u8 {
             run.buffs |= states::CPU;
@@ -2453,14 +2530,19 @@ pub unsafe fn frame(fighter: usize) {
     let bucket = if drill != Drill::Juggler { run.stage.bucket(run.setup.cpu) } else { 0 };
     let key = (drill, kind, bucket, run.opponent.mode);
     // A confirmed pair's buffs, once before placement; the wizard, placement, countdown, sleep and AI input wait for them.
+    if !pair_live() { return; }
     if run.wizard.is_none() && run.buffs != 0 {
-        states::request_pair_buffs(std::mem::take(&mut run.buffs), p1, cpu);
+        states::request_pair_buffs_for(origin, std::mem::take(&mut run.buffs), p1, cpu);
     }
     if states::buff_hold() {
-        clear_trap_publication();
+        clear_trap_publication(origin);
         return;
     }
     if let Some(wizard) = &mut run.wizard {
+        if *preview_body != Some(partner) {
+            *preview = None;
+            *preview_body = Some(partner);
+        }
         if wizard.step == WizardStep::Player {
             let confirm = std::mem::take(&mut run.confirm_player);
             let placed = wizard.settle_player(|point| {
@@ -2493,41 +2575,41 @@ pub unsafe fn frame(fighter: usize) {
         }
         let point = wizard.setup.cpu;
         if drill == Drill::LedgeTrap {
-            TRAP_LIVE.store(false, Ordering::Release);
+            TRAP_LIVE.clear_for(origin);
             run.cpu_view = CpuView::NotHeld;
-            let frame = if placement::track_preview(preview, cpu, body.object_id) {
+            let frame = if pair_live() && placement::track_preview(preview, cpu, body.object_id) {
                 placement_frame(p1, cpu, drill, run.reach_frames)
             } else {
                 None
             };
             if let Some(frame) = frame {
                 if Placement::wizard_retarget(run.placement_point, point, *held_cpu == Some(body), frame.hanging) {
-                    if held_cpu.take() == Some(body) {
-                        state::set_sleep(cpu, false);
+                    if pair_live() && held_cpu.take() == Some(body) {
+                        sleep(false);
                     }
                     run.placement = Placement::ResetResources;
                     run.reach_frames = 0;
                 }
                 run.placement_point = Some(point);
-                execute_placement_step(run, held_cpu, body, p1, frame, point, true);
+                execute_placement_step(origin, run, held_cpu, body, p1, frame, point, true, &pair_live, &sleep);
                 if *held_cpu == Some(body) && frame.hanging {
                     run.cpu_view = crosshair::cpu_view(preview.as_ref());
                 }
             }
         } else {
-            run.cpu_view = hold_preview(preview, held_cpu, body, wizard.setup.cpu);
+            run.cpu_view = hold_preview(preview, held_cpu, body, wizard.setup.cpu, &pair_live, &sleep);
         }
         post_notice(capture, run, best_time(bests, key), best_time(streaks, key));
         return;
     }
-    if preview.take().is_some() && held_cpu.take() == Some(body) {
+    if pair_live() && preview.take().is_some() && held_cpu.take() == Some(body) {
         // The picker held the CPU asleep: the placement that follows needs it awake.
-        state::set_sleep(cpu, false);
+        sleep(false);
     }
     if !game::granted(crate::model::sites_pkg2::STATUS_KIND_OFFSET)
         || !game::granted(crate::model::sites_pkg2::SITUATION_KIND_OFFSET)
     {
-        clear_trap_publication();
+        clear_trap_publication(origin);
         return;
     }
     let status = natives::status_kind(cpu);
@@ -2574,31 +2656,31 @@ pub unsafe fn frame(fighter: usize) {
     run.player_ledge = player_ledge;
     if run.rounds.phase == Phase::Place {
         let Some(frame) = placement_frame(p1, cpu, drill, run.reach_frames) else {
-            clear_trap_publication();
+            clear_trap_publication(origin);
             return;
         };
         let point = run.setup.cpu;
-        execute_placement_step(run, held_cpu, body, p1, frame, point, false);
+        execute_placement_step(origin, run, held_cpu, body, p1, frame, point, false, &pair_live, &sleep);
     } else {
         let before = run.rounds.phase;
         let ready_hang = run.rounds.guard_trap_ready(obs.hanging);
         if !ready_hang {
-            if held_cpu.take() == Some(body) {
-                state::set_sleep(cpu, false);
+            if pair_live() && held_cpu.take() == Some(body) {
+                sleep(false);
             }
             run.placement = Placement::ResetResources;
             run.reach_frames = 0;
         } else if matches!(before, Phase::Ready(_)) && *held_cpu == Some(body) {
             if drill == Drill::LedgeTrap {
-                recorder::maintain_cliff_rest(cpu);
+                recorder::maintain_cliff_rest(cpu, &pair_live);
             } else {
-                placement::hold(cpu, run.setup.cpu);
+                placement::hold_for(cpu, run.setup.cpu, &pair_live, &sleep);
             }
         }
         let zoom = matches!(run.opponent.mode, Mode::Drill(DrillId::Zoom));
         if ready_hang {
             if before == Phase::Live && zoom {
-                let read = run.zoom.observe_zoom(p1, cpu, status, obs);
+                let read = run.zoom.observe_zoom(origin, p1, cpu, status, obs, &pair_live);
                 run.rounds.advance_zoom(&mut run.zoom.attempt, obs, read, run.opponent.window);
             } else {
                 run.rounds.advance_attempt(obs);
@@ -2617,9 +2699,11 @@ pub unsafe fn frame(fighter: usize) {
                 && placement::floor_under(p1, run.setup.p1, true).is_none()
             {
                 let facing = if run.setup.cpu[0] < run.setup.p1[0] { -1.0 } else { 1.0 };
-                placement::lift(p1, run.setup.p1, facing);
-                placement::fall(p1);
-                natives::set_int(p1, 1, jump_count);
+                placement::lift_for(p1, run.setup.p1, facing, &pair_live);
+                placement::fall_for(p1, &pair_live);
+                if pair_live() {
+                    natives::set_int(p1, 1, jump_count);
+                }
             }
             if kind == game_watch::KIND && drill == Drill::GuardEdge && run.opponent.mode == Mode::Perfect {
                 run.oil_stall.next_attempt();
@@ -2641,8 +2725,8 @@ pub unsafe fn frame(fighter: usize) {
             run.bounce = MeteorBounce::default();
             run.threat = ThreatClock::default();
             run.sdi_start = None;
-            if held_cpu.take() == Some(body) {
-                state::set_sleep(cpu, false);
+            if pair_live() && held_cpu.take() == Some(body) {
+                sleep(false);
             }
         }
         let recorded = run.rounds.record_result(bests, key).is_some();
@@ -2652,7 +2736,7 @@ pub unsafe fn frame(fighter: usize) {
             crate::model::practice_games::record_max(streaks, key, u32::from(run.rounds.streak));
         }
     }
-    TRAP_LIVE.store(run.wizard.is_none() && run.rounds.phase.trap_live(drill), Ordering::Release);
+    TRAP_LIVE.post(&scene::PRACTICE, origin, u8::from(run.wizard.is_none() && run.rounds.phase.trap_live(drill)));
     post_notice(capture, run, best_time(bests, key), best_time(streaks, key));
 }
 pub fn look(active: bool) -> Marks {
@@ -2670,10 +2754,15 @@ pub fn look(active: bool) -> Marks {
     wizard.marks().shown(engine.preview.is_some() && published::hud())
 }
 
-pub(super) fn end_practice() {
-    stopped();
-    START.store(0, Ordering::Release);
-    RESTART.store(0, Ordering::Release);
+pub(super) fn end_placement_sleep(origin: scene::Session) {
+    if !INSTALLED.load(Ordering::Acquire) { return; }
+    SLEEP.end_placement_loan(origin);
+}
+
+pub(super) fn end_practice(origin: scene::Session) {
+    stopped(origin);
+    START.clear_for(origin);
+    RESTART.clear_for(origin);
     BACK.store(false, Ordering::Release);
     ENGINE_ACTIVE.store(false, Ordering::Release);
     practice_cpu::end_practice();

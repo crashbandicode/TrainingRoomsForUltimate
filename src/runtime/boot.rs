@@ -133,7 +133,8 @@ fn run_inner() {
     scene::set_lobby_active(false);
     // Package 3: the save-state slots (read once, here, on a thread with an explicit stack; the writer
     // thread keeps the file current).
-    states::init(StateSettings::from_snapshot(&loaded.menu), load_save_states(), Rng::seed_from(clock::uptime_ms().rotate_left(7), ((run as fn() as usize) as u64) ^ 0x5a7e_57a7));
+    let (slots, bound_target) = load_save_states();
+    states::init(StateSettings::from_snapshot(&loaded.menu), slots, bound_target, Rng::seed_from(clock::uptime_ms().rotate_left(7), ((run as fn() as usize) as u64) ^ 0x5a7e_57a7));
     states::start_writer();
     #[cfg(feature = "diag")]
     states::start_diag_triggers();
@@ -351,6 +352,8 @@ fn run_inner() {
     let notices_closure = capabilities::cross_blocked_by(Feature::Notices, &usable).is_none();
     let (recording_on, notices_on) = install_pkg4(input_delay_on && recording_closure, cpu_core_on, notices_closure, &found4, &mut written4);
     recorder::set_enabled(recording_on);
+    let partner_input_on = recording_on && capabilities::unit_usable(Feature::PartnerInput, &usable);
+    recorder::set_partner_history_verified(partner_input_on);
     let edge_juggle_on = crate::runtime::features::edge_juggle::install(
         cpu_core_on && recording_on && roster_on && capabilities::unit_usable(Feature::EdgeJuggle, &usable)
     );
@@ -505,6 +508,7 @@ fn run_inner() {
         FeatureReport { feature: "spacing_contact", installed: damage_readers.grader, reason: None, site: None },
         FeatureReport { feature: "eggs_cpu_contact", installed: damage_readers.eggs, reason: None, site: None },
         report(Feature::Recording, recording_on, None),
+        report(Feature::PartnerInput, partner_input_on, (!recording_on).then_some("recording_not_installed")),
         report(Feature::Mashout, mashout_on, mashout_reason),
         report(Feature::Notices, notices_on, None),
         report(Feature::Ui, ui_install.anchors, None),
@@ -581,8 +585,12 @@ fn apply_diag_poison(found: &mut [GuardOutcome], state: &mut [GuardOutcome], fou
 
 /// Read `save_states.json` on its own thread (stack from `model::thread_stacks`), joined here (the settings reader's rule).
 #[inline(never)] // stream/stack: its locals live only while it runs, not in boot's frame on Skyline's 64 KiB thread
-fn load_save_states() -> SaveFile {
-    crate::runtime::threads::run_joined(ThreadId::StateLoad, states::load_file).unwrap_or_else(|_| states::load_file())
+fn load_save_states() -> (SaveFile, crate::engine::rr_host::BoundTarget) {
+    let load = || {
+        let target = crate::engine::rr_host::bound_target_at_boot(Path::new(crate::model::storage::ROOT));
+        (states::load_file(), target)
+    };
+    crate::runtime::threads::run_joined(ThreadId::StateLoad, load).unwrap_or_else(|_| load())
 }
 
 /// The CPU behaviours (package 2): the per-frame wrapper first (the facts every other piece reads),

@@ -94,7 +94,7 @@ pub(crate) fn worker_tick(screen: Option<&mut crate::model::recording_menu::Reco
     super::diag::run_pending();
     super::replay_capture::worker_preview_notices();
     CLIP_EVENTS.drain(|event| {
-        if event.revision != super::replay_capture::selection_revision() { return; }
+        if !crate::runtime::scene::PRACTICE.owns(event.origin) || event.revision != super::replay_capture::selection_revision() { return; }
         match event.kind {
             ClipEventKind::Input(controller) => super::replay_capture::on_input(&controller),
             ClipEventKind::Draw => super::replay_capture::after_draw(),
@@ -122,20 +122,21 @@ pub(crate) fn worker_tick(screen: Option<&mut crate::model::recording_menu::Reco
 #[derive(Clone, Copy)]
 enum ClipEventKind { Input(input::Controller), Draw }
 #[derive(Clone, Copy)]
-struct ClipEvent { revision: u64, kind: ClipEventKind }
+struct ClipEvent { origin: crate::runtime::scene::Session, revision: u64, kind: ClipEventKind }
 static CLIP_EVENTS: hos_lock::Mailbox<ClipEvent, 16> = hos_lock::Mailbox::new();
 
-fn post_clip(kind: ClipEventKind) {
-    CLIP_EVENTS.post(ClipEvent { revision: super::replay_capture::selection_revision(), kind });
+fn post_clip(origin: crate::runtime::scene::Session, kind: ClipEventKind) {
+    if crate::runtime::scene::receipt() != Some(origin) { return; }
+    CLIP_EVENTS.post(ClipEvent { origin, revision: super::replay_capture::selection_revision(), kind });
     crate::runtime::ui::worker::wake();
 }
 
-pub(crate) fn post_clip_input(controller: input::Controller) {
-    post_clip(ClipEventKind::Input(controller));
+pub(crate) fn post_clip_input(origin: crate::runtime::scene::Session, controller: input::Controller) {
+    post_clip(origin, ClipEventKind::Input(controller));
 }
 
-pub(crate) fn post_clip_draw() {
+pub(crate) fn post_clip_draw(origin: crate::runtime::scene::Session) {
     if super::named_macros::hook_queries().clip_foreground {
-        post_clip(ClipEventKind::Draw);
+        post_clip(origin, ClipEventKind::Draw);
     }
 }

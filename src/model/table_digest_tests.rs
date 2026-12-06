@@ -118,8 +118,9 @@ const EDGE_JUGGLE_DIGEST: &str = "e2f841548afadaa39460582c2df3cc5ec6d78090b78c38
 // Buffs lane f1 adds six Called StateBuff rows to `sites_pkg3` (the Limit clear, Wario's gas reset, Kazuya's set_rage,
 // Min Min's dragon-arm off, revenge_off, set_sp). One stock dragon-arm activation replaces five former calls: 288 rows.
 // Fixed Damage load adds two optional Called second-lock operations to sites_pkg3.
-const SITE_ROWS: usize = 300;
-const SITE_DIGEST: &str = "0ca6ad19a3630e12eeafa275ff65122b1580705bfdc67670ad4be076d30609ed";
+// The linked partner uses two verified windows for the native history writer and follow link.
+const SITE_ROWS: usize = 302;
+const SITE_DIGEST: &str = "292182679000e3e38b3d608a1db09534ed2466ac11b60444d541fd20f4087b8b";
 const UI_ROWS: usize = 6;
 const UI_DIGEST: &str = "35ddb9f164a3ac26ba2e5c45c35066ee738e796589d58e2c697c82e486567b15";
 const COMMON_ROWS: usize = 4;

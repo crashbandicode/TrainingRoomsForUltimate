@@ -32,7 +32,7 @@ fn f4_cpu_role_live_input_does_not_depend_on_facing_or_dial() {
         assert_eq!(drive.poll(&mut player), None);
         assert_eq!(player, MappedInputs::NEUTRAL);
         let out = drive.control();
-        assert!(out.write.is_none());
+        assert_eq!(out.write, Some(model::recording::Inject::NEUTRAL));
         assert!(out.hold_cliff_timer);
     }
     assert_eq!(drive.phase(), Phase::Standby);
@@ -234,4 +234,51 @@ fn the_cpu_role_drive_lock_allocates_nothing_in_recorder_ai() {
         engine::rr_host::set_record_role(Role::Player);
     }
     assert_eq!(hook_allocations(), before, "the AI hook's CPU-role lock allocated");
+}
+
+fn check_lockout_over_stock(stock: model::recording::Inject) {
+    use model::input_delay::MappedInputs;
+    use model::recording::{CpuRoleDrive, Inject, Phase, LOCKOUT_FRAMES};
+    let mut drive = CpuRoleDrive::idle();
+    drive.begin();
+    for tick in 0..LOCKOUT_FRAMES {
+        let mut p1 = MappedInputs { buttons: 0x0c, lstick_x: 120, ..MappedInputs::NEUTRAL };
+        assert!(drive.poll(&mut p1).is_none(), "lockout P1 input became a recorded frame");
+        assert_eq!(p1, MappedInputs::NEUTRAL);
+        let control = drive.control();
+        assert!(control.hold_cliff_timer);
+        assert_eq!(control.write.unwrap_or(stock), Inject::NEUTRAL, "stock AI escaped at lockout tick {tick}");
+    }
+    assert_eq!(drive.phase(), Phase::Standby);
+    assert_eq!(drive.control().write, Some(Inject::NEUTRAL));
+}
+
+#[test]
+fn offstage_cpu_lockout_overrides_native_jump_dodge_and_steering() {
+    use model::recording::Inject;
+    const JUMP: u32 = 0x4;
+    const GUARD: u32 = 0x8;
+    for buttons in [JUMP, GUARD] {
+        check_lockout_over_stock(Inject { buttons, stick_x: -1.0, stick_y: 1.0,
+            clamped_x: -1.0, clamped_y: 1.0 });
+    }
+}
+
+#[test]
+fn grounded_cpu_lockout_overrides_stock_walk_from_the_first_control_poll() {
+    use model::recording::Inject;
+    check_lockout_over_stock(Inject { stick_x: 0.75, clamped_x: 0.75, ..Inject::NEUTRAL });
+}
+
+#[test]
+fn player_take_does_not_acquire_a_cpu_lockout_or_neutralize_its_player_poll() {
+    use model::input_delay::MappedInputs;
+    use model::recording::{CpuRoleDrive, Phase};
+    let mut drive = CpuRoleDrive::idle();
+    let intended = MappedInputs { buttons: 0x0c, lstick_x: 120, ..MappedInputs::NEUTRAL };
+    let mut p1 = intended;
+    assert_eq!(drive.poll(&mut p1), None);
+    assert_eq!(p1, intended);
+    assert_eq!(drive.phase(), Phase::Idle);
+    assert_eq!(drive.control().write, None);
 }

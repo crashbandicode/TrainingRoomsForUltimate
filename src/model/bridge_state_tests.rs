@@ -1,6 +1,17 @@
 lib_unit_tests! {
 use super::*;
 
+#[test]
+fn a_retired_bridge_writer_cannot_mask_the_successors_last_observation() {
+    let mut samples = SessionSample::empty();
+    samples.write(11, Some(11), "recording CPU");
+    assert_eq!(samples.read(None), None);
+    assert_eq!(samples.read(Some(12)), None);
+    samples.write(12, Some(12), "recording Player");
+    samples.write(11, Some(12), "late CPU poll");
+    assert_eq!(samples.read(Some(12)), Some("recording Player"));
+}
+
 fn eggs_start() -> View<'static> {
     View {
         open: true,
@@ -445,7 +456,7 @@ fn both_providers_follow_the_bridges_generation_and_there_is_no_third() {
     assert!(told < tick.find("self.publisher.wants(").unwrap(), "before it decides whether to publish");
     assert!(tick.contains("|practice| practice.admission_export"), "the export itself, not tr.practice's registration");
     let practice = runtime.split_once("fn poll_practice(").unwrap().1.split_once("\n    }\n}").unwrap().0;
-    let renewed = practice.find("if admission != self.admission || activation != self.activation {").unwrap();
+    let renewed = practice.find("if origin != self.origin || admission != self.admission || activation != self.activation {").unwrap();
     let publisher = practice.find("self.publisher = m::Publisher::default();").unwrap();
     assert!(renewed < publisher && publisher < practice.find("self.publisher.wants(").unwrap());
     let registered: Vec<_> = runtime.match_indices("= register(").map(|(at, _)| &runtime[at..at + 29]).collect();

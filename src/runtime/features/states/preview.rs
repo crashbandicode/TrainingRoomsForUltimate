@@ -38,7 +38,8 @@ pub(crate) fn request_home(origin: crate::engine::rr_host::Work, home: HomeWarp)
     let _ = ASK.fetch_update(Ordering::AcqRel, Ordering::Acquire, |_| origin.live().then_some(origin.stamp(ask)));
 }
 
-pub(super) unsafe fn take_home() -> bool {
+pub(super) unsafe fn take_home(frame_origin: crate::runtime::scene::Session) -> bool {
+    if !super::origin_live(frame_origin) { return false; }
     if LOADING.load(Ordering::Acquire) {
         return false;
     }
@@ -47,18 +48,20 @@ pub(super) unsafe fn take_home() -> bool {
     let pending = ASK.load(Ordering::Acquire);
     let Some(origin) = crate::engine::rr_host::Work::current() else { return false };
     let ask = pending as u8;
-    if ask == 0 || origin.stamp(ask) != pending || (ask != 3 && settling() == Some(Settle::Wait))
+    if origin.session != frame_origin || ask == 0 || origin.stamp(ask) != pending || (ask != 3 && settling() == Some(Settle::Wait))
         || ASK.compare_exchange(pending, 0, Ordering::AcqRel, Ordering::Acquire).is_err() || !origin.live() {
         return false;
     }
     let result = if ask == 3 {
-        let result = request(false, false, false);
-        CHECKPOINT.lock().clear();
+        let result = request(origin, false, false, false);
+        let mut checkpoint = CHECKPOINT.lock();
+        if origin.live() { checkpoint.clear(); }
         result
     } else {
         SLOT.with(|block| block.settled());
-        request(true, ask == 2 || ask == 5, ask >= 4)
+        request(origin, true, ask == 2 || ask == 5, ask >= 4)
     };
+    if !origin.live() { return false; }
     match result {
         Ok(()) => true,
         Err(text) => {
@@ -160,8 +163,8 @@ pub(super) unsafe fn observe() -> Result<(Identity, [Raw; 2]), &'static str> {
     Ok((identity, [player, cpu]))
 }
 
-pub(super) unsafe fn request(start: bool, air: bool, player: bool) -> Result<(), &'static str> {
-    if !ACTIVE.load(Ordering::Acquire) || !CONSTS_READY.load(Ordering::Acquire) {
+unsafe fn request(origin: crate::engine::rr_host::Work, start: bool, air: bool, player: bool) -> Result<(), &'static str> {
+    if !origin.live() || !super::origin_live(origin.session) || !ACTIVE.load(Ordering::Acquire) || !CONSTS_READY.load(Ordering::Acquire) {
         return Err(NOT_READY);
     }
     let (identity, raws) = observe()?;
@@ -170,7 +173,7 @@ pub(super) unsafe fn request(start: bool, air: bool, player: bool) -> Result<(),
         if !start {
             return Err("No temporary preview checkpoint is available");
         }
-        let ready = super::with(|state| {
+        let ready = super::with_origin(origin.session, |state| {
             raws.iter().all(|raw| {
                 state.ids.is(C::SituationGround, raw.situation)
                     || state.ids.is(C::SituationAir, raw.situation)
@@ -181,32 +184,42 @@ pub(super) unsafe fn request(start: bool, air: bool, player: bool) -> Result<(),
         if !ready {
             return Err("Let the CPU settle to idle and leave the ledge before previewing");
         }
-        let pair = [super::read_record(&raws[0]), super::read_record(&raws[1])];
+        let player = super::read_record(origin.session, &raws[0]).ok_or(CHANGED)?;
+        if !origin.live() || !super::origin_live(origin.session) { return Err(CHANGED); }
+        let pair = [player, super::read_record(origin.session, &raws[1]).ok_or(CHANGED)?];
         if observe()?.0 != identity {
             return Err(CHANGED);
         }
-        CHECKPOINT.lock().capture(identity, pair).map_err(message)?;
+        let mut checkpoint = CHECKPOINT.lock();
+        if !origin.live() { return Err(CHANGED); }
+        checkpoint.capture(identity, pair).map_err(message)?;
     }
-    let mut pair = CHECKPOINT.lock().restore(&identity).map_err(message)?;
+    let mut pair = {
+        let checkpoint = CHECKPOINT.lock();
+        if !origin.live() { return Err(CHANGED); }
+        checkpoint.restore(&identity).map_err(message)?
+    };
     if air {
         let index = crate::model::state::preview::playing_index(player);
-        super::with(|state| {
+        super::with_origin(origin.session, |state| {
             if state.ids.is(C::SituationGround, pair[index].situation_kind) {
                 pair[index].situation_kind = state.ids.get(C::SituationAir);
             }
         });
     }
-    let accepted = super::begin_temporary(pair);
+    let accepted = origin.live() && super::begin_temporary(origin.session, pair);
     if !accepted {
         if first {
-            CHECKPOINT.lock().clear();
+            let mut checkpoint = CHECKPOINT.lock();
+            if origin.live() { checkpoint.clear(); }
         }
         return Err("A save or restore is already in progress");
     }
-    recorder::on_owned_load();
-    super::hud_load(0, true);
-    super::hud_load(1, true);
-    Ok(())
+    if super::announce_load(origin.session, true, || recorder::on_owned_load(origin.session, None)) {
+        Ok(())
+    } else {
+        Err(CHANGED)
+    }
 }
 
 fn message(error: Error) -> &'static str {

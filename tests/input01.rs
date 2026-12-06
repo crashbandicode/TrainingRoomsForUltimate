@@ -2,6 +2,11 @@
 //! one since TR2), its buffers, mirroring, the transition-term table, mash start and interrupt, the settings rows and the
 //! named-layer contract.
 
+#[path = "../src/runtime/features/cpu_pad.rs"]
+mod cpu_pad;
+#[path = "partner_history.rs"]
+mod partner_history;
+
 use crate::model;
 
 use model::cpu::ids::{Table, C, UNRESOLVED};
@@ -395,18 +400,21 @@ fn the_runtime_tints_each_recorded_fighter() {
         let start = source.find(name).unwrap_or_else(|| panic!("missing {name}"));
         &source[start..start + source[start..].find("\n}\n").expect("end of function")]
     };
-    let writer = body(recorder, "unsafe fn tint(accessor: usize");
+    let diagnostic = body(recorder, "pub fn phase(");
+    assert!(diagnostic.contains("notices::recorder_phase()"));
+    assert!(!diagnostic.contains("cpu_role_phase_for(") && !diagnostic.contains("slot_phase("));
+    let writer = body(recorder, "unsafe fn tint(session: scene::Session");
     assert!(writer.contains("MODEL_COLOR_BLEND") && writer.contains("natives::set_color_rgb(accessor, r, g, b, blend)"));
     assert_eq!(recorder.matches("natives::set_color_rgb(").count(), 1, "one writer");
-    assert!(body(recorder, "unsafe fn on_ai_frame(").contains("tint(body.accessor, rgb)"), "the CPU's phase tint");
+    assert!(body(recorder, "unsafe fn apply_cpu_frame(").contains("tint(session, body.accessor, rgb)"), "the CPU's phase tint");
     let player = body(recorder, "pub(crate) unsafe fn tint_player(");
     assert!(player.contains("recording_host::player_tint()"), "only during Player 1's take");
     assert!(player.contains("ENABLED.load(") && player.contains("load_consts()"), "behind the recorder's guards");
     assert!(player.contains("natives::module_accessor(0) == Some(accessor)"), "entry 0's active body, never Nana");
-    assert!(player.contains("tint(accessor, rgb)"));
+    assert!(player.contains("tint(session, accessor, rgb)"));
     let frame = body(include_str!("../src/runtime/features/cpu.rs"), "unsafe fn fighter_frame(");
     let scene = frame.find("if training && current_frame {").expect("Player 1's practice-scene frame");
-    let call = frame.find("recorder::tint_player(accessor);").expect("Player 1's tint");
+    let call = frame.find("recorder::tint_player(origin, accessor);").expect("Player 1's tint");
     assert!(scene < call && call < frame.find("if !training {").expect("the CPU's part"), "in Player 1's block");
 }
 
@@ -580,13 +588,18 @@ fn the_fallback_keeps_driving_p1_through_a_take_and_waits_for_a_playback() {
 fn the_recorder_reads_player_ones_record_after_the_pilot_wrote_it() {
     let poll = include_str!("../src/runtime/features/input_delay.rs");
     let delay = poll.find("adapter.poll_with(").expect("the input delay");
-    let fallback = poll.find("crate::runtime::p1::input(slot as i32, out)").expect("the fallback's write");
-    let recorder = poll.find("recorder::on_p1_poll(out);").expect("the recorder's read");
+    let fallback = poll.find("crate::runtime::p1::input(slot as i32, out, session)").expect("the fallback's write");
+    let recorder = poll.find("recorder::on_p1_poll(session, out);").expect("the recorder's read");
+    let stamp = poll.find("origin.map_or(0, |s| s.serial() as usize)").unwrap();
+    let resumed = poll.find("scene::receipt().filter(|s| s.serial() as usize == serial)").unwrap();
+    let native_store = poll.find("unsafe { *out = record }").unwrap();
+    assert!(stamp < resumed && resumed < delay && delay < native_store);
+    assert!(poll[delay..native_store].contains("scene::receipt() != Some(session)"));
     assert!(delay < fallback && fallback < recorder, "delay, then the fallback, then the recorder");
     let hook = body(include_str!("../src/runtime/features/recording_host.rs"), "pub unsafe fn on_player_poll(");
     assert!(hook.contains("rr_host::on_player_poll_seeded(out,"), "the recorder forwards this mapped record");
     let host = body(include_str!("../src/model/rr_host.rs"), "pub unsafe fn on_player_poll_seeded(");
-    assert!(host.contains("push_capture(ROLE_PLAYER, to_frame(*out));"), "the take stores that record");
+    assert!(host.contains("push_capture_for(ROLE_PLAYER, to_frame(*out), poll.take);"), "the take stores that record");
 }
 
 /// One start for every entry point: the Record chord (the pop-up and Record drill arm a take the chord starts). The chord receives the practice receipt and
@@ -600,7 +613,7 @@ fn a_record_start_asks_no_scene_and_no_ai_fact() {
         assert!(!refusal.contains(scene), "no scene is asked: {scene}");
     }
     assert!(refusal.contains("natives::fighter_entry(0) != 0") && refusal.contains("states::is_loading()"));
-    let chord = body(recorder, "unsafe fn chord_step(session: scene::Session, body: Body) {");
+    let chord = body(recorder, "unsafe fn chord_step(session: scene::Session, body: Body) -> bool {");
     assert_eq!(chord.matches("record_chord(").count(), 1, "one start");
     assert!(chord.contains("play_player_chord(") && chord.contains("p1_driven_by_ai("), "Play on Player 1 still asks");
     for capture in [include_str!("../src/runtime/macros/live_replay.rs"), include_str!("../src/runtime/macros/replay_capture.rs")] {
@@ -618,7 +631,7 @@ fn record_refusal_reasons_keep_their_numbers() {
     assert_eq!(RecordRefusal::SaveStateLoading as i64, 2);
     assert_eq!(RecordRefusal::Busy as i64, 3);
     let recorder = include_str!("../src/runtime/features/recorder.rs");
-    assert!(body(recorder, "unsafe fn chord_step(session: scene::Session, body: Body) {").contains("let reason = refusal as i64;"));
+    assert!(body(recorder, "unsafe fn chord_step(session: scene::Session, body: Body) -> bool {").contains("let reason = refusal as i64;"));
 }
 
 /// R7: a starting Record chord answers exactly as `record_refusal` does, over every combination of its live facts, and
@@ -635,4 +648,16 @@ fn a_starting_record_chord_answers_as_record_refusal() {
             }
         }
     }
+}
+
+#[test]
+fn cpu_take_acceptance_supplies_the_winning_write_on_the_chord_poll() {
+    let recorder = include_str!("../src/runtime/features/recorder.rs");
+    let frame = body(recorder, "unsafe fn apply_cpu_frame(");
+    let prior = frame.find("let role = recording_host::cpu_role_control_for(session);").unwrap();
+    let accepted = frame.find("if chord_step(session, body) { recording_host::cpu_role_control_for(session) } else { role }").unwrap();
+    let applied = frame[accepted..].find("write_controller(session, controller, write)").unwrap() + accepted;
+    let playback = frame.find("role.write.is_none() && host_cpu(session, controller)").unwrap();
+    let reaction = frame.find("control.is_none() && role.write.is_none() && !library_wrote").unwrap();
+    assert!(prior < accepted && accepted < applied && applied < playback && playback < reaction);
 }

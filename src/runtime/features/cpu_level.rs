@@ -16,7 +16,8 @@ use crate::model::cpu::level::{self as rules, CpuLevel, EntryRank, NoticeGate, W
 use crate::model::edge_juggle::{BehaviorLease, BehaviorMenu, BehaviorPause, CpuBehavior, PartnerLease};
 use crate::model::input_delay::Owners;
 use crate::model::hook_stats::{HookId, HookScope};
-use crate::runtime::game;
+use crate::runtime::{game, scene};
+use crate::model::scene::Scene;
 
 /// Every row the step relies on: the setter it calls, the rank table it reads, and the native readers and writers it follows.
 const ROWS: &[&str] = &[
@@ -133,14 +134,6 @@ impl State {
         }
     }
 
-    fn forget_entries(&mut self) {
-        self.entries = [EntryRank::new(); 8];
-        self.owners = [0; 8];
-        #[cfg(feature = "diag")]
-        {
-            self.seen = [-1; 8];
-        }
-    }
 }
 
 /// Game threads only (the poll and Player 1's frame); `try_lock`, so a hook never waits.
@@ -164,6 +157,7 @@ pub(crate) fn poll() {
     let _scope = HookScope::enter_hook(HookId::CpuLevelClock);
     let receipt = crate::runtime::scene::PRACTICE.current();
     let Some(mut state) = STATE.try_lock() else { return };
+    if scene::PRACTICE.current() != receipt { return; }
     let session = receipt.map(|s| s.serial());
     if state.session != session {
         *state = State::new();
@@ -228,15 +222,14 @@ unsafe fn training_menu(base: usize) -> Option<(u32, u32)> {
 ///
 /// # Safety
 /// The game thread.
-unsafe fn place(base: usize) -> (Where, Option<u8>) {
-    if crate::runtime::scene::practice_scene() == Some(crate::model::scene::Scene::Training) {
-        let menu = training_menu(base);
-        let behavior = menu.map_or(0, |(behavior, _)| behavior);
-        (Where::Training { behavior }, menu.and_then(|(_, index)| rules::level_of_menu_index(index)))
-    } else if crate::runtime::scene::practice_scene() == Some(crate::model::scene::Scene::Lobby) {
-        (Where::Lobby, None)
-    } else {
-        (Where::Elsewhere, None)
+unsafe fn place(base: usize, origin: scene::Session) -> (Where, Option<u8>) {
+    match origin.scene() {
+        Scene::Training => {
+            let menu = training_menu(base);
+            let behavior = menu.map_or(0, |(behavior, _)| behavior);
+            (Where::Training { behavior }, menu.and_then(|(_, index)| rules::level_of_menu_index(index)))
+        }
+        Scene::Lobby => (Where::Lobby, None),
     }
 }
 
@@ -252,17 +245,45 @@ fn post(notice: rules::Notice) {
     );
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CpuController {
+    entry: usize,
+    controller: usize,
+    ai: usize,
+}
+
+/// All three pointers belong to the issuing practice and its currently attached CPU entry.
+unsafe fn cpu_controller(origin: scene::Session, index: i32) -> Option<CpuController> {
+    if scene::receipt() != Some(origin) { return None; }
+    let entry = game::natives::fighter_entry(index);
+    if scene::receipt() != Some(origin) { return None; }
+    let controller = field::child(entry, ENTRY_CONTROLLER)?;
+    let ai = field::child(controller, CONTROLLER_AI)?;
+    Some(CpuController { entry, controller, ai })
+}
+
+unsafe fn apply_rank(origin: scene::Session, index: i32, owned: CpuController, base: usize, rank: u8) -> bool {
+    if cpu_controller(origin, index) != Some(owned) { return false; }
+    let set_rank: extern "C" fn(usize, i32) = std::mem::transmute(base + AI_SET_RANK);
+    set_rank(owned.controller, i32::from(rank));
+    if cpu_controller(origin, index) != Some(owned) { return false; }
+    field::write_unchecked::<u8>(owned.entry, ENTRY_RANK, rank);
+    true
+}
+
 /// Player 1's frame (`lobby::frame`, once per game frame).
 ///
 /// # Safety
 /// Called on the game thread from the per-fighter frame callback.
-pub(crate) unsafe fn frame() {
+pub(crate) unsafe fn frame(origin: scene::Session) {
+    if scene::receipt() != Some(origin) { return; }
     let Some(base) = base() else { return };
     let _scope = HookScope::enter_hook(HookId::CpuLevel);
     let level = crate::runtime::published::cpu_level();
-    let (place, menu_level) = place(base);
+    let (place, menu_level) = place(base, origin);
     let drill = super::edge_juggle::running();
     let Some(mut state) = STATE.try_lock() else { return };
+    if state.session != Some(origin.serial()) || !scene::PRACTICE.owns(origin) { return; }
     // Diag build: each change of place (the waiting room to a match is `lobby -> elsewhere`: the step stops there).
     #[cfg(feature = "diag")]
     {
@@ -273,16 +294,6 @@ pub(crate) unsafe fn frame() {
             ));
             state.place_seen = name;
         }
-    }
-    if place == Where::Elsewhere {
-        // The native Training panel is gone. Never carry its saved selection to another scene.
-        state.drill_behavior = BehaviorLease::new();
-        state.drill_partner = PartnerLease::new();
-        state.drill_pause = BehaviorPause::Idle;
-        state.drill_panel = 0;
-        DRILL_APPLIED.store(false, Ordering::Release);
-        state.forget_entries();
-        return;
     }
     let session = state.session;
     if let Some(notice) = state.gate.poll(session, level, menu_level) {
@@ -319,18 +330,17 @@ pub(crate) unsafe fn frame() {
             continue;
         }
         let slot = entry as usize;
-        let fighter_entry = game::natives::fighter_entry(entry);
-        let controller = if fighter_entry == 0 { None } else { field::child(fighter_entry, ENTRY_CONTROLLER) };
-        let Some(controller) = controller else {
+        let Some(owned) = cpu_controller(origin, entry) else {
+            if !scene::PRACTICE.owns(origin) { return; }
             state.entries[slot].forget();
             state.owners[slot] = 0;
             continue;
         };
-        if state.owners[slot] != controller {
+        if state.owners[slot] != owned.controller {
             state.entries[slot].forget();
-            state.owners[slot] = controller;
+            state.owners[slot] = owned.controller;
         }
-        let Some(ai) = field::child(controller, CONTROLLER_AI) else { continue };
+        let ai = owned.ai;
         let current = field::read_unchecked::<i32>(ai, AI_RANK);
         let target = rules::drill_target(drill_rank, level, place, entry, table);
         #[cfg(feature = "diag")]
@@ -343,17 +353,18 @@ pub(crate) unsafe fn frame() {
                 level_number(level)
             ));
         }
-        let Some(rank) = state.entries[slot].step(target, current.clamp(0, 100) as u8) else { continue };
-        // The native writers' pair: the setter, then the entry's copy (fighter control select reads it back).
-        let set_rank: extern "C" fn(usize, i32) = std::mem::transmute(base + AI_SET_RANK);
-        set_rank(controller, i32::from(rank));
-        field::write_unchecked::<u8>(fighter_entry, ENTRY_RANK, rank);
+        let mut next = state.entries[slot];
+        let rank = next.step(target, current.clamp(0, 100) as u8);
+        if let Some(rank) = rank {
+            if !apply_rank(origin, entry, owned, base, rank) { return; }
+        }
+        state.entries[slot] = next;
         #[cfg(feature = "diag")]
-        crate::runtime::diag_log::diagnostic(format_args!(
+        if let Some(rank) = rank { crate::runtime::diag_log::diagnostic(format_args!(
             "[CpuLevel] apply place={} entry={entry} from={current} rank={rank} ai_rank={}",
             place_tag(place).0,
             field::read_unchecked::<i32>(ai, AI_RANK)
-        ));
+        )); }
     }
 }
 
@@ -371,27 +382,21 @@ pub(super) fn drill_started() {
 
 /// Change between AI types on P1's poll. A change involving Control or a non-CPU operator uses the
 /// normal pause/resume transaction to apply the controller and operation flags.
-pub(super) fn poll_drill(quiet: bool) -> bool {
+pub(super) fn poll_drill(origin: scene::Session, quiet: bool) -> bool {
     if !DRILL_BEHAVIOR.load(Ordering::Acquire) {
         return false;
     }
     let Some(base) = base() else { return false };
     let Some(mut state) = STATE.try_lock() else { return false };
-    let result = poll_drill_locked(base, &mut state, quiet);
+    if state.session != Some(origin.serial()) || scene::receipt() != Some(origin) { return false; }
+    let result = poll_drill_locked(origin, base, &mut state, quiet);
+    if !scene::PRACTICE.owns(origin) { return false; }
     DRILL_PARTNER_HELD.store(state.drill_partner.held(), Ordering::Release);
     result
 }
 
-fn poll_drill_locked(base: usize, state: &mut State, quiet: bool) -> bool {
-    let scene = crate::runtime::scene::practice_scene();
-    if scene.is_none() {
-        state.drill_behavior = BehaviorLease::new();
-        state.drill_partner = PartnerLease::new();
-        state.drill_pause = BehaviorPause::Idle;
-        state.drill_panel = 0;
-        DRILL_APPLIED.store(false, Ordering::Release);
-        return false;
-    }
+fn poll_drill_locked(origin: scene::Session, base: usize, state: &mut State, quiet: bool) -> bool {
+    let scene = origin.scene();
     let level = super::edge_juggle::stock_level();
     if level.is_none() && !state.drill_behavior.held() && !state.drill_partner.held() && state.drill_pause == BehaviorPause::Idle {
         return false;
@@ -402,36 +407,35 @@ fn poll_drill_locked(base: usize, state: &mut State, quiet: bool) -> bool {
         DRILL_APPLIED.store(false, Ordering::Release);
         return false;
     };
-    if scene == Some(crate::model::scene::Scene::Lobby) {
+    if scene == Scene::Lobby {
         // SAFETY: the P1 controller poll in waiting-room practice owns the live partner entry.
-        unsafe { step_drill_partner(base, state, level) };
+        unsafe { step_drill_partner(origin, base, state, level) };
         return false;
     }
     // SAFETY: the P1 controller poll in native Training owns the live panel and entry.
-    unsafe { step_drill_panel(base, state, level, owners.contains(Owners::VANILLA_PAUSE), quiet && pause) }
+    unsafe { step_drill_panel(origin, base, state, level, owners.contains(Owners::VANILLA_PAUSE), quiet && pause) }
 }
 
 /// The waiting room has no pause panel: save the first partner's Training Partner Behavior type, ask for stock CPU,
 /// and restore the saved type at Stop. Use the game's own setter and the entry's copy, as between AI kinds in Training.
-unsafe fn step_drill_partner(base: usize, state: &mut State, level: Option<u8>) {
-    let entry = game::natives::fighter_entry(crate::model::cpu::role::LOBBY_CPU_ENTRY);
-    let Some(controller) = field::child(entry, ENTRY_CONTROLLER) else {
+unsafe fn step_drill_partner(origin: scene::Session, base: usize, state: &mut State, level: Option<u8>) {
+    let index = crate::model::cpu::role::LOBBY_CPU_ENTRY;
+    let Some(owned) = cpu_controller(origin, index) else {
+        if !scene::PRACTICE.owns(origin) { return; }
         state.drill_partner.absent(level, super::edge_juggle::practice_cpu::restoring());
         DRILL_APPLIED.store(false, Ordering::Release);
         return;
     };
-    let Some(ai) = field::child(controller, CONTROLLER_AI) else {
-        state.drill_partner.absent(level, super::edge_juggle::practice_cpu::restoring());
-        DRILL_APPLIED.store(false, Ordering::Release);
-        return;
-    };
+    let CpuController { entry, controller, ai } = owned;
     let entry_type = field::read_unchecked::<u8>(entry, ENTRY_BEHAVIOR);
     let ai_type = field::read_unchecked::<u8>(ai, AI_BEHAVIOR);
-    let cpu = game::natives::is_operation_cpu(crate::model::cpu::role::LOBBY_CPU_ENTRY);
+    let cpu = game::natives::is_operation_cpu(index);
+    if cpu_controller(origin, index) != Some(owned) { return; }
     if let Some(control) = state.drill_partner.step(level, controller, entry_type, ai_type, cpu) {
         if ai_type != control {
             let set_behavior: extern "C" fn(usize, i32) = std::mem::transmute(base + AI_SET_BEHAVIOR);
             set_behavior(controller, i32::from(control));
+            if cpu_controller(origin, index) != Some(owned) { return; }
         }
         if field::read_unchecked::<u8>(ai, AI_BEHAVIOR) == control {
             field::write_unchecked(entry, ENTRY_BEHAVIOR, control);
@@ -442,7 +446,8 @@ unsafe fn step_drill_partner(base: usize, state: &mut State, level: Option<u8>) 
         && field::read_unchecked::<u8>(ai, AI_BEHAVIOR) == 0, Ordering::Release);
 }
 
-unsafe fn step_drill_panel(base: usize, state: &mut State, level: Option<u8>, paused: bool, quiet: bool) -> bool {
+unsafe fn step_drill_panel(origin: scene::Session, base: usize, state: &mut State, level: Option<u8>, paused: bool, quiet: bool) -> bool {
+    if scene::receipt() != Some(origin) { return false; }
     let resolved = field::read::<usize>(base, TRAINING_ROOT)
         .and_then(|root| field::chain(root, &PANEL_CHAIN[..HUD_DEPTH]))
         .and_then(|hud| {
@@ -458,15 +463,13 @@ unsafe fn step_drill_panel(base: usize, state: &mut State, level: Option<u8>, pa
         state.drill_pause = BehaviorPause::Idle;
         state.drill_panel = panel;
     }
-    let entry = game::natives::fighter_entry(1);
-    let Some(controller) = field::child(entry, ENTRY_CONTROLLER) else {
-        DRILL_APPLIED.store(false, Ordering::Release);
+    let Some(owned) = cpu_controller(origin, 1) else {
+        if scene::PRACTICE.owns(origin) { DRILL_APPLIED.store(false, Ordering::Release); }
         return false;
     };
-    let Some(ai) = field::child(controller, CONTROLLER_AI) else {
-        DRILL_APPLIED.store(false, Ordering::Release);
-        return false;
-    };
+    let CpuController { entry, controller, ai } = owned;
+    let live = || cpu_controller(origin, 1) == Some(owned) && training_panel(base) == Some(panel);
+    if !live() { return false; }
     let current = CpuBehavior {
         menu: field::read_unchecked(panel, PANEL_BEHAVIOR),
         level: field::read_unchecked(panel, PANEL_LEVEL),
@@ -478,6 +481,7 @@ unsafe fn step_drill_panel(base: usize, state: &mut State, level: Option<u8>, pa
     let entry_type = field::read_unchecked(entry, ENTRY_BEHAVIOR);
     let ai_type = field::read_unchecked(ai, AI_BEHAVIOR);
     let cpu = game::natives::is_operation_cpu(1);
+    if !live() { return false; }
     let applied = current.applied(entry_type, ai_type, cpu);
     let desired = state.drill_behavior.step(level, panel, current, applied);
     let needs_stock = desired.is_some_and(|desired| !applied || desired.menu != current.menu);
@@ -489,6 +493,7 @@ unsafe fn step_drill_panel(base: usize, state: &mut State, level: Option<u8>, pa
             if ai_type != control {
                 let set_behavior: extern "C" fn(usize, i32) = std::mem::transmute(base + AI_SET_BEHAVIOR);
                 set_behavior(controller, i32::from(control));
+                if !live() { return false; }
             }
             if field::read_unchecked::<u8>(ai, AI_BEHAVIOR) == control {
                 field::write_unchecked(entry, ENTRY_BEHAVIOR, control);

@@ -16,14 +16,14 @@
 //!   (Player 1's frame arms it, the same teardown disarms it before the native teardown), and neither writes the update
 //!   rate words: those are Training's alone.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::engine::seams::native_fields as field;
 use crate::model::game_speed::{self as rules, hud, mode, native, table, Bytes, HoldEvent, LobbyNow, LobbySlot, ModeApply, Place, Speed};
 use crate::model::lobby_speed::{self as lobby_rules, Cadence, LobbyPlan, PassNow};
 use crate::model::input_delay::Owners;
 use crate::model::notify::DEFAULT_COLOR;
-use crate::runtime::features::{native_loan::Word, notices};
+use crate::runtime::features::{native_loan::{BorrowAccess, Word}, notices};
 use crate::runtime::{game, published, scene};
 
 /// `main`'s base once every row passed the authoritative gate at boot, else 0: the only base this module forms an
@@ -34,16 +34,8 @@ fn base() -> Option<usize> {
     Some(BASE.load(Ordering::Acquire)).filter(|base| *base != 0)
 }
 
-#[cfg(feature = "diag")]
-pub(super) fn global_sample() -> [Option<u32>; 3] {
-    [native::RATE_CODE, native::UPDATE_RATE, native::STEP_BITS].map(|offset| {
-        base().and_then(|base| unsafe { field::read::<u32>(base, offset) })
-    })
-}
-
 // Native slots are tracked individually; a slot changed by another owner is never restored.
 static TRAINING_SLOTS: [Word; table::SLOTS] = [const { Word::new() }; table::SLOTS];
-static WAITING_SLOTS: [Word; table::SLOTS] = [const { Word::new() }; table::SLOTS];
 static RATE: Word = Word::new();
 static UPDATES: Word = Word::new();
 static STEP: Word = Word::new();
@@ -52,6 +44,8 @@ static FLAG: Word = Word::new();
 static APPLIED: Word = Word::new();
 static SLOT: Word = Word::new();
 static MENU_SPEED: Word = Word::new();
+static MENU_ACCESS: BorrowAccess = BorrowAccess::new();
+static SIM_ACCESS: BorrowAccess = BorrowAccess::new();
 
 /// Record only the slots the speed rules actually write.
 struct TrackedTable<'a> { native: NativeTable, loans: &'a [Word; table::SLOTS] }
@@ -76,8 +70,6 @@ unsafe fn release_slots(loans: &[Word; table::SLOTS], table: usize) {
     for (slot, loan) in loans.iter().enumerate() {
         let at = if table == 0 { 0 } else { table + table::SLOTS_AT + 2 * slot };
         let restored = loan.restore(at, || u32::from((at as *const u16).read_volatile()), |original| {
-            #[cfg(feature = "diag")]
-            crate::runtime::diag_log::diagnostic(format_args!("[SessionGate] slow_slot event=release table={table:#x} slot={slot} held={} original={original}", (at as *const u16).read_volatile()));
             (at as *mut u16).write_volatile(original as u16);
         });
         changed |= restored;
@@ -90,13 +82,20 @@ unsafe fn step_flag(base: usize) -> usize {
         .filter(|at| *at != 0 && *at < field::USER_ADDRESS_END).unwrap_or(0)
 }
 
-unsafe fn release_training(base: usize) {
-    let training = scene::is_native_training();
+unsafe fn release_menu(base: usize, origin: scene::Session) {
+    let at = if MENU_SPEED.held() && scene::is_native_training()
+        && scene::can_return_to(origin) {
+        pause_menu(base).map_or(0, |menu| menu + rules::SPEED_FIELD)
+    } else { 0 };
+    MENU_SPEED.restore(at, || (at as *const u32).read_volatile(), |original| (at as *mut u32).write_volatile(original));
+}
+
+unsafe fn release_training(base: usize, origin: scene::Session) {
+    let training = scene::is_native_training() && scene::can_return_to(origin);
     let mode = if training && (SLOT.held() || APPLIED.held()) { mode_object(base).unwrap_or(0) } else { 0 };
-    let menu = if training && MENU_SPEED.held() { pause_menu(base).unwrap_or(0) } else { 0 };
     let addr = |owner: usize, offset| if owner == 0 { 0 } else { owner + offset };
     for (loan, at) in [(&RATE, base + native::RATE_CODE), (&UPDATES, base + native::UPDATE_RATE),
-        (&APPLIED, addr(mode, mode::APPLIED)), (&MENU_SPEED, addr(menu, rules::SPEED_FIELD))] {
+        (&APPLIED, addr(mode, mode::APPLIED))] {
         loan.restore(at, || (at as *const u32).read_volatile(), |original| (at as *mut u32).write_volatile(original));
     }
     for (loan, at) in [(&SLOT, addr(mode, mode::SLOT)), (&FLAG, if FLAG.held() && training { step_flag(base) } else { 0 })] {
@@ -122,12 +121,16 @@ static STYLE: AtomicU32 = AtomicU32::new(0);
 /// The label's rows (`rules::LABEL_ROWS`) passed at boot: 1 Frame's text call is lent Player 1's glyph style only then.
 static LABEL: AtomicBool = AtomicBool::new(false);
 /// The waiting-room practice's speed; x1 at each new practice session.
-static LOBBY_WANTED: AtomicU32 = AtomicU32::new(Speed::X1 as u32);
+static LOBBY_WANTED: scene::Request = scene::Request::new();
+
+fn lobby_wanted() -> Speed {
+    LOBBY_WANTED.peek(&scene::PRACTICE).and_then(|v| Speed::from_value(u32::from(v))).unwrap_or(Speed::X1)
+}
 /// The lobby's slot: Player 1's frame and the waiting area's update (game threads), `try_lock`.
 static LOBBY: hos_lock::Mutex<LobbySlot> = hos_lock::Mutex::new(LobbySlot::new());
 /// The practice is live: Player 1's frame in the practice arms it, `session_clear` (the practice's teardown) disarms it.
 /// The waiting area's update paces and steps only while it is set.
-static LOBBY_LIVE: AtomicBool = AtomicBool::new(false);
+static LOBBY_LIVE: AtomicU64 = AtomicU64::new(0);
 /// x1.5's every-other-update cadence: the waiting area's update only (one game thread), `try_lock`.
 static CADENCE: hos_lock::Mutex<Cadence> = hos_lock::Mutex::new(Cadence::new());
 
@@ -136,7 +139,7 @@ static CADENCE: hos_lock::Mutex<Cadence> = hos_lock::Mutex::new(Cadence::new());
 static ONE_FRAME: AtomicBool = AtomicBool::new(false);
 /// rc.15: 1 Frame's step input in the lobby (`lobby_rules::FrameStep` as bits): Player 1's poll counts, the entry hold
 /// uses a due step up.
-static FRAME_STEP: AtomicU32 = AtomicU32::new(0);
+static FRAME_STEP: scene::Request = scene::Request::new();
 
 /// The speed bind's rows all passed at boot (`lobby_speed` hooks only then).
 pub(crate) fn installed() -> bool {
@@ -171,12 +174,14 @@ unsafe fn pause_menu(base: usize) -> Option<usize> {
     field::chain(root, &native::PANEL_CHAIN)
 }
 
-fn place() -> Option<Place> {
-    scene::practice_scene().map(|scene| match scene {
+fn place_of(scene: crate::model::scene::Scene) -> Place {
+    match scene {
         crate::model::scene::Scene::Training => Place::Training,
         crate::model::scene::Scene::Lobby => Place::Lobby,
-    })
+    }
 }
+
+fn place() -> Option<Place> { scene::receipt().map(|s| place_of(s.scene())) }
 
 /// The game's speed now (Input Delay counts game frames): Training's menu value, the waiting room's practice speed,
 /// else x1. P1's poll, the game's input thread.
@@ -186,7 +191,7 @@ pub(crate) fn current() -> Speed {
         (Some(base), Some(Place::Training)) => unsafe { pause_menu(base) }
             .and_then(|menu| unsafe { field::read::<u32>(menu, rules::SPEED_FIELD) })
             .and_then(Speed::from_value),
-        (Some(_), Some(Place::Lobby)) => Speed::from_value(LOBBY_WANTED.load(Ordering::Acquire)),
+        (Some(_), Some(Place::Lobby)) => Some(lobby_wanted()),
         _ => None,
     }
     .unwrap_or(Speed::X1)
@@ -214,7 +219,8 @@ pub(crate) fn on_hold(event: HoldEvent, style: u32) {
         }
         return;
     }
-    let (Some(base), Some(place)) = (base(), place()) else { return };
+    let (Some(base), Some(origin)) = (base(), scene::receipt()) else { return };
+    let place = place_of(origin.scene());
     match event {
         HoldEvent::Opened => {
             let current = match place {
@@ -222,7 +228,7 @@ pub(crate) fn on_hold(event: HoldEvent, style: u32) {
                 Place::Training => unsafe { pause_menu(base) }
                     .and_then(|menu| unsafe { field::read::<u32>(menu, rules::SPEED_FIELD) })
                     .and_then(Speed::from_value),
-                Place::Lobby => Speed::from_value(LOBBY_WANTED.load(Ordering::Acquire)),
+                Place::Lobby => Some(lobby_wanted()),
             }
             .unwrap_or(Speed::X1);
             SHOWN.store(current.value(), Ordering::Release);
@@ -235,14 +241,14 @@ pub(crate) fn on_hold(event: HoldEvent, style: u32) {
             let next = rules::step(place.offered(one_frame()), current, dir);
             SHOWN.store(next.value(), Ordering::Release);
             match place {
-                Place::Training => if let Some(origin) = scene::receipt() { TRAINING_WANTED.post(&scene::PRACTICE, origin, next.value() as u8); },
+                Place::Training => TRAINING_WANTED.post(&scene::PRACTICE, origin, next.value() as u8),
                 Place::Lobby => {
-                    LOBBY_WANTED.store(next.value(), Ordering::Release);
+                    LOBBY_WANTED.post(&scene::PRACTICE, origin, next.value() as u8);
                     if LobbyPlan::of(next) == LobbyPlan::Hold {
                         // rc.15: the slot of the speed before goes now (Player 1's frame, which would free it, doesn't
                         // run while the world is held); the hold starts once its slow period has ended.
-                        FRAME_STEP.store(0, Ordering::Release);
-                        release_lobby_slot();
+                        FRAME_STEP.clear();
+                        release_lobby_slot(origin);
                     }
                 }
             }
@@ -258,11 +264,12 @@ pub(crate) fn on_hold(event: HoldEvent, style: u32) {
 ///
 /// # Safety
 /// The UI job thread inside the `info_training` tick.
-pub(crate) unsafe fn training_tick() {
-    let Some(origin) = scene::receipt() else { return };
+pub(crate) unsafe fn training_tick(origin: scene::Session) {
+    if scene::receipt() != Some(origin) { return; }
     let Some(code) = TRAINING_WANTED.peek(&scene::PRACTICE) else { return };
     let wanted = u32::from(code);
     let Some(base) = base() else { return };
+    let Some(_borrow) = MENU_ACCESS.enter(|| release_menu(base, origin)) else { return };
     if place() != Some(Place::Training) {
         TRAINING_WANTED.take_if(&scene::PRACTICE, |v| v == code && scene::PRACTICE.owns(origin));
         return;
@@ -281,23 +288,30 @@ pub(crate) unsafe fn training_tick() {
     if TRAINING_WANTED.take_if(&scene::PRACTICE, |v| v == code && scene::PRACTICE.owns(origin)).is_none() {
         return;
     }
+    if scene::receipt() != Some(origin) { return; }
     MENU_SPEED.remember(menu + write.field, current, write.value);
     field::write_unchecked::<u32>(menu, write.field, write.value);
     // SAFETY: `game_speed.speed_text` passed its guard: `0x1bbbd30(menu, value, pane)`, as the setter calls it.
     let text: unsafe extern "C" fn(usize, u32, usize) = std::mem::transmute(base + native::SPEED_TEXT_FN);
     // 1 Frame's label names the step button from the menu's glyph style, which the game sets only when its own menu opens
     // (`speed_label.*`): lend it Player 1's for this call and put back what the game had.
+    let menu_live = || scene::receipt() == Some(origin) && pause_menu(base) == Some(menu);
+    if !menu_live() { return; }
     let lend = rules::label_lend(write.value, STYLE.load(Ordering::Relaxed), LABEL.load(Ordering::Acquire));
     let kept = lend.map(|glyph| {
         let kept = field::read_unchecked::<u32>(menu, rules::GLYPH_STYLE);
         field::write_unchecked::<u32>(menu, rules::GLYPH_STYLE, glyph);
-        kept
+        (kept, glyph)
     });
-    text(menu, write.value, menu + write.text_pane);
-    if let Some(kept) = kept {
-        field::write_unchecked::<u32>(menu, rules::GLYPH_STYLE, kept);
+    if menu_live() { text(menu, write.value, menu + write.text_pane); }
+    if let Some((kept, lent)) = kept {
+        if scene::is_native_training() && scene::can_return_to(origin) && pause_menu(base) == Some(menu)
+            && field::read::<u32>(menu, rules::GLYPH_STYLE) == Some(lent) {
+            field::write_unchecked::<u32>(menu, rules::GLYPH_STYLE, kept);
+        }
     }
-    hud_icon(base, menu, write.value);
+    if !menu_live() { return; }
+    hud_icon(base, menu, write.value, origin);
     MODE_PENDING.post(&scene::PRACTICE, origin, write.value as u8);
     #[cfg(feature = "diag")]
     crate::runtime::diag_log::diagnostic(format_args!("[GameSpeed] training write value={} was={current}", write.value));
@@ -310,19 +324,20 @@ pub(crate) unsafe fn training_tick() {
 /// # Safety
 /// The UI job thread inside the `info_training` tick (after the holder's animation update), `menu` the pause menu the
 /// write went to.
-unsafe fn hud_icon(base: usize, menu: usize, value: u32) {
-    let Some(hud) = field::read::<usize>(base, native::TRAINING_ROOT).and_then(|root| field::chain(root, &native::HUD_CHAIN)) else {
-        return;
+unsafe fn hud_icon(base: usize, menu: usize, value: u32, origin: scene::Session) {
+    let current_hud = || {
+        if scene::receipt() != Some(origin) { return None; }
+        let hud = field::read::<usize>(base, native::TRAINING_ROOT).and_then(|root| field::chain(root, &native::HUD_CHAIN))?;
+        (field::chain(hud, &native::PANEL_CHAIN[native::HUD_CHAIN.len()..]) == Some(menu)).then_some(hud)
     };
-    // The refresh's own object: its `[[+8]+0x80]` is this menu (`game_speed.hud_icon`).
-    if field::chain(hud, &native::PANEL_CHAIN[native::HUD_CHAIN.len()..]) != Some(menu) {
-        return;
-    }
+    let Some(hud) = current_hud() else { return };
     let Some(shown) = field::read::<u8>(hud, hud::SHOWN) else { return };
     let Some(icon) = rules::hud_icon(value, shown != 0) else { return };
     // SAFETY: `game_speed.anim_play` passed its guard: `0x377aee0(anim, rate)`, as the refresh calls it.
     let play: unsafe extern "C" fn(usize, f32) = std::mem::transmute(base + native::ANIM_PLAY_FN);
+    if current_hud() != Some(hud) { return; }
     play(menu + icon.anim, 1.0);
+    if current_hud() != Some(hud) || field::read::<u8>(hud, hud::SHOWN) != Some(shown) { return; }
     field::write_unchecked::<u8>(hud, hud::SHOWN, u8::from(icon.shown));
     #[cfg(feature = "diag")]
     crate::runtime::diag_log::diagnostic(format_args!("[GameSpeed] hud icon value={value} shown={shown}->{}", u8::from(icon.shown)));
@@ -336,6 +351,7 @@ pub(crate) fn training_apply() {
     let Some(code) = MODE_PENDING.peek(&scene::PRACTICE) else { return };
     let wanted = u32::from(code);
     let Some(base) = base() else { return };
+    let Some(_borrow) = SIM_ACCESS.enter(|| unsafe { release_training(base, origin) }) else { return };
     if place() != Some(Place::Training) {
         MODE_PENDING.take_if(&scene::PRACTICE, |v| v == code && scene::PRACTICE.owns(origin));
         return;
@@ -347,7 +363,7 @@ pub(crate) fn training_apply() {
         return;
     }
     // SAFETY: native Training on P1's poll, a game thread; every address is formed from a row that passed at boot.
-    let outcome = unsafe { apply_now(base, wanted) };
+    let outcome = unsafe { apply_now(origin, base, wanted) };
     // A skip that may clear by itself (the battle's objects not yet there, state 11) keeps the value for the next poll,
     // unless a newer one came meanwhile (worker B's R8 finding: a skipped apply waited for the next pause). The log says
     // each skip once.
@@ -443,7 +459,7 @@ unsafe fn step_clear(base: usize, value: u32) {
 ///
 /// # Safety
 /// Native Training on a game thread (P1's poll), the game's pause menu closed.
-unsafe fn apply_now(base: usize, wanted: u32) -> Result<(u32, u8, ModeApply), &'static str> {
+unsafe fn apply_now(origin: scene::Session, base: usize, wanted: u32) -> Result<(u32, u8, ModeApply), &'static str> {
     let speed = Speed::from_value(wanted).ok_or("value")?;
     let menu = pause_menu(base).ok_or("no menu")?;
     if field::read::<u32>(menu, rules::SPEED_FIELD) != Some(wanted) {
@@ -460,6 +476,7 @@ unsafe fn apply_now(base: usize, wanted: u32) -> Result<(u32, u8, ModeApply), &'
     let applied = field::read_unchecked::<u32>(object, mode::APPLIED);
     let slot = field::read_unchecked::<u8>(object, mode::SLOT);
     let mut slow = TrackedTable { native: NativeTable(slow_at), loans: &TRAINING_SLOTS };
+    if scene::receipt() != Some(origin) { return Err("session ended"); }
     let done = rules::mode_apply(speed, applied, slot, &mut slow).ok_or("applied already")?;
     APPLIED.remember(object + mode::APPLIED, applied, done.value);
     SLOT.remember(object + mode::SLOT, u32::from(slot), u32::from(done.slot));
@@ -506,37 +523,39 @@ fn slow_table(base: usize) -> usize {
 }
 
 /// A teardown release that found `LOBBY` taken (`release_lobby_slot`): the next `lobby_frame` makes it.
-static RELEASE_PENDING: AtomicBool = AtomicBool::new(false);
+static LOBBY_ACCESS: BorrowAccess = BorrowAccess::new();
+static RELEASE_PENDING: scene::Request = scene::Request::new();
 
 /// Player 1's frame, in every scene (`lobby::frame`): the waiting-room practice's slot. Outside the practice it writes
 /// nothing: a slot record left there is dropped (design §3.8; worker B's R8 finding: a match's table can reuse the
 /// practice table's block and hold the game's own `{1, N}` at the same slot).
-pub(crate) fn lobby_frame() {
+pub(crate) fn lobby_frame(session: scene::Session) {
     let Some(base) = base() else { return };
+    if session.scene() != crate::model::scene::Scene::Lobby || scene::receipt() != Some(session) { return; }
+    let Some(_borrow) = LOBBY_ACCESS.enter(|| return_lobby_slot(session)) else { return };
     let Some(mut keeper) = LOBBY.try_lock() else { return };
-    let in_practice = scene::lobby_term();
-    let pending = RELEASE_PENDING.swap(false, Ordering::AcqRel);
-    if in_practice {
-        LOBBY_LIVE.store(true, Ordering::Release);
-    }
-    if !in_practice && keeper.held().is_none() {
-        return;
-    }
-    let table = if in_practice { slow_table(base) } else { 0 };
-    let mut native = TrackedTable { native: NativeTable(table), loans: &WAITING_SLOTS };
-    let bytes: Option<&mut dyn Bytes> = if in_practice && field::object(table) { Some(&mut native) } else { None };
-    let wanted = Speed::from_value(LOBBY_WANTED.load(Ordering::Acquire)).unwrap_or(Speed::X1);
+    if scene::receipt() != Some(session) { return; }
+    let pending = keeper.owner() == Some(session) && RELEASE_PENDING.take_for(&scene::PRACTICE, session).is_some();
+    keeper.bind(Some(session));
+    LOBBY_LIVE.store(session.serial(), Ordering::Release);
+    if scene::receipt() != Some(session) { return; }
+    let table = slow_table(base);
+    let mut native = NativeTable(table);
+    let bytes: Option<&mut dyn Bytes> = if field::object(table) { Some(&mut native) } else { None };
+    let wanted = lobby_wanted();
     let step = if pending {
+        if scene::receipt() != Some(session) || slow_table(base) != table { return; }
         keeper.release(table, bytes)
     } else {
-        let now = LobbyNow { in_practice, ui_busy: crate::runtime::lobby::training::lobby::native_ui_busy(), table };
+        let now = LobbyNow { in_practice: true, ui_busy: crate::runtime::lobby::training::lobby::native_ui_busy(), table };
+        if scene::receipt() != Some(session) || slow_table(base) != table { return; }
         keeper.step(wanted, now, bytes)
     };
     drop(keeper);
     #[cfg(feature = "diag")]
     if step != rules::LobbyStep::Nothing {
         crate::runtime::diag_log::diagnostic(format_args!(
-            "[GameSpeed] lobby {step:?} wanted={} in_practice={in_practice} pending={pending}",
+            "[GameSpeed] lobby {step:?} wanted={} pending={pending}",
             wanted.label()
         ));
     }
@@ -560,13 +579,14 @@ unsafe fn slow_byte(base: usize, at: usize) -> u8 {
 pub(crate) unsafe fn lobby_update() {
     let Some(base) = base() else { return };
     // Only in the practice, as every lobby write (`lobby_frame`; worker B's R8 finding).
-    if !LOBBY_LIVE.load(Ordering::Acquire) || !scene::lobby_term() {
+    let Some(origin) = scene::receipt() else { return };
+    if origin.scene() != crate::model::scene::Scene::Lobby || LOBBY_LIVE.load(Ordering::Acquire) != origin.serial() {
         return;
     }
-    let wanted = Speed::from_value(LOBBY_WANTED.load(Ordering::Acquire)).unwrap_or(Speed::X1);
+    let wanted = lobby_wanted();
     match LobbyPlan::of(wanted) {
-        LobbyPlan::TwoThirds => lobby_pace(base),
-        LobbyPlan::ExtraPass => lobby_extra_step(base),
+        LobbyPlan::TwoThirds => lobby_pace(base, origin),
+        LobbyPlan::ExtraPass => lobby_extra_step(base, origin),
         LobbyPlan::X1 | LobbyPlan::Slot(_) | LobbyPlan::Hold => {}
     }
 }
@@ -575,11 +595,13 @@ pub(crate) unsafe fn lobby_update() {
 ///
 /// # Safety
 /// As `lobby_update`.
-unsafe fn lobby_pace(base: usize) {
+unsafe fn lobby_pace(base: usize, origin: scene::Session) {
+    let Some(_borrow) = LOBBY_ACCESS.enter(|| return_lobby_slot(origin)) else { return };
     let Some(mut keeper) = LOBBY.try_lock() else { return };
+    if keeper.owner() != Some(origin) || scene::receipt() != Some(origin) { return; }
     let table = slow_table(base);
     let (current_n, sub) = (slow_byte(base, lobby_rules::native::CURRENT_N_AT), slow_byte(base, lobby_rules::native::SUB_AT));
-    let mut native = TrackedTable { native: NativeTable(table), loans: &WAITING_SLOTS };
+    let mut native = NativeTable(table);
     let bytes: Option<&mut dyn Bytes> = if field::object(table) { Some(&mut native) } else { None };
     let step = keeper.pace(current_n, sub, table, bytes);
     drop(keeper);
@@ -606,12 +628,12 @@ unsafe fn lobby_pace(base: usize) {
 ///
 /// # Safety
 /// As `lobby_update`.
-unsafe fn lobby_extra_step(base: usize) {
+unsafe fn lobby_extra_step(base: usize, origin: scene::Session) {
     use crate::runtime::lobby::lobby_speed as pass;
     let s = pass::scheduler(base);
     let now = PassNow {
-        live: LOBBY_LIVE.load(Ordering::Acquire),
-        in_practice: scene::lobby_term(),
+        live: LOBBY_LIVE.load(Ordering::Acquire) == origin.serial(),
+        in_practice: scene::receipt() == Some(origin),
         ui_busy: crate::runtime::lobby::training::lobby::native_ui_busy(),
         paused: field::read_unchecked::<u32>(base, lobby_rules::native::PAUSED),
         current_n: slow_byte(base, lobby_rules::native::CURRENT_N_AT),
@@ -628,7 +650,7 @@ unsafe fn lobby_extra_step(base: usize) {
     if !due {
         return;
     }
-    let Some(done) = pass::extra_pass(base, s, &LOBBY_LIVE) else { return };
+    let Some(done) = pass::extra_pass(base, s, origin, &LOBBY_LIVE) else { return };
     #[cfg(feature = "diag")]
     {
         let n = pass::passes();
@@ -656,18 +678,25 @@ unsafe fn lobby_extra_step(base: usize) {
 /// waiting-room UI turning busy): the lobby slot is freed with a write while the table it was taken from is still the
 /// game's, before the native teardown can hand that table to the next battle. Wait-free: with `LOBBY` taken, the next
 /// `lobby_frame` releases it (worker B's R8 finding on the blocking lock).
-fn release_lobby_slot() {
-    let Some(base) = base() else { return };
-    let Some(mut keeper) = LOBBY.try_lock() else {
-        RELEASE_PENDING.store(true, Ordering::Release);
+fn release_lobby_slot(origin: scene::Session) {
+    let Some(_borrow) = LOBBY_ACCESS.enter(|| return_lobby_slot(origin)) else {
+        RELEASE_PENDING.post(&scene::PRACTICE, origin, 1);
         return;
     };
-    if keeper.held().is_none() {
+    return_lobby_slot(origin);
+}
+
+fn return_lobby_slot(origin: scene::Session) {
+    let Some(base) = base() else { return };
+    let Some(mut keeper) = LOBBY.try_lock() else { return };
+    if keeper.owner() != Some(origin) || keeper.held().is_none() {
         return;
     }
     // Admission has closed at departure. Only the same native waiting room and the
     // keeper's exact table and slot contents allow release of its borrowed slot.
-    let in_practice = scene::waiting_room_now();
+    RELEASE_PENDING.clear_for(origin);
+    let in_practice = scene::waiting_room_now() &&
+        scene::can_return_to(origin);
     let table = if in_practice { slow_table(base) } else { 0 };
     let mut native = NativeTable(table);
     let bytes: Option<&mut dyn Bytes> = if in_practice && field::object(table) { Some(&mut native) } else { None };
@@ -684,13 +713,13 @@ fn release_lobby_slot() {
 }
 
 /// The lobby practice started or ended (`lobby::update`): a new session starts at x1, and the pop-up goes.
-pub(crate) fn practice_changed() {
-    LOBBY_WANTED.store(Speed::X1 as u32, Ordering::Release);
+pub(crate) fn practice_changed(origin: scene::Session) {
+    LOBBY_WANTED.clear();
     if let Some(base) = base() { unsafe {
-        release_training(base);
-        let table = if scene::waiting_room_now() && WAITING_SLOTS.iter().any(Word::held) { slow_table(base) } else { 0 };
-        release_slots(&WAITING_SLOTS, table);
+        MENU_ACCESS.return_loan(|| release_menu(base, origin));
+        SIM_ACCESS.return_loan(|| release_training(base, origin));
     } }
+    LOBBY_ACCESS.return_loan(|| return_lobby_slot(origin));
     session_clear();
 }
 
@@ -703,70 +732,59 @@ pub(crate) fn session_clear() {
     }
     TRAINING_WANTED.clear();
     MODE_PENDING.clear();
-    LOBBY_LIVE.store(false, Ordering::Release);
+    LOBBY_LIVE.store(0, Ordering::Release);
     // rc.15: the hold ends here, before the native teardown, and a lobby 1 Frame goes back to x1 (tr-primary-2 14:12Z).
-    HOLD_CLASS.store(0, Ordering::Release);
-    FRAME_STEP.store(0, Ordering::Release);
-    let _ = LOBBY_WANTED.compare_exchange(Speed::OneFrame as u32, Speed::X1 as u32, Ordering::AcqRel, Ordering::Acquire);
+    FRAME_STEP.clear();
+    LOBBY_WANTED.take_if(&scene::PRACTICE, |v| u32::from(v) == Speed::OneFrame.value());
     if let Some(mut cadence) = CADENCE.try_lock() {
         cadence.reset();
     }
-    release_lobby_slot();
+    if let Some(origin) = scene::receipt() { release_lobby_slot(origin); }
 }
 
-/// rc.15: the waiting area's battle task class address while 1 Frame's hold is armed (the practice live at 1 Frame, the
-/// scene the waiting room), 0 otherwise: the entry hold's one atomic read. `refresh_hold` keeps it every game frame; the
-/// session clear zeroes it.
-static HOLD_CLASS: AtomicUsize = AtomicUsize::new(0);
+/// The step mailbox and practice receipt are one atomic word. Other scenes usually take the empty path.
+fn hold_session() -> Option<scene::Session> {
+    FRAME_STEP.live_owner(&scene::PRACTICE, scene::receipt)
+}
 
-/// rc.15, once per game frame (`lobby::update`, before the input processing): whether the hold is armed now.
 pub(crate) fn refresh_hold() {
-    let class = match base() {
-        Some(base) if ONE_FRAME.load(Ordering::Acquire) && scene::lobby_term() => {
-            let wanted = Speed::from_value(LOBBY_WANTED.load(Ordering::Acquire)).unwrap_or(Speed::X1);
-            if lobby_rules::armed(LOBBY_LIVE.load(Ordering::Acquire), wanted) {
-                base + lobby_rules::native::WAITING_AREA_VTABLE
-            } else {
-                0
-            }
-        }
-        _ => 0,
-    };
-    HOLD_CLASS.store(class, Ordering::Release);
+    let Some(origin) = scene::receipt() else { return };
+    if ONE_FRAME.load(Ordering::Acquire) && origin.scene() == crate::model::scene::Scene::Lobby
+        && lobby_rules::armed(LOBBY_LIVE.load(Ordering::Acquire) == origin.serial(), lobby_wanted()) {
+        FRAME_STEP.post_if_empty(&scene::PRACTICE, origin, 0);
+    } else {
+        FRAME_STEP.clear_for(origin);
+    }
 }
 
 /// rc.15, P1's poll (`chords::on_poll`): 1 Frame's step input in the lobby, the native button by controller style
 /// without the buttons a chord keeps (`lobby_rules::step_input`). `blocked`: the speed hold is open (it owns P1's
 /// buttons) or an input owner. Only while the hold is armed; a step press outside it is nobody's.
 pub(crate) fn frame_step_poll(pressed: bool, held: bool, blocked: bool) {
-    if HOLD_CLASS.load(Ordering::Acquire) == 0 {
-        return;
-    }
+    let Some(origin) = hold_session() else { return };
     let blocked = blocked || crate::runtime::lobby::training::lobby::native_ui_busy();
-    const DUE: u32 = lobby_rules::FrameStep::DUE;
-    // The poll's own step (from a state with none due), then OR'd in: the entry hold only clears the due bit, so a
-    // step it used up meanwhile stays used up and one still due stays due.
-    let mut step = lobby_rules::FrameStep::from_bits(FRAME_STEP.load(Ordering::Acquire) & !DUE);
-    step.poll(pressed, held, blocked);
-    let bits = step.bits();
-    let _ = FRAME_STEP.fetch_update(Ordering::AcqRel, Ordering::Acquire, |now| Some(bits | (now & DUE)));
+    FRAME_STEP.update(&scene::PRACTICE, origin, |bits| {
+        let mut step = lobby_rules::FrameStep::from_bits(bits);
+        step.poll(pressed, held, blocked);
+        step.bits()
+    });
 }
 
 /// rc.15, the battle task entry (`lobby::lobby_speed`'s entry hold, `main+0x135ca38`): whether this entry runs paused.
-/// `this` is the entry's object (x20), `paused` the word it loaded into w22. One atomic read decides every other entry
-/// (a match's, Training's, the lobby at any other speed): the hold class is 0 or not this object's class. No lock.
+/// `this` is the live battle task (x20) and `paused` is w22. Only the originating practice owns the override.
 ///
 /// # Safety
 /// The hook's moment: `this` is the live battle task object the entry runs.
 pub(crate) unsafe fn entry_hold(this: usize, paused: u32) -> bool {
-    let class = HOLD_CLASS.load(Ordering::Acquire);
-    if class == 0 || paused != 0 || !field::object(this) || (this as *const usize).read_volatile() != class {
+    let Some(origin) = hold_session() else { return false };
+    let Some(base) = base() else { return false };
+    let class = base + lobby_rules::native::WAITING_AREA_VTABLE;
+    if paused != 0 || !field::object(this) || (this as *const usize).read_volatile() != class {
         return false;
     }
-    let base = class - lobby_rules::native::WAITING_AREA_VTABLE;
     let now = lobby_rules::EntryNow {
         armed: true,
-        in_practice: true,
+        in_practice: scene::receipt() == Some(origin),
         waiting_area: true,
         paused,
         current_n: slow_byte(base, lobby_rules::native::CURRENT_N_AT),
@@ -775,6 +793,6 @@ pub(crate) unsafe fn entry_hold(this: usize, paused: u32) -> bool {
     if !lobby_rules::entry_takes_step(now) {
         return false;
     }
-    let due = FRAME_STEP.fetch_and(!lobby_rules::FrameStep::DUE, Ordering::AcqRel) & lobby_rules::FrameStep::DUE != 0;
-    lobby_rules::entry_holds(now, due)
+    let Some(bits) = FRAME_STEP.update(&scene::PRACTICE, origin, |bits| bits & !lobby_rules::FrameStep::DUE) else { return false };
+    lobby_rules::entry_holds(now, bits & lobby_rules::FrameStep::DUE != 0) && scene::receipt() == Some(origin)
 }

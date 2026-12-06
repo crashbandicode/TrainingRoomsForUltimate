@@ -22,6 +22,12 @@ fn start(game: model::practice_games::Game, how: practice::How) {
     }
 }
 
+fn stop() {
+    if let Some(owner) = model::scene::session::PRACTICE.current() {
+        practice::stop(owner);
+    }
+}
+
 mod engine {
     pub mod rr_host {
         pub fn set_parry(_on: bool) {}
@@ -31,7 +37,7 @@ mod engine {
 }
 
 mod runtime {
-    pub mod scene { pub use crate::model::scene::session::PRACTICE; }
+    pub mod scene { pub use crate::model::scene::session::{Session, PRACTICE}; }
     pub mod bridge_state {
         pub struct PracticeCapture;
         impl PracticeCapture {
@@ -98,7 +104,7 @@ mod btt {
 }
 
 mod mashout {
-    pub fn start() {}
+    pub fn start(_: crate::model::scene::session::Session) {}
 }
 
 mod states {
@@ -108,8 +114,10 @@ mod states {
     pub const BOTH: u8 = 3;
     static BUFFS: AtomicU8 = AtomicU8::new(0);
 
-    pub fn request_buffs(roles: u8) { BUFFS.fetch_or(roles, Ordering::Relaxed); }
-    pub fn cancel_buffs() { BUFFS.store(0, Ordering::Relaxed); }
+    pub fn request_buffs_for(_owner: crate::model::scene::session::Session, roles: u8) {
+        BUFFS.fetch_or(roles, Ordering::Relaxed);
+    }
+    pub fn cancel_buffs(_owner: crate::model::scene::session::Session) { BUFFS.store(0, Ordering::Relaxed); }
     pub fn take_buffs() -> u8 { BUFFS.swap(0, Ordering::Relaxed) }
 }
 
@@ -122,7 +130,7 @@ mod tech {
     pub fn wizard_active() -> bool { false }
     pub fn set_custom_surface(custom: bool) { CUSTOM.store(custom, Ordering::Relaxed); }
     pub fn custom_surface() -> bool { CUSTOM.load(Ordering::Relaxed) }
-    pub fn start(_point: bool, _wizard: bool, _confirm_point: bool) {}
+    pub fn start(_: crate::model::scene::session::Session, _point: bool, _wizard: bool, _confirm_point: bool) {}
     pub fn running() -> bool { false }
     pub fn starting() -> bool { false }
 }
@@ -130,8 +138,8 @@ mod tech {
 mod edge_juggle {
     pub fn wizard_active() -> bool { false }
     pub fn allowed(_: crate::model::edge_juggle::Drill) -> bool { true }
-    pub fn start(_: bool) {}
-    pub fn stopped() {}
+    pub fn start(_: crate::model::scene::session::Session, _: crate::model::practice_games::Game, _: bool) {}
+    pub fn stopped(_: crate::model::scene::session::Session) {}
 }
 
 mod notices {
@@ -152,7 +160,7 @@ mod notices {
 use model::{parry::Frame, practice_games::Game};
 
 fn departed_btt_menu_actions_cannot_start_in_the_next_scene() {
-    practice::stop();
+    stop();
     let old_room = btt::menu_start();
     start(Game::Btt, old_room);
     assert_eq!(practice::running(), Some(Game::Btt));
@@ -180,12 +188,12 @@ fn departed_btt_menu_actions_cannot_start_in_the_next_scene() {
     assert_eq!(practice::active(), None, "session exit also retires Tech");
     start(Game::Btt, practice::How::default());
     assert_eq!(practice::running(), Some(Game::Btt), "an immediate Start belongs to the current scene");
-    practice::stop();
+    stop();
 }
 
 fn step(frame: Frame, clock: &mut u32) {
     *clock += 1;
-    parry::step(frame, Some(0), *clock);
+    parry::step(frame, Some(0), *clock, runtime::bridge_state::PracticeCapture::of(model::practice_games::Game::Parry));
 }
 
 fn attempts(count: usize, perfect: bool, clock: &mut u32) {
@@ -243,11 +251,11 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     let asks = [false, true].map(|replace| starts.map(|(game, how)| {
         if replace {
             start(Game::Eggs, practice::How::default());
-            states::request_buffs(2);
+            states::request_buffs_for(PRACTICE.current().unwrap(), 2);
         }
         start(game, how);
         let roles = states::take_buffs();
-        practice::stop();
+        stop();
         roles
     }));
     let egg_asks = [false, true].map(|global_hide| {
@@ -255,7 +263,7 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
             hitbox::set_visibility(hide, cpu_target, global_hide);
             start(Game::Eggs, practice::How::default());
             let roles = states::take_buffs();
-            practice::stop();
+            stop();
             roles
         })
     });
@@ -263,7 +271,7 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     tech::set_custom_surface(true);
     start(Game::Tech, practice::How::default());
     let custom_ask = states::take_buffs();
-    practice::stop();
+    stop();
     tech::set_custom_surface(false);
     assert_eq!(
         (asks, egg_asks, custom_ask),
@@ -303,7 +311,7 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     assert_readout("3/10", "streak 3, perfect 3/3");
     assert_eq!(parry::view().unwrap().last, earlier_grades);
 
-    practice::stop();
+    stop();
     assert!(parry::view().is_none());
     start(Game::Parry, practice::How::default());
     let before_first_sample = parry::view().map(|view| String::from_utf16_lossy(view.set.units()));
@@ -327,7 +335,7 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     assert!(done.starts_with("Done! 10: 0 Perfect"), "{done}");
     assert!(done.ends_with("total 13 · fighter best 3"), "{done}");
 
-    practice::stop();
+    stop();
     start(Game::Parry, practice::How::default());
     step(Frame::default(), &mut clock);
     assert_readout("0/10", "streak 0, perfect 3/13");

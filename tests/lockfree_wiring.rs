@@ -256,13 +256,13 @@ fn the_command_hooks_hand_over_and_phase_8_applies_before_it_samples() {
 #[test]
 fn slot_capture_and_library_pad_priority_is_preserved() {
     let recorder = include_str!("../src/runtime/features/recorder.rs");
-    ordered(body(recorder, "on_ai_frame"),
-        &["slot_control(shulk)", "take_slot_refusal()", "cpu_role_control()", "host_cpu(session, controller)"]);
+    ordered(body(recorder, "apply_cpu_frame"),
+        &["slot_control_for(session, shulk)", "take_slot_refusal_for(session)", "cpu_role_control_for(session)", "host_cpu(session, controller)"]);
     let interrupt = body(recorder, "interrupt_playback");
-    ordered(interrupt, &["settings().mash_interrupt && rr_host::slot_stop()", "cpu_playback(false)"]);
+    ordered(interrupt, &["settings().mash_interrupt && rr_host::slot_stop_for(session)", "cpu_playback(false)"]);
     let start = body(recorder, "mash_start");
     ordered(start, &["rr_host::cpu_idle()", "rr_host::slot_take(head)", "term_for_status(&table, take.status())",
-        "is_enable_transition_term", "None => cpu::actionable(body.accessor)", "rr_host::slot_start_mash(slot, take, facing)",
+        "is_enable_transition_term", "None => cpu::actionable(body.accessor)", "rr_host::slot_start_mash_for(session, slot, take, facing)",
         "Ok(Some(started))", "Ok(None) => {}", "Err(refusal)", "cpu::mash_pop(key)"]);
     assert!(!start.contains("SLOT_RUN.lock()"));
 }
@@ -271,8 +271,8 @@ fn slot_capture_and_library_pad_priority_is_preserved() {
 fn trap_review_climb_query_cannot_wait_on_the_cpu_or_read_the_menu_under_it() {
     let src = include_str!("../src/runtime/features/cpu.rs");
     let hook = body(src, "cpu_transition_term_hook");
-    let from = hook.find("super::edge_juggle::trap_options(accessor)").unwrap();
-    let trap_branch = &hook[from..hook[from..].find("role_of(accessor)").unwrap() + from];
+    let from = hook.find("super::edge_juggle::trap_options(owner.session, accessor)").unwrap();
+    let trap_branch = &hook[from..hook[from..].find("owner.role()").unwrap() + from];
     assert!(!trap_branch.contains("with(|cpu|"), "trap ownership in the climb hook goes through blocking CPU.lock()");
     assert!(trap_branch.contains("return"), "a trap query must not fall through to ordinary blocking role lookup");
     let g = graph();
@@ -281,7 +281,10 @@ fn trap_review_climb_query_cannot_wait_on_the_cpu_or_read_the_menu_under_it() {
     let key = helper.key();
     let blocking = callgraph::lex("CPU.lock(");
     assert!(!helper.body.windows(blocking.len()).any(|w| w == blocking), "blocking CPU acquisition in {key}");
-    ordered(body(src, &helper.name), &["try_role_scene()", "natives::status_kind(accessor)", "CPU.try_lock()?", "role_adapter::role", "cpu.trap_transition_term"]);
+    ordered(body(src, &helper.name), &["try_role_scene()", "owner.accessor()?", "natives::status_kind(accessor)", "owner.accessor()?", "owner.decide", "role_adapter::role", "cpu.trap_transition_term"]);
+    let decision = &g.funcs[one(&g, "cpu::decide")].body;
+    let try_lock = callgraph::lex("CPU.try_lock()?");
+    assert!(decision.windows(try_lock.len()).any(|w| w == try_lock));
     let reach = reachable(&g, &key);
     assert!(!reach.contains("cpu::with") && !reach.contains("cpu::role_scene"), "trap answer reaches a blocking acquisition: {key}");
 }
@@ -291,7 +294,7 @@ fn the_ledge_query_reads_live_owed_before_locking_the_cpu() {
     let cpu = include_str!("../src/runtime/features/cpu.rs");
     ordered(body(cpu, "cpu_transition_term_hook"),
         &["let owed = crate::engine::rr_host::slot_owed();",
-            "with(|cpu| cpu.ledge_transition_term(key, status, term, original, owed))"]);
+            "owner.decide(|cpu|", "cpu.ledge_transition_term(key, status, term, original, owed)"]);
 }
 
 /// Step 2a: a settings publish (the menu worker's commit, the diag reload) only notes the roster's re-plan and the preload
@@ -397,7 +400,7 @@ fn the_menu_workers_roster_requests_run_on_the_game_frame() {
 fn the_combo_helpers_locks_are_game_side_and_the_worker_posts() {
     let g = graph();
     let worker_reach = reachable(&g, "worker::run");
-    for game_side in ["combo::after_strip", "combo::session_clear", "combo::hud_tick", "combo::seq_view", "combo::note_step", "combo::take_posted_name"] {
+    for game_side in ["combo::after_strip", "combo::session_clear", "combo::hud_tick", "combo::seq_view", "combo::note_step", "combo::publish_bar"] {
         assert!(!worker_reach.contains(game_side), "the menu worker reaches {game_side}");
     }
     let combo = include_str!("../src/runtime/features/combo.rs");
@@ -411,11 +414,12 @@ fn the_combo_helpers_locks_are_game_side_and_the_worker_posts() {
     for game_side in ["after_strip", "session_clear", "hud_tick", "seq_view", "note_step"] {
         assert!(!body(combo, game_side).contains("LABELS"), "the game's {game_side} takes the menu's labels");
     }
-    for game_side in ["after_strip", "session_clear", "seq_view"] {
+    for game_side in ["after_strip", "session_clear"] {
         ordered(body(combo, game_side), &["PLAN.", "PLAN_POST.install("]);
     }
-    ordered(body(combo, "after_strip"), &["NAME.lock()", "take_posted_name(", "*name = text"]);
-    ordered(body(combo, "hud_tick"), &["NAME.try_lock()", "take_posted_name("]);
+    ordered(body(combo, "publish_bar"), &["NAME.lock()", "NAME_POSTED.generation()", "BAR.write(Bar", "helper: helper.hud"]);
+    ordered(body(combo, "hud_tick"), &["RENDERER.try_lock()", "BAR.with_latest(", "NAME_POSTED.generation()", "seq_view(bar.run)"]);
+    ordered(body(combo, "seq_view"), &["BAR_PLAN.try_lock()", "BAR_PLAN_POST.install("]);
     ordered(body(combo, "labels"), &["settle()"]);
     ordered(body(combo, "stage_target"), &["settle()", "STAGED.publish(", "pending = Some((STAGED.generation()"]);
     ordered(body(combo, "note_step"), &["PROGRESS.write("]);
@@ -440,11 +444,11 @@ fn the_save_states_take_the_workers_posts_without_its_locks() {
         let f = body(states, worker_side);
         assert!(!f.contains(".lock()"), "the worker's {worker_side} takes a lock:\n{f}");
     }
-    ordered(body(states, "request_named_load"), &["if origin.live()", "NAMED_LOAD.post(Some(Box::new((origin, pair)))"]);
+    ordered(body(states, "request_named_load"), &["if origin.live()", "NAMED_LOAD.post(Some(Box::new((origin, make_pass, pair)))"]);
     ordered(body(states, "post_bound"), &["BOUND_POST.post(Some(Box::new("]);
-    ordered(body(states, "on_fighter_frame"), &["take_named_load()", "preview::take_home()", "refuse_pending(!nana", "apply_bound_post();"]);
-    ordered(body(states, "take_named_load"), &["NAMED_TAKE.lock()", "NAMED_LOAD.take(|(origin, pair)|", "origin.live()", "take_pair(pair)", "begin_temporary(pair)"]);
-    ordered(body(states, "apply_bound_post"), &["BOUND_POST.pending()", "with(|state|", "setup_busy()", "BOUND_POST.take("]);
+    ordered(body(states, "on_fighter_frame"), &["take_named_load(origin)", "preview::take_home(origin)", "refuse_pending(origin, !nana", "apply_bound_post(origin)"]);
+    ordered(body(states, "take_named_load"), &["NAMED_TAKE.lock()", "NAMED_LOAD.take(|(origin, make_pass, pair)|", "origin.live()", "take_pair(pair)", "begin_temporary(origin.session, pair)"]);
+    ordered(body(states, "apply_bound_post"), &["BOUND_POST.pending()", "with_origin(origin, |state|", "setup_busy()", "BOUND_POST.take(", "post.origin.session == origin", "post.origin.live()"]);
     ordered(body(states, "clear_session"), &["NAMED_TAKE.lock()", "NAMED_LOAD.discard()"]);
     ordered(body(states, "take_pair"), &["core::mem::replace(pair, [SavedState::never_saved(), SavedState::never_saved()])"]);
     let host = include_str!("../src/runtime/features/recording_host.rs");
@@ -484,8 +488,8 @@ fn the_setups_facts_are_a_buffer_the_worker_reads() {
     }
     ordered(body(setups, "write_facts"), &["FACTS_WRITER.lock()", "FACTS.write(facts)"]);
     ordered(body(setups, "facts"), &["FACTS.read().0"]);
-    ordered(body(setups, "clear_facts"), &["write_facts(None)"]);
-    ordered(body(setups, "service"), &["write_facts(current)", "JOBS.take_game()"]);
+    ordered(body(setups, "clear_facts"), &["write_facts(None, None)"]);
+    ordered(body(setups, "service"), &["write_facts(Some(origin), current)", "JOBS.take_game()"]);
     assert!(!setups.contains("FACTS.lock()"), "a lock on the facts again");
 }
 /// Step 3: the heartbeat (`tr-heartbeat`: the drain, and the steps registered in `diag_log::TICKS`) takes no lock a game entry

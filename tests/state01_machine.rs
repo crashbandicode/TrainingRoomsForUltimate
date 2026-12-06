@@ -203,7 +203,7 @@ fn a_load_with_start_states_off_never_waits_for_a_start() {
 #[test]
 fn reloading_state_records_keeps_the_installed_start_state_capability() {
     let states = include_str!("../src/runtime/features/states.rs");
-    let adopt = states.split("fn adopt_reload()").nth(1).unwrap().split("\nconst HANDOFF_SLOTS").next().unwrap();
+    let adopt = states.split("fn adopt_reload(").nth(1).unwrap().split("\nconst HANDOFF_SLOTS").next().unwrap();
     assert!(adopt.find("reload.machine.set_start_states(super::record_place::installed())").unwrap()
         < adopt.find("core::mem::swap(&mut s.machine, &mut reload.machine)").unwrap());
 }
@@ -1440,7 +1440,7 @@ fn costume_restore_holds_other_loads_and_rejects_a_replaced_course_ticket() {
     assert!(states.contains("if save_state_step && !costume_pending"));
     assert!(states.contains("|| !costume_pending() && !nana"));
     assert!(states.contains("course == 0 || super::btt::COURSE.state() == course"));
-    assert!(states.contains("begin_numbered_costume_load(slot, if course_load { ticket + 1 } else { 0 });"));
+    assert!(states.contains("begin_numbered_costume_load(origin, slot, if course_load { ticket + 1 } else { 0 });"));
     let loading = states.split("pub fn is_loading()").nth(1).unwrap().split("\n}").next().unwrap();
     assert!(loading.contains("costume_pending() || is_placing()"));
 }

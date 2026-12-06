@@ -181,7 +181,7 @@ fn a_held_buttons_release_stays_in_the_step_of_its_press() {
         if let Some(&(_, now)) = script.iter().find(|(at, _)| *at == frame) {
             buttons = now;
         }
-        helper.settings = Settings::factory();
+        helper.hud.settings = Settings::factory();
         helper.step_inputs(snap(frame, buttons), &mut Out::default());
     }
     let result = *helper.results().next().expect("the hold resolved");
@@ -322,7 +322,7 @@ fn a_release_has_no_direction_to_grade() {
             Snap { frame, lstick_x: 90, facing: 1, ..Snap::empty(frame) }
         };
         actual.step(now);
-        helper.settings = Settings::factory();
+        helper.hud.settings = Settings::factory();
         helper.step_inputs(now, &mut Out::default());
     }
     let result = helper.results().next().unwrap();
@@ -341,7 +341,7 @@ fn a_special_that_owns_aims_is_graded_by_its_aims_not_its_stick() {
     helper.set_target(Some(input.combo));
     for frame in 0..=70 {
         let now = Snap { lstick_x: -90, lstick_y: 90, ..vanish(frame) };
-        helper.settings = Settings::factory();
+        helper.hud.settings = Settings::factory();
         helper.step_inputs(now, &mut Out::default());
     }
     assert!(helper.results().next().unwrap().clean);
@@ -357,7 +357,7 @@ fn a_special_that_owns_aims_is_graded_by_its_aims_not_its_stick() {
         } else {
             snap(frame, 0)
         };
-        helper.settings = Settings::factory();
+        helper.hud.settings = Settings::factory();
         helper.step_inputs(now, &mut Out::default());
     }
     assert_eq!(helper.results().next().unwrap().fault, Some((0, Reason::WrongDir(Kind::Press(Button::Special)))));
@@ -371,7 +371,7 @@ fn run_drill(reference: Combo, script: &[(u32, u32)], end: u32) -> Summary {
         if let Some(&(_, now)) = script.iter().find(|(at, _)| *at == frame) {
             buttons = now;
         }
-        helper.settings = Settings::factory();
+        helper.hud.settings = Settings::factory();
         helper.step_inputs(snap(frame, buttons), &mut Out::default());
     }
     let result = *helper.results().next().expect("the drill resolved");
@@ -817,7 +817,7 @@ fn steering_attempt(reference: action::Travel, actual: action::Travel, match_sti
     let mut helper = Helper::new();
     helper.set_target(Some(steering_capture(reference, false)));
     for frame in 0..=4 {
-        helper.settings = Settings { match_stick, ..Settings::factory() };
+        helper.hud.settings = Settings { match_stick, ..Settings::factory() };
         helper.step_inputs_late(steering_snap(frame, false), Some(action::Late {
             travel: (frame == 4).then_some((1, actual)), ..action::Late::NONE
         }), &mut Out::default());
@@ -925,7 +925,7 @@ fn a_travel_that_ends_after_its_step_was_graded_amends_the_grade() {
         let mut helper = Helper::new();
         helper.set_target(Some(target));
         for frame in 0..=44 {
-            helper.settings = Settings::factory();
+            helper.hud.settings = Settings::factory();
             helper.step_inputs_late(steering_snap(frame, true), Some(action::Late {
                 travel: (frame == 9).then_some((1, attempt)), ..action::Late::NONE
             }), &mut Out::default());
@@ -968,7 +968,7 @@ fn aim_details_round_trip_in_optional_keys() {
     let mut helper = Helper::new();
     helper.set_target(Some(read.combo));
     for frame in 0..=4 {
-        helper.settings = Settings::factory();
+        helper.hud.settings = Settings::factory();
         helper.step_inputs_late(steering_snap(frame, false), Some(action::Late {
             travel: (frame == 4).then_some((1, detail)), ..action::Late::NONE
         }), &mut Out::default());
@@ -1399,7 +1399,7 @@ fn a_travel_that_ends_the_frame_after_its_step_was_graded_amends_the_grade() {
         let mut helper = Helper::new();
         helper.set_target(Some(target));
         for frame in 0..=44 {
-            helper.settings = Settings::factory();
+            helper.hud.settings = Settings::factory();
             helper.step_inputs_late(steering_snap(frame, true), Some(action::Late {
                 travel: (frame == 5).then_some((1, attempt)), ..action::Late::NONE
             }), &mut Out::default());
@@ -1437,7 +1437,7 @@ fn the_stick_toggle_flipped_mid_drill_applies_from_the_next_grade() {
         helper.set_target(Some(target));
         let mut resolved = None;
         for frame in 0..=44 {
-            helper.settings = Settings { match_stick: first != (frame >= flips), ..Settings::factory() };
+            helper.hud.settings = Settings { match_stick: first != (frame >= flips), ..Settings::factory() };
             helper.step_inputs_late(steering_snap(frame, true), Some(action::Late {
                 travel: (frame == handed).then_some((1, off_angle)), ..action::Late::NONE
             }), &mut Out::default());

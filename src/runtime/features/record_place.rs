@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use hos_lock::Mutex;
 
@@ -45,7 +45,7 @@ pub(crate) struct SaveOpen {
     pub rule: SharedStart,
 }
 
-static OPEN: AtomicU8 = AtomicU8::new(0);
+static OPEN: scene::Request = scene::Request::new();
 static PAGES: AtomicBool = AtomicBool::new(false);
 static HOLDING: AtomicBool = AtomicBool::new(false);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -53,14 +53,16 @@ static WATCHING: AtomicBool = AtomicBool::new(false);
 static LOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CLEAR: AtomicBool = AtomicBool::new(false);
 static CANCEL_LOAD: AtomicBool = AtomicBool::new(false);
-static WAKE: AtomicU8 = AtomicU8::new(0);
+static WAKE: AtomicBool = AtomicBool::new(false);
+static SLEEP: [placement::SleepLoan; 2] = [const { placement::SleepLoan::new() }; 2];
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static SHOWN: hos_lock::TripleBuffer<Shown> = hos_lock::TripleBuffer::new(Shown::IDLE);
 
 struct Engine {
     kept: Kept,
     session: Option<Session>,
-    targets: [Option<StartWait>; 2],
+    targets: [Option<(placement::Actor, StartWait)>; 2],
+    pending_wake: [Option<placement::Actor>; 2],
     shown: Shown,
     published: Shown,
     watch: Option<(Watch, bool)>,
@@ -79,6 +81,7 @@ struct Engine {
 
 enum Session {
     Pages {
+        origin: scene::Session,
         wizard: Wizard,
         stage: Stage,
         recorded: Who,
@@ -86,10 +89,20 @@ enum Session {
         pad: Pad,
         /// Each fighter's own body at its spot (`placement::hold_at`).
         holds: [Option<CpuPreview>; 2],
+        held_by: [Option<placement::Actor>; 2],
         /// The save the wizard is opened on.
         save: Option<Visit>,
     },
     Start(Start),
+}
+
+impl Session {
+    fn owner(&self) -> scene::Session {
+        match self {
+            Self::Pages { origin, .. } => *origin,
+            Self::Start(start) => start.owner,
+        }
+    }
 }
 
 /// A visit to a save: its ticket, the frames since its save was asked for, and whether the worker has taken it.
@@ -122,6 +135,7 @@ fn save_name(engine: &Engine, ticket: u32) -> &str {
 }
 
 struct Start {
+    owner: scene::Session,
     origin: Option<rr_host::Work>,
     sync: Sync,
     kind: StartKind,
@@ -130,7 +144,8 @@ struct Start {
     seen: [Option<Seen>; 2],
     status: [i32; 2],
     raw: [[Option<Raw>; 3]; 2],
-    slept: [bool; 2],
+    actors: [Option<placement::Actor>; 2],
+    slept: [Option<placement::Actor>; 2],
     live_given: bool,
     idle_frames: u16,
     checked: bool,
@@ -146,6 +161,7 @@ static ENGINE: Mutex<Engine> = Mutex::new(Engine {
     kept: Kept::new(),
     session: None,
     targets: [None; 2],
+    pending_wake: [None; 2],
     shown: Shown::IDLE,
     published: Shown::IDLE,
     watch: None,
@@ -217,9 +233,10 @@ pub(super) fn installed() -> bool {
 }
 
 impl Start {
-    fn new(plans: [Plan; 2], count: u16, kind: StartKind, stage: Option<Stage>) -> Self {
+    fn new(owner: scene::Session, plans: [Plan; 2], count: u16, kind: StartKind, stage: Option<Stage>) -> Self {
         Self {
-            origin: rr_host::Work::current(),
+            owner,
+            origin: rr_host::Work::current().filter(|work| work.session == owner),
             sync: Sync::new(plans, count),
             kind,
             stage,
@@ -227,7 +244,8 @@ impl Start {
             seen: [None; 2],
             status: [UNRESOLVED; 2],
             raw: [[None; 3]; 2],
-            slept: [false; 2],
+            actors: [None; 2],
+            slept: [None; 2],
             live_given: false,
             idle_frames: 0,
             checked: false,
@@ -253,11 +271,13 @@ fn clear_engine(engine: &mut Engine) {
         engine.waited = 0;
         engine.kept = Kept::new();
         CANCEL_LOAD.store(false, Ordering::Release);
-        WAKE.store(0, Ordering::Release);
+        engine.pending_wake = [None; 2];
+        WAKE.store(false, Ordering::Release);
     } else if let Some(Session::Start(start)) = engine.session.as_ref().filter(|session|
         matches!(session, Session::Start(Start { kind: StartKind::Record { .. }, origin, .. }) if !origin.is_some_and(rr_host::Work::live))) {
         if start.origin.is_some_and(|work| scene::PRACTICE.owns(work.session)) {
-            WAKE.fetch_or(u8::from(start.slept[0]) | u8::from(start.slept[1]) << 1, Ordering::AcqRel);
+            engine.pending_wake = start.slept;
+            WAKE.store(start.slept.iter().any(Option::is_some), Ordering::Release);
         }
         engine.session = None;
         HOLDING.store(false, Ordering::Release);
@@ -265,8 +285,8 @@ fn clear_engine(engine: &mut Engine) {
         announce(false);
     } else if CANCEL_LOAD.swap(false, Ordering::AcqRel) {
         if let Some(Session::Start(Start { kind: StartKind::Load, slept, .. })) = &engine.session {
-            let mask = u8::from(slept[0]) | u8::from(slept[1]) << 1;
-            WAKE.fetch_or(mask, Ordering::AcqRel);
+            engine.pending_wake = *slept;
+            WAKE.store(slept.iter().any(Option::is_some), Ordering::Release);
             engine.session = None;
             if LOAD_ACTIVE.swap(false, Ordering::AcqRel) {
                 rr_host::abort_warp();
@@ -290,26 +310,27 @@ fn may_open() -> bool {
     true
 }
 
-pub(super) fn open() {
-    if may_open() {
-        OPEN.store(OPEN_RECORD, Ordering::Release);
+pub(super) fn open(origin: scene::Session) {
+    if states::origin_live(origin) && may_open() {
+        OPEN.post(&scene::PRACTICE, origin, OPEN_RECORD);
     }
 }
 
 /// Change placement: the worker asks the picker to open on a save it read, and the visit gets its ticket. The save
 /// asked for before goes back to the worker here, which drops it. Worker thread.
-pub(crate) fn open_save(open: SaveOpen) {
-    if !INSTALLED.load(Ordering::Acquire) || !may_open() {
+pub(crate) fn open_save(origin: rr_host::Work, open: SaveOpen) {
+    if !origin.live() || !INSTALLED.load(Ordering::Acquire) || !may_open() {
         return;
     }
     let mut open = Box::new(open);
     let Some(mut engine) = worker_engine() else { return };
+    if !origin.live() { return; }
     engine.visits = engine.visits.wrapping_add(1).max(1);
     open.ticket = engine.visits;
     let old = core::mem::replace(&mut engine.asked, Some(open));
+    OPEN.post(&scene::PRACTICE, origin.session, OPEN_SAVE);
     drop(engine);
     drop(old);
-    OPEN.store(OPEN_SAVE, Ordering::Release);
 }
 
 /// A placement the picker confirmed and no worker pass has taken yet, with the save's file and the macro a copy is
@@ -360,29 +381,35 @@ fn post_text(old: &mut FixedPath<224>, header: &'static str, text: FixedPath<224
     }
 }
 
-unsafe fn wake(slept: [bool; 2]) {
-    if !slept[0] && !slept[1] {
-        return;
-    }
-    let bodies = [natives::module_accessor(0), recorder::cpu_body().map(|body| body.accessor)];
-    for i in 0..2 {
-        if slept[i] {
-            if let Some(body) = bodies[i] {
-                state::set_sleep(body, false);
-            }
+unsafe fn actor_live(actor: placement::Actor, role: usize) -> bool {
+    if !states::origin_live(actor.origin) { return false; }
+    let current = if role == 0 {
+        natives::module_accessor(0)
+    } else {
+        recorder::cpu_body().map(|body| body.accessor)
+    };
+    current == Some(actor.accessor) && actor.live()
+}
+
+unsafe fn wake(slept: [Option<placement::Actor>; 2]) {
+    for (role, actor) in slept.into_iter().enumerate() {
+        if let Some(actor) = actor.filter(|&actor| actor_live(actor, role)) {
+            SLEEP[role].set_placement_sleep(actor, false, &|| actor_live(actor, role));
         }
     }
 }
 
-unsafe fn leave(engine: &mut Engine, how: Leave) {
+unsafe fn leave(origin: scene::Session, engine: &mut Engine, how: Leave) {
+    if !states::origin_live(origin) || engine.session.as_ref().is_some_and(|session| session.owner() != origin) { return; }
     if let Some(session) = engine.session.take() {
         match session {
-            Session::Pages { holds, .. } => {
+            Session::Pages { holds, held_by, .. } => {
                 super::btt_camera::interrupt_placement();
-                let_go(holds, how);
+                let_go(holds, held_by, how);
             }
             Session::Start(start) => {
                 wake(start.slept);
+                if !states::origin_live(origin) { return; }
                 if matches!(start.kind, StartKind::Load) {
                     rr_host::abort_warp();
                     states::finish_start();
@@ -390,9 +417,10 @@ unsafe fn leave(engine: &mut Engine, how: Leave) {
             }
         }
     }
+    if !states::origin_live(origin) { return; }
     engine.targets = [None; 2];
     engine.waited = 0;
-    OPEN.store(0, Ordering::Release);
+    OPEN.clear_for(origin);
     PAGES.store(false, Ordering::Release);
     HOLDING.store(false, Ordering::Release);
     ACTIVE.store(false, Ordering::Release);
@@ -403,22 +431,23 @@ unsafe fn leave(engine: &mut Engine, how: Leave) {
 
 /// The picker lets go of the bodies it held (`record_place::release`). A body that is still the one it took is
 /// woken, and after a cancel put back where it stood, unless a save state is loading. Any other body is left alone.
-unsafe fn let_go(holds: [Option<CpuPreview>; 2], how: Leave) {
-    let bodies = [natives::module_accessor(0), recorder::cpu_body().map(|body| body.accessor)];
+unsafe fn let_go(holds: [Option<CpuPreview>; 2], held_by: [Option<placement::Actor>; 2], how: Leave) {
     let loading = states::is_loading();
-    for (hold, body) in holds.into_iter().zip(bodies) {
-        let (Some(hold), Some(body)) = (hold, body) else { continue };
-        let release = record_place::release(how, natives::battle_object_id(body) == hold.body(), loading);
-        if release != Release::Nothing && hold.asleep {
-            state::set_sleep(body, false);
+    for (role, (hold, actor)) in holds.into_iter().zip(held_by).enumerate() {
+        let (Some(hold), Some(actor)) = (hold, actor) else { continue };
+        let live = || actor_live(actor, role);
+        let release = record_place::release(how, actor.object == hold.body() && live(), loading);
+        if release != Release::Nothing && hold.asleep && live() {
+            SLEEP[role].set_placement_sleep(actor, false, &|| actor_live(actor, role));
         }
         if release == Release::PutBack {
-            placement::restore(body, hold.origin());
+            placement::restore_for(actor.accessor, hold.origin(), &live);
         }
     }
 }
 
 unsafe fn end(engine: &mut Engine, start: Start, outcome: End) {
+    if !states::origin_live(start.owner) { return; }
     engine.shown.ends += 1;
     engine.shown.end = Some((matches!(start.kind, StartKind::Record { .. }), outcome, start.live_given));
     engine.shown.frames = start.raw;
@@ -441,6 +470,7 @@ unsafe fn end(engine: &mut Engine, start: Start, outcome: End) {
         states[0].key(), states[1].key(), start.status[0], start.status[1]
     ));
     wake(start.slept);
+    if !states::origin_live(start.owner) { return; }
     notices::clear(NOTICE);
     match outcome {
         End::Started => match start.kind {
@@ -472,9 +502,15 @@ unsafe fn end(engine: &mut Engine, start: Start, outcome: End) {
 }
 
 unsafe fn give_live(start: &Start) {
+    let owner_live = || states::origin_live(start.owner);
+    if !owner_live() { return; }
     match &start.kind {
         StartKind::Record { recorded, .. } => {
+            let Some(ticket) = start.origin.and_then(rr_host::CaptureStart::issue) else { return; };
+            let work_live = || ticket.capture_start_live() && owner_live();
+            if !work_live() { return; }
             let mut poses = [rr_host::live_pose(0), rr_host::live_pose(1)];
+            if !work_live() { return; }
             for who in [Who::P1, Who::Cpu] {
                 let plan = start.sync.plan(who);
                 let pose = &mut poses[who.index()];
@@ -487,12 +523,13 @@ unsafe fn give_live(start: &Start) {
                 pose.percent = plan.percent.unwrap_or(pose.percent);
                 pose.start_state = plan.state;
             }
+            let pose = rr_host::RecordStart { poses, speeds: [(0.0, 0.0); 2] };
+            if !super::recording_host::placed_record_start(ticket, pose) || !work_live() { return; }
             rr_host::set_record_role(if *recorded == Who::Cpu { Role::Cpu } else { Role::Player });
-            super::recording_host::seed_take_track(recorder::cpu_body());
-            rr_host::note_record_start(rr_host::RecordStart { poses, speeds: [(0.0, 0.0); 2] });
-            if !start.origin.is_some_and(|work| work.live() && scene::receipt() == Some(work.session)) { return; }
+            if !work_live() { return; }
             rr_host::on_chords(true, false, false);
-            rr_host::cpu_role_begin_placed();
+            if !work_live() { return; }
+            rr_host::cpu_role_begin_placed_for(start.owner);
             notices::clear(NOTICE);
             announce(false);
         }
@@ -500,24 +537,29 @@ unsafe fn give_live(start: &Start) {
     }
 }
 
-pub unsafe fn poll(controller: usize, sample: Sample, block: bool) -> bool {
-    if !INSTALLED.load(Ordering::Acquire) { return false; }
+pub unsafe fn poll(origin: scene::Session, controller: usize, sample: Sample, block: bool) -> bool {
+    if !INSTALLED.load(Ordering::Acquire) || !states::origin_live(origin) { return false; }
     if !ACTIVE.load(Ordering::Acquire) {
         return false;
     }
     let Some(mut engine) = lock_engine() else {
         return HOLDING.load(Ordering::Acquire) || PAGES.load(Ordering::Acquire) && !block;
     };
+    if !states::origin_live(origin) { return false; }
     clear_engine(&mut engine);
     let Some(session) = engine.session.take() else { return false };
+    if session.owner() != origin {
+        engine.session = Some(session);
+        return false;
+    }
     match session {
-        Session::Pages { wizard, stage, recorded, notice, mut pad, holds, save } => {
+        Session::Pages { origin, wizard, stage, recorded, notice, mut pad, holds, held_by, save } => {
             if !block {
                 pad.pressed |= sample.pressed;
                 pad.held = sample.held;
                 pad.stick = [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
             }
-            engine.session = Some(Session::Pages { wizard, stage, recorded, notice, pad, holds, save });
+            engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });
             !block
         }
         Session::Start(mut start) => {
@@ -525,7 +567,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, block: bool) -> bool {
                 && sample.pressed & (1u16 << key::B) != 0
             {
                 engine.session = Some(Session::Start(start));
-                leave(&mut engine, Leave::Other);
+                leave(origin, &mut engine, Leave::Other);
                 return true;
             }
             let ready = matches!(start.kind, StartKind::Record { .. }) || rr_host::start_ready();
@@ -585,29 +627,42 @@ fn granted(standby: i32) -> bool {
         ].into_iter().all(game::granted)
 }
 
-struct DownAccess(usize);
+struct DownAccess(placement::Actor, usize);
 
 impl record_place::DownBody for DownAccess {
     fn force_down(&mut self) {
-        unsafe { natives::change_status_force(self.0, konst(C::StatusDown), false) }
+        unsafe {
+            if actor_live(self.0, self.1) {
+                natives::change_status_force(self.0.accessor, konst(C::StatusDown), false);
+            }
+        }
     }
 
     fn face(&self) -> Option<(bool, u64)> {
         unsafe {
-            (natives::status_kind(self.0) == konst(C::StatusDown))
-                .then(|| (natives::is_flag(self.0, konst(C::FlagDownUp)), natives::motion_kind(self.0)))
+            let body = self.0.accessor;
+            let live = || actor_live(self.0, self.1);
+            if !live() || natives::status_kind(body) != konst(C::StatusDown) || !live() { return None; }
+            let up = natives::is_flag(body, konst(C::FlagDownUp));
+            live().then(|| (up, natives::motion_kind(body)))
         }
     }
 
     fn set_face(&mut self, up: bool, motion: u64) {
         unsafe {
-            natives::set_flag(self.0, up, konst(C::FlagDownUp));
-            natives::change_motion(self.0, motion, 0.0, 1.0, true);
+            if !actor_live(self.0, self.1) { return; }
+            natives::set_flag(self.0.accessor, up, konst(C::FlagDownUp));
+            if !actor_live(self.0, self.1) { return; }
+            natives::change_motion(self.0.accessor, motion, 0.0, 1.0, true);
         }
     }
 }
 
-unsafe fn act(body: usize, plan: Plan, action: Act, slept: &mut bool) -> bool {
+unsafe fn act(actor: placement::Actor, role: usize, plan: Plan, action: Act, slept: &mut Option<placement::Actor>) -> bool {
+    let live = || actor_live(actor, role);
+    if !live() { return false; }
+    let body = actor.accessor;
+    let sleep = |asleep| SLEEP[role].set_placement_sleep(actor, asleep, &live);
     let lr = natives::lr(body);
     match action {
         Act::None => {}
@@ -617,47 +672,51 @@ unsafe fn act(body: usize, plan: Plan, action: Act, slept: &mut bool) -> bool {
                 return false;
             }
             match plan.place {
-                Place::OnStage => placement::stand(body, plan.at, lr),
+                Place::OnStage => placement::stand_for(body, plan.at, lr, &live),
                 Place::OffStage => {
-                    placement::lift(body, plan.at, lr);
+                    placement::lift_for(body, plan.at, lr, &live);
+                    if !live() { return false; }
                     natives::set_int(body, 1, konst(C::WorkIntJumpCount));
-                    placement::fall(body);
+                    placement::fall_for(body, &live);
                 }
             }
             if let Some(percent) = plan.percent {
+                if !live() { return false; }
                 state::heal(body, -damage);
+                if !live() { return false; }
                 state::add_damage(body, percent);
             }
         }
         Act::Hold => {
-            placement::hold(body, plan.at);
-            *slept = true;
+            if !placement::hold_for(body, plan.at, &live, &sleep) { return false; }
+            *slept = Some(actor);
         }
         Act::Request => {
             match plan.place {
                 Place::OnStage => {
                     if plan.state == StartState::Standard {
-                        placement::stand(body, plan.at, lr);
+                        placement::stand_for(body, plan.at, lr, &live);
                     } else {
-                        placement::ground(body, plan.at, lr);
+                        placement::ground_for(body, plan.at, lr, &live);
                     }
                 }
                 Place::OffStage => {
-                    placement::lift(body, plan.at, lr);
-                    state::set_sleep(body, false);
-                    *slept = false;
+                    placement::lift_for(body, plan.at, lr, &live);
+                    if !sleep(false) { return false; }
+                    *slept = None;
                 }
             }
             match plan.state {
                 StartState::Standard => {}
                 StartState::MissedTechUp | StartState::MissedTechDown => {
-                    record_place::enter_down(&mut DownAccess(body), record_place::down_face(plan.state).unwrap());
+                    record_place::enter_down(&mut DownAccess(actor, role), record_place::down_face(plan.state).unwrap());
                 }
-                _ => natives::change_status_force(body, konst(record_place::first_status(plan.state, plan.place)), false),
+                _ if live() => natives::change_status_force(body, konst(record_place::first_status(plan.state, plan.place)), false),
+                _ => return false,
             }
         }
     }
-    true
+    live()
 }
 
 unsafe fn read_raw(accessor: usize) -> Raw {
@@ -675,7 +734,7 @@ unsafe fn read_raw(accessor: usize) -> Raw {
 
 /// The clip editor's scrub hold (`scrub_hold`) for a role's own body, behind this picker's rows: it places bodies
 /// with the same natives. Nothing is read while no editor is open.
-unsafe fn scrub(fighter: usize) {
+unsafe fn scrub(origin: scene::Session, fighter: usize) {
     if fighter == 0 || !crate::engine::macro_ui::scrub_track::SLOT.live() { return; }
     use crate::runtime::lobby::training::practice;
     if !practice::enabled() || !practice::owned() { return; }
@@ -687,15 +746,17 @@ unsafe fn scrub(fighter: usize) {
     } else {
         return;
     };
-    super::scrub_hold::frame(slot, accessor);
+    super::scrub_hold::frame(origin, slot, accessor);
 }
 
-pub unsafe fn frame(fighter: usize) {
+pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     if !INSTALLED.load(Ordering::Acquire) { return; }
-    scrub(fighter);
-    if fighter == 0 || OPEN.load(Ordering::Acquire) == 0 && !ACTIVE.load(Ordering::Acquire)
+    let Some(origin) = origin.filter(|&owner| states::origin_live(owner)) else { return; };
+    scrub(origin, fighter);
+    if !states::origin_live(origin) { return; }
+    if fighter == 0 || OPEN.peek(&scene::PRACTICE).is_none() && !ACTIVE.load(Ordering::Acquire)
         && !CANCEL_LOAD.load(Ordering::Acquire) && !WATCHING.load(Ordering::Acquire)
-        && WAKE.load(Ordering::Acquire) == 0 {
+        && !WAKE.load(Ordering::Acquire) {
         return;
     }
     let Some(p1) = natives::module_accessor(0) else { return };
@@ -708,25 +769,30 @@ pub unsafe fn frame(fighter: usize) {
     } else {
         return;
     };
+    let Some(actor) = placement::Actor::from_live_accessor(origin, accessor) else { return; };
     let standby = if ACTIVE.load(Ordering::Acquire) && !PAGES.load(Ordering::Acquire) {
         states::standby_status()
     } else {
         UNRESOLVED
     };
     let Some(mut engine) = lock_engine() else { return };
+    if !actor_live(actor, who.index()) { return; }
     clear_engine(&mut engine);
-    if let Some(Session::Pages { holds, .. }) = &engine.session {
+    if engine.session.as_ref().is_some_and(|session| session.owner() != origin) { return; }
+    if let Some(Session::Pages { holds, held_by, .. }) = &engine.session {
         let active = [Some(natives::battle_object_id(p1)), cpu.map(|b| natives::battle_object_id(b.accessor))];
-        if !record_place::page_bodies_present(holds, active) {
-            leave(&mut engine, Leave::Other);
+        if !record_place::page_bodies_present(holds, active)
+            || held_by[who.index()].is_some_and(|held| held != actor)
+        {
+            leave(origin, &mut engine, Leave::Other);
             return;
         }
     }
     if who == Who::P1 {
-        let waking = WAKE.swap(0, Ordering::AcqRel);
-        if waking != 0 {
-            wake([waking & 1 != 0, waking & 2 != 0]);
+        if WAKE.swap(false, Ordering::AcqRel) {
+            wake(std::mem::take(&mut engine.pending_wake));
         }
+        if !actor_live(actor, who.index()) { return; }
         let leaving = engine.session.as_ref().is_some_and(|session| {
             let (before_live, record, old_stage) = match session {
                 Session::Pages { stage, .. } => (true, true, Some(*stage)),
@@ -738,17 +804,17 @@ pub unsafe fn frame(fighter: usize) {
                 || stage() != old_stage || cpu.is_none() || practice::active().is_some())
         });
         if leaving {
-            leave(&mut engine, Leave::Other);
+            leave(origin, &mut engine, Leave::Other);
             return;
         }
-        let asked = OPEN.swap(0, Ordering::AcqRel);
-        if asked != 0 && engine.session.is_none() && scene::current().is_some() {
+        let asked = OPEN.take_for(&scene::PRACTICE, origin).unwrap_or(0);
+        if asked != 0 && engine.session.is_none() && actor_live(actor, who.index()) {
             let covered = published::input_owners().covers_strip() || states::is_loading();
             if asked == OPEN_SAVE && covered {
                 // The menu that asked is still closing: the save waits for it, for a moment.
                 engine.waited += 1;
                 if engine.waited < OPEN_FRAMES {
-                    OPEN.store(OPEN_SAVE, Ordering::Release);
+                    OPEN.post_if_empty(&scene::PRACTICE, origin, OPEN_SAVE);
                 } else {
                     engine.waited = 0;
                 }
@@ -785,10 +851,12 @@ pub unsafe fn frame(fighter: usize) {
                     let [left, right, top, _] = camera;
                     wizard.set_home(placement::floor_under(p1, [left.midpoint(right), top], false));
                     let recorded = if rr_host::record_role() == Role::Cpu { Who::Cpu } else { Who::P1 };
+                    if !actor_live(actor, who.index()) { return; }
                     stop_watch(&mut engine);
                     engine.traced = Found::More;
                     engine.session = Some(Session::Pages {
-                        wizard, stage, recorded, notice: FixedPath::new(), pad: Pad::default(), holds: [None; 2], save,
+                        origin, wizard, stage, recorded, notice: FixedPath::new(), pad: Pad::default(), holds: [None; 2],
+                        held_by: [None; 2], save,
                     });
                     ACTIVE.store(true, Ordering::Release);
                     PAGES.store(true, Ordering::Release);
@@ -807,7 +875,7 @@ pub unsafe fn frame(fighter: usize) {
     }
     let Some(session) = engine.session.take() else { return };
     match session {
-        Session::Pages { mut wizard, stage, recorded, mut notice, mut pad, mut holds, mut save } => {
+        Session::Pages { origin, mut wizard, stage, recorded, mut notice, mut pad, mut holds, mut held_by, mut save } => {
             if who == Who::P1 {
                 let camera = natives::camera_limit_range();
                 let saving = match &mut save {
@@ -821,24 +889,29 @@ pub unsafe fn frame(fighter: usize) {
                     // The save is with the worker: both fighters wait at their spots for its answer. An answer
                     // for another visit is given back unread; one that comes after this visit ended is never taken.
                     pad.pressed = 0;
+                    if !actor_live(actor, who.index()) {
+                        engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });
+                        leave(origin, &mut engine, Leave::Other);
+                        return;
+                    }
                     let answer = record_place::take_answer(&mut engine.answer, ticket);
                     if answer.is_some() || late {
-                        engine.session = Some(Session::Pages { wizard, stage, recorded, notice, pad, holds, save });
+                        engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });
                         match answer {
                             Some(Some(pair)) => {
                                 // Written: the picker lets go and its pair loads once, as a named save's does.
-                                leave(&mut engine, Leave::Other);
+                                leave(origin, &mut engine, Leave::Other);
                                 drop(engine);
-                                states::begin_placed(pair);
+                                states::begin_placed(origin, pair);
                             }
                             Some(None) => {
                                 // Not written: both fighters go back, as for B, and the notice says so.
                                 let mut text = FixedPath::<224>::new();
                                 let _ = record_place::write_not_saved(save_name(&engine, ticket), &mut text);
-                                leave(&mut engine, Leave::Cancel);
+                                leave(origin, &mut engine, Leave::Cancel);
                                 notices::post_body("Input Recording", Body::copied(text.as_str()), 120, DEFAULT_COLOR); // restriction: place-save-write
                             }
-                            None => leave(&mut engine, Leave::Other),
+                            None => leave(origin, &mut engine, Leave::Other),
                         }
                         return;
                     }
@@ -849,8 +922,13 @@ pub unsafe fn frame(fighter: usize) {
                     // on a frame it is in use, the fighter stands on the floor under a free crosshair.
                     let mut floors = [[[0.0; 2]; 2]; MAX_LINES];
                     let count = camera
-                        .and_then(|camera| super::tech::floors(p1, stage, camera, &mut engine.traced, &mut floors))
+                        .and_then(|camera| super::tech::floors(origin, p1, stage, camera, &mut engine.traced, &mut floors))
                         .unwrap_or(0);
+                    if !actor_live(actor, who.index()) {
+                        engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });
+                        leave(origin, &mut engine, Leave::Other);
+                        return;
+                    }
                     let outcome = wizard.step_on(&pad,
                         |at| camera.and_then(|camera| fit(at, record_place::reach(edited.place, camera, blast))),
                         |at| placement::floor_under(p1, at, true),
@@ -861,8 +939,8 @@ pub unsafe fn frame(fighter: usize) {
                     pad.pressed = 0;
                     match outcome {
                         Outcome::Closed => {
-                            engine.session = Some(Session::Pages { wizard, stage, recorded, notice, pad, holds, save });
-                            leave(&mut engine, Leave::Cancel);
+                            engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });
+                            leave(origin, &mut engine, Leave::Cancel);
                             return;
                         }
                         Outcome::Start => match &mut save {
@@ -874,9 +952,13 @@ pub unsafe fn frame(fighter: usize) {
                             }
                             None => {
                                 // A Record start places both fighters itself: a body held asleep is woken for it.
-                                let_go(holds, Leave::Other);
+                                let_go(holds, held_by, Leave::Other);
+                                if !actor_live(actor, who.index()) {
+                                    leave(origin, &mut engine, Leave::Other);
+                                    return;
+                                }
                                 let setup = wizard.setup;
-                                let start = Start::new(wizard.plans(), READY_FRAMES,
+                                let start = Start::new(origin, wizard.plans(), READY_FRAMES,
                                     StartKind::Record { setup, stage, recorded }, Some(stage));
                                 stop_watch(&mut engine);
                                 engine.shown.live = [[None; 2]; 2];
@@ -905,8 +987,22 @@ pub unsafe fn frame(fighter: usize) {
             }
             // The fighter's own body stands on its floor point, or is held at its spot in the air.
             let fighter = wizard.setup[who.index()];
-            placement::hold_at(&mut holds[who.index()], accessor, natives::battle_object_id(accessor), fighter.at,
-                fighter.place == Place::OnStage);
+            if !actor_live(actor, who.index()) {
+                engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });
+                leave(origin, &mut engine, Leave::Other);
+                return;
+            }
+            held_by[who.index()] = Some(actor);
+            let live = || actor_live(actor, who.index());
+            let sleep = |asleep| SLEEP[who.index()].set_placement_sleep(actor, asleep, &live);
+            placement::hold_at(&mut holds[who.index()], accessor, actor.object, fighter.at,
+                fighter.place == Place::OnStage, &live, &sleep);
+            if holds[who.index()].is_none() { held_by[who.index()] = None; }
+            if !actor_live(actor, who.index()) {
+                engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });
+                leave(origin, &mut engine, Leave::Other);
+                return;
+            }
             // The crosshair carried the body into the ground and the game landed it: it leaves the ground again
             // as soon as its spot is free air.
             if let Some(hold) = holds[who.index()].as_mut().filter(|hold| hold.displaced.is_some_and(|moved| moved.landed)) {
@@ -915,7 +1011,7 @@ pub unsafe fn frame(fighter: usize) {
                     hold.lift_again();
                 }
             }
-            engine.session = Some(Session::Pages { wizard, stage, recorded, notice, pad, holds, save });
+            engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });
         }
         Session::Start(mut start) => {
             if who == Who::P1 {
@@ -933,11 +1029,17 @@ pub unsafe fn frame(fighter: usize) {
                 start.checked = true;
             }
             let i = who.index();
+            if start.actors[i].is_some_and(|previous| previous != actor) {
+                end(&mut engine, start, End::Refused(who));
+                return;
+            }
+            start.actors[i] = Some(actor);
             let before_status = natives::status_kind(accessor);
             let usable = ![konst(C::StatusDead), konst(C::StatusRebirth), standby].contains(&before_status);
             let plan = *start.sync.plan(who);
             let action = start.orders.acts[i];
-            if usable && !act(accessor, plan, action, &mut start.slept[i]) {
+            if usable && !act(actor, i, plan, action, &mut start.slept[i]) {
+                if !states::origin_live(origin) { return; }
                 end(&mut engine, start, End::Refused(who));
                 return;
             }
@@ -945,7 +1047,15 @@ pub unsafe fn frame(fighter: usize) {
             if requested {
                 start.orders.acts[i] = Act::None;
             }
+            if !actor_live(actor, i) {
+                end(&mut engine, start, End::Refused(who));
+                return;
+            }
             let raw = read_raw(accessor);
+            if !actor_live(actor, i) {
+                end(&mut engine, start, End::Refused(who));
+                return;
+            }
             let raw_status = raw.status;
             let situation = raw.situation;
             let standard = konst(record_place::first_status(StartState::Standard, plan.place));
@@ -993,22 +1103,29 @@ pub fn look(active: bool) -> Marks {
     }
 }
 
-pub(super) fn load_target(role: usize, target: StartWait) {
+pub(super) fn load_target(actor: placement::Actor, role: usize, target: StartWait) {
     if !INSTALLED.load(Ordering::Acquire) { return; }
+    let origin = actor.origin;
+    if !states::origin_live(origin) { return; }
     if role >= 2 {
         return;
     }
     let Some(mut engine) = lock_engine() else { return };
+    if !states::origin_live(origin) { return; }
     clear_engine(&mut engine);
     if matches!(engine.session, Some(Session::Pages { .. } | Session::Start(Start { kind: StartKind::Record { .. }, .. }))) {
         // A load places the fighters itself: the picker only wakes the bodies it held.
-        unsafe { leave(&mut engine, Leave::Other) };
+        unsafe { leave(origin, &mut engine, Leave::Other) };
     }
-    if engine.session.is_some() {
+    if engine.session.is_some() || !states::origin_live(origin) {
         return;
     }
-    engine.targets[role] = Some(target);
-    let [Some(p1), Some(cpu)] = engine.targets else { return };
+    if !unsafe { actor_live(actor, role) } { return; }
+    engine.targets[role] = Some((actor, target));
+    let [Some((p1_actor, p1)), Some((cpu_actor, cpu))] = engine.targets else { return };
+    if p1_actor.origin != origin || cpu_actor.origin != origin { return; }
+    let pair_live = || unsafe { actor_live(p1_actor, 0) && actor_live(cpu_actor, 1) };
+    if !pair_live() { return; }
     let plans = [p1, cpu].map(|target| Plan {
         place: if target.grounded { Place::OnStage } else { Place::OffStage },
         at: [target.x, target.y],
@@ -1016,10 +1133,13 @@ pub(super) fn load_target(role: usize, target: StartWait) {
         percent: None,
     });
     let current_stage = unsafe { stage() };
+    if !pair_live() { return; }
     engine.targets = [None; 2];
     stop_watch(&mut engine);
     engine.shown.live = [[None; 2]; 2];
-    engine.session = Some(Session::Start(Start::new(plans, 0, StartKind::Load, current_stage)));
+    let mut start = Start::new(origin, plans, 0, StartKind::Load, current_stage);
+    start.actors = [Some(p1_actor), Some(cpu_actor)];
+    engine.session = Some(Session::Start(start));
     ACTIVE.store(true, Ordering::Release);
     LOAD_ACTIVE.store(true, Ordering::Release);
     HOLDING.store(true, Ordering::Release);
@@ -1041,9 +1161,16 @@ pub(super) fn load_cancelled() -> bool {
     dropped
 }
 
+pub(super) fn end_placement_sleep(origin: scene::Session) {
+    if !INSTALLED.load(Ordering::Acquire) { return; }
+    for loan in &SLEEP {
+        loan.end_placement_loan(origin);
+    }
+}
+
 pub(super) fn session_clear() {
     WATCHING.store(false, Ordering::Release);
-    OPEN.store(0, Ordering::Release);
+    OPEN.clear();
     PAGES.store(false, Ordering::Release);
     HOLDING.store(false, Ordering::Release);
     ACTIVE.store(false, Ordering::Release);

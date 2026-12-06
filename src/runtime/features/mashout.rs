@@ -27,7 +27,7 @@ use crate::runtime::{
     game::{self, natives},
     published, scene, state_natives,
 };
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use hos_lock::{Mailbox, Mutex, Published};
 
 #[path = "mashout/clatter_set.rs"]
@@ -43,7 +43,7 @@ mod worker;
 unsafe fn refill_attacker_resource(
     cpu: usize,
     plan: crate::model::mashout::moves::Plan,
-    same_bodies: bool,
+    same_bodies: impl Fn() -> bool,
 ) -> Option<()> {
     use crate::model::{
         cpu::hash::hash40, mashout::moves::Plan, sites_pkg2 as work,
@@ -52,7 +52,7 @@ unsafe fn refill_attacker_resource(
 
     match plan {
         Plan::Trolley | Plan::Drain => {
-            if !same_bodies || ![work::WORK_GET_INT_OFFSET, WORK_SET_INT_OFFSET].into_iter().all(game::granted) {
+            if !same_bodies() || ![work::WORK_GET_INT_OFFSET, WORK_SET_INT_OFFSET].into_iter().all(game::granted) {
                 return None;
             }
             let (name, cost) = if plan == Plan::Trolley {
@@ -69,11 +69,12 @@ unsafe fn refill_attacker_resource(
             };
             let id = game::lua_const(lua_bind_hash(name))?;
             if natives::get_int(cpu, id) < cost {
+                if !same_bodies() { return None; }
                 natives::set_int(cpu, cost, id);
             }
         }
         Plan::Roller | Plan::Hero => {
-            if !same_bodies
+            if !same_bodies()
                 || ![work::WORK_GET_FLOAT_OFFSET, work::WORK_SET_FLOAT_OFFSET]
                     .into_iter()
                     .all(game::granted)
@@ -105,6 +106,7 @@ unsafe fn refill_attacker_resource(
                 return None;
             }
             if current < minimum {
+                if !same_bodies() { return None; }
                 natives::set_float(cpu, minimum, id);
             }
         }
@@ -121,15 +123,22 @@ static SLOTS_READY: AtomicBool = AtomicBool::new(false);
 static CONFIG: Published<Option<Config>> = Published::new(None);
 const START_REBIND: u8 = 1;
 const START_FRESH: u8 = 2;
-static START: AtomicU8 = AtomicU8::new(0);
+static START: scene::Request = scene::Request::new();
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static RESULT_GENERATION: AtomicU64 = AtomicU64::new(0);
 static RESULT_ACTIVATION: AtomicU64 = AtomicU64::new(0);
+static ARM_SESSION: AtomicU64 = AtomicU64::new(0);
 static ARMED: AtomicU64 = AtomicU64::new(0);
 static P1: AtomicUsize = AtomicUsize::new(0);
 static THRESHOLD: AtomicU32 = AtomicU32::new(0);
 static OWN_CPU: AtomicUsize = AtomicUsize::new(0);
 static DRIVE: AtomicU64 = AtomicU64::new(0);
+static DRIVE_SESSION: AtomicU64 = AtomicU64::new(0);
+static DRIVE_GENERATION: AtomicU64 = AtomicU64::new(0);
+static OWN_SESSION: AtomicU64 = AtomicU64::new(0);
+static OWN_OBJECT: AtomicU32 = AtomicU32::new(0);
+static TEMP_SESSION: AtomicU64 = AtomicU64::new(0);
+static RESULT_SESSION: AtomicU64 = AtomicU64::new(0);
 static CPU_ENTRY: AtomicI32 = AtomicI32::new(-1);
 static TEMP_KIND: AtomicU32 = AtomicU32::new(u32::MAX);
 static FAULT: AtomicU64 = AtomicU64::new(0);
@@ -158,13 +167,28 @@ struct NativeEnd {
 static ENDS: Mailbox<NativeEnd, 4> = Mailbox::new();
 static EVENTS: Mailbox<worker::Event, 128> = Mailbox::new();
 static REPLIES: Mailbox<u64, 4> = Mailbox::new();
-/// Row 121 (mashout-ganon-tech): the attempt waiting for its slam contact, published by the game loop for the status hook
-/// (never locked there): P1's accessor and the generation, 0 when none.
-static TECH_P1: AtomicUsize = AtomicUsize::new(0);
-static TECH_GEN: AtomicU64 = AtomicU64::new(0);
+/// Row 121 P1 identity before and after the original status-change call. The accessor is an equality token.
+#[derive(Clone, Copy)]
+struct TechTarget {
+    session: scene::Session,
+    player: crate::model::cpu::role::FrameReceipt,
+    accessor: usize,
+    object: u32,
+    generation: u64,
+}
+impl TechTarget {
+    unsafe fn body(self, incoming: usize) -> Option<usize> {
+        if scene::receipt() != Some(self.session) || self.generation != GENERATION.load(Ordering::Acquire)
+            || incoming != self.accessor || !super::cpu::cached_tech_player_matches(self.player) { return None; }
+        let p1 = natives::module_accessor(0)?;
+        (p1 == incoming && scene::receipt() == Some(self.session) && natives::battle_object_id(p1) == self.object
+            && scene::receipt() == Some(self.session)).then_some(p1)
+    }
+}
+static TECH_TARGET: std::sync::Mutex<Option<TechTarget>> = std::sync::Mutex::new(None);
 #[derive(Clone, Copy)]
 struct TechContact {
-    generation: u64,
+    target: TechTarget,
     snapshot: crate::model::tech_launch::DecisionSnapshot,
 }
 static TECH: Mailbox<TechContact, 4> = Mailbox::new();
@@ -173,13 +197,10 @@ static TECH_PENDING: std::sync::Mutex<Option<TechContact>> = std::sync::Mutex::n
 /// cpu_common's status-change seam, before the original: P1's ground-contact request of the published row-121 attempt,
 /// identified by name (entry::ganon_tech_contact), with the Tech practice decision snapshot. try_lock only.
 pub(crate) unsafe fn tech_contact(accessor: usize, requested: i32, passive: impl FnOnce() -> bool) -> Option<u64> {
-    if !READY.load(Ordering::Acquire) || accessor == 0 || TECH_P1.load(Ordering::Acquire) != accessor {
-        return None;
-    }
-    let generation = TECH_GEN.load(Ordering::Acquire);
-    if generation == 0 {
-        return None;
-    }
+    if !READY.load(Ordering::Acquire) { return None; }
+    let target = (*TECH_TARGET.try_lock().ok()?)?;
+    let generation = target.generation;
+    let accessor = target.body(accessor)?;
     let contact = [C::StatusDown, C::StatusPassive, C::StatusPassiveFb]
         .into_iter()
         .any(|c| state_id(c) == Some(requested));
@@ -194,10 +215,15 @@ pub(crate) unsafe fn tech_contact(accessor: usize, requested: i32, passive: impl
     {
         return None;
     }
-    let snapshot = super::tech_adapter::mash_snapshot(accessor, generation, requested, passive())?;
+    let passive = passive();
+    let snapshot = super::tech_adapter::mash_snapshot(target.body(accessor)?, generation, requested, passive)?;
+    target.body(accessor)?;
     let mut slot = TECH_PENDING.try_lock().ok()?;
-    *slot = Some(TechContact { generation, snapshot });
-    TECH_GEN.store(0, Ordering::Release);
+    let mut waiting = TECH_TARGET.try_lock().ok()?;
+    if !waiting.is_some_and(|w| w.generation == generation && w.session == target.session
+        && w.player == target.player && w.object == target.object) { return None; }
+    *waiting = None;
+    *slot = Some(TechContact { target, snapshot });
     Some(generation)
 }
 
@@ -207,9 +233,12 @@ pub(crate) unsafe fn tech_confirm(accessor: usize, generation: u64) {
         return;
     }
     let Ok(mut slot) = TECH_PENDING.try_lock() else { return };
-    let Some(mut pending) = slot.take().filter(|p| p.generation == generation) else { return };
+    if !slot.is_some_and(|p| p.target.generation == generation && p.target.accessor == accessor) { return; }
+    let Some(mut pending) = slot.take() else { return };
+    drop(slot);
+    let Some(accessor) = pending.target.body(accessor) else { return };
     pending.snapshot.entered_status = super::tech_adapter::mash_entered(accessor);
-    if !TECH.post(pending) {
+    if pending.target.body(accessor).is_some() && !TECH.post(pending) {
         fault(generation);
     }
 }
@@ -222,9 +251,10 @@ fn admission() -> Admission {
 }
 
 /// The practice activation that owns this generation's grade (the worker posts a result for no other).
-fn own_result(generation: u64) {
+fn own_result(session: scene::Session, generation: u64) {
     use crate::runtime::features::practice::{activation, STARTING};
     RESULT_GENERATION.store(0, Ordering::Release);
+    RESULT_SESSION.store(session.serial(), Ordering::Release);
     RESULT_ACTIVATION.store(activation().0 & !STARTING, Ordering::Release);
     RESULT_GENERATION.store(generation, Ordering::Release);
 }
@@ -233,7 +263,9 @@ fn own_result(generation: u64) {
 pub(super) fn result_owner() -> Option<(u64, u64)> {
     let generation = RESULT_GENERATION.load(Ordering::Acquire);
     let activation = RESULT_ACTIVATION.load(Ordering::Acquire);
-    (generation != 0 && generation == RESULT_GENERATION.load(Ordering::Acquire)).then_some((generation, activation))
+    let session = scene::PRACTICE.current()?;
+    (generation != 0 && RESULT_SESSION.load(Ordering::Acquire) == session.serial()
+        && generation == RESULT_GENERATION.load(Ordering::Acquire) && scene::PRACTICE.owns(session)).then_some((generation, activation))
 }
 
 /// rc.15 practice menu: Mash out runs while it is the running game (Start to Stop), no longer while its row is On.
@@ -244,15 +276,15 @@ fn wanted() -> bool {
 pub fn publish(rows: &Snapshot) {
     CONFIG.publish(Config::from_snapshot(rows));
 }
-pub fn start() {
-    START.store(START_FRESH, Ordering::Release);
+pub fn start(origin: scene::Session) {
+    START.post(&scene::PRACTICE, origin, START_FRESH);
 }
-pub fn reset(passed: bool) {
+pub fn reset(origin: scene::Session, passed: bool) {
     clatter_set::release();
     ARMED.store(0, Ordering::Release);
     OWN_CPU.store(0, Ordering::Release);
     // The drill's own attacker reload can owe an entry init. It must preserve the current buff binding.
-    START.fetch_max(if passed { START_FRESH } else { START_REBIND }, Ordering::AcqRel);
+    START.post_max(&scene::PRACTICE, origin, if passed { START_FRESH } else { START_REBIND });
 }
 pub fn service() {
     interposer::service();
@@ -268,7 +300,7 @@ pub(crate) fn owner_site() {
 
 /// Roster requests are temporary; its normal completion must not persist the practice attacker as the user's choice.
 pub(crate) fn temporary_cpu_selection(kind: u32) -> bool {
-    TEMP_KIND.load(Ordering::Acquire) == kind
+    scene::receipt().is_some_and(|s| TEMP_SESSION.load(Ordering::Acquire) == s.serial() && TEMP_KIND.load(Ordering::Acquire) == kind)
 }
 
 fn post(event: worker::Event, generation: u64) {
@@ -284,6 +316,7 @@ fn fault(generation: u64) {
 fn revoke() {
     clatter_set::release();
     ARMED.store(0, Ordering::Release);
+    DRIVE_SESSION.store(0, Ordering::Release);
     drive(MappedInputs::NEUTRAL);
 }
 
@@ -299,8 +332,12 @@ fn drive(value: MappedInputs) {
     ]);
     DRIVE.store(u64::from_le_bytes(bytes), Ordering::Release);
 }
-pub(crate) fn control() -> Inject {
-    let bytes = DRIVE.load(Ordering::Acquire).to_le_bytes();
+pub(crate) fn control(session: scene::Session) -> Inject {
+    let generation = GENERATION.load(Ordering::Acquire);
+    let owned = || DRIVE_SESSION.load(Ordering::Acquire) == session.serial()
+        && DRIVE_GENERATION.load(Ordering::Acquire) == generation && GENERATION.load(Ordering::Acquire) == generation && scene::PRACTICE.owns(session);
+    let value = if owned() { DRIVE.load(Ordering::Acquire) } else { 0 };
+    let bytes = (if owned() { value } else { 0 }).to_le_bytes();
     inject_values(
         MappedInputs {
             buttons: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
@@ -328,15 +365,17 @@ pub(crate) unsafe fn seed_token(accessor: usize) -> Option<SeedToken> {
     {
         return None;
     }
+    let session = scene::receipt()?;
     let generation = ARMED.load(Ordering::Acquire);
-    if generation == 0
-        || scene::current().is_none()
+    if generation == 0 || !interposer::owns_slots(session)
+        || ARM_SESSION.load(Ordering::Acquire) != session.serial()
         || natives::module_accessor(0) != Some(accessor)
     {
         return None;
     }
     let threshold = f32::from_bits(THRESHOLD.load(Ordering::Acquire));
-    (ARMED.load(Ordering::Acquire) == generation).then_some(SeedToken {
+    (ARMED.load(Ordering::Acquire) == generation && ARM_SESSION.load(Ordering::Acquire) == session.serial()
+        && scene::receipt() == Some(session)).then_some(SeedToken {
         generation,
         threshold,
     })
@@ -441,7 +480,11 @@ pub(crate) unsafe fn owns_cpu(accessor: usize) -> bool {
         return false;
     }
     let entry = CPU_ENTRY.load(Ordering::Acquire);
-    scene::current().is_some() && entry >= 0 && natives::module_accessor(entry) == Some(accessor)
+    let Some(session) = scene::receipt() else { return false };
+    interposer::owns_slots(session) && OWN_SESSION.load(Ordering::Acquire) == session.serial() && entry >= 0
+        && natives::module_accessor(entry) == Some(accessor) && scene::receipt() == Some(session)
+        && natives::battle_object_id(accessor) == OWN_OBJECT.load(Ordering::Acquire)
+        && scene::PRACTICE.owns(session)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -461,6 +504,7 @@ enum Step {
 }
 
 struct Game {
+    session: Option<scene::Session>,
     step: Step,
     generation: u64,
     epoch: u64,
@@ -505,6 +549,7 @@ impl Game {
     const fn new() -> Self {
         Self {
             step: Step::Off,
+            session: None,
             generation: 0,
             epoch: 0,
             config: None,
@@ -939,6 +984,7 @@ unsafe fn olimar_pikmin(cpu: usize, line: Option<[Option<i32>; 3]>) -> Option<[O
     use crate::model::state::ids::{Table, C as S, NAMES as STATE_NAMES};
     use crate::model::{sites_pkg2 as p2, sites_pkg3 as p3, sites_pkg4 as p4};
     use crate::runtime::features::state_restore;
+    let origin = scene::receipt()?;
     if ![
         p3::STATE_WORK_GET_INT64_OFFSET, p3::STATE_OBJECT_IS_ACTIVE_OFFSET,
         p3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET, p3::STATE_ARTICLE_REMOVE_EXIST_OFFSET,
@@ -954,17 +1000,21 @@ unsafe fn olimar_pikmin(cpu: usize, line: Option<[Option<i32>; 3]>) -> Option<[O
     }
     let ids = Table::with(&values);
     if let Some(line) = line.map(|colour| state_restore::Line { colour, ..Default::default() }) {
-        state_restore::olimar_respawn(cpu, &ids, &line);
+        state_restore::olimar_respawn(origin, cpu, &ids, &line);
+        if !super::states::origin_live(origin) { return None; }
     }
-    Some(state_restore::olimar_line(cpu, &ids).colour)
+    Some(state_restore::olimar_line(cpu, &ids, &|| super::states::origin_live(origin)).colour)
 }
 
-unsafe fn arm(p1: usize, generation: u64) -> bool {
+unsafe fn arm(p1: usize, generation: u64, session: scene::Session, frame_owned: impl Fn() -> bool) -> bool {
+    if !frame_owned() { return false; }
     let Some(threshold) = admission().with(|| reader::threshold(p1)).flatten() else {
         return false;
     };
+    if !frame_owned() { return false; }
     P1.store(p1, Ordering::Release);
     THRESHOLD.store(threshold.to_bits(), Ordering::Release);
+    ARM_SESSION.store(session.serial(), Ordering::Release);
     ARMED.store(generation, Ordering::Release);
     true
 }
@@ -973,7 +1023,8 @@ impl Game {
     /// Row 121 (mashout-ganon-tech) in Entering: publish the attempt for the status hook, hold its slam contact until the
     /// game has entered the requested status (a request takes effect on a later frame), grade it with the Tech grader,
     /// then hold the late window. Outside the Entering block, which host fixtures compile.
-    unsafe fn tech_entering(&mut self, p1: usize) {
+    unsafe fn tech_entering(&mut self, p1: usize, target: TechTarget) {
+        if target.body(p1).is_none() { return; }
         use crate::model::tech::session::{self, Direction, Grade, NativeOutcome};
         let game = self;
         let generation = game.generation;
@@ -987,10 +1038,9 @@ impl Game {
             return;
         }
         if game.tech_wait.is_none() {
-            TECH_P1.store(p1, Ordering::Release);
-            TECH_GEN.store(generation, Ordering::Release);
+            if let Ok(mut slot) = TECH_TARGET.try_lock() { *slot = Some(target); }
             TECH.drain(|t| {
-                if t.generation == generation {
+                if t.target.generation == generation && t.target.session == target.session && t.target.player == target.player {
                     game.tech_wait = Some(entry::TechContactWait::new(t.snapshot));
                 }
             });
@@ -1003,7 +1053,7 @@ impl Game {
             Some(wait) => wait.next_frame(super::tech_adapter::mash_entered(p1), guard, ids),
             None => return,
         };
-        TECH_P1.store(0, Ordering::Release);
+        if let Ok(mut slot) = TECH_TARGET.try_lock() { *slot = None; }
         let outcome = match step {
             entry::TechContactStep::Wait => return,
             entry::TechContactStep::Proven(outcome) => Some(outcome),
@@ -1046,10 +1096,13 @@ impl Game {
 }
 
 /// Existing P1 per-frame path. Entry0's current active body only, independent of frame-strip settings.
-pub unsafe fn frame(fighter: usize) {
+pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>, receipt: Option<crate::model::cpu::role::FrameReceipt>) {
     if !READY.load(Ordering::Acquire) || fighter == 0 {
         return;
     }
+    let Some(session) = origin.filter(|s| scene::receipt() == Some(*s)) else { return };
+    let Some(receipt) = receipt.filter(|r| super::cpu::cached_tech_player_matches(*r)) else { return };
+    let bridge_origin = Some(session);
     if ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read() != 0 {
         return;
     }
@@ -1063,20 +1116,22 @@ pub unsafe fn frame(fighter: usize) {
         OWN_CPU.store(0, Ordering::Release);
         return;
     };
-    if DEPARTED.swap(false, Ordering::AcqRel) { *game = Game::new(); }
-    let capture = crate::runtime::bridge_state::PracticeCapture::of(PracticeGame::Mashout);
-    frame_game(fighter, &mut game);
-    if START.load(Ordering::Acquire) == 0 {
+    if scene::receipt() != Some(session) { return; }
+    if DEPARTED.swap(false, Ordering::AcqRel) || game.session.is_some_and(|old| old != session) { *game = Game::new(); }
+    game.session = Some(session);
+    let capture = crate::runtime::bridge_state::PracticeCapture::in_session(PracticeGame::Mashout, bridge_origin);
+    frame_game(fighter, &mut game, session, receipt);
+    if scene::receipt() == Some(session) && START.peek(&scene::PRACTICE).is_none() {
         capture.submit(|| game.practice_fields());
     }
 }
 
-unsafe fn frame_game(fighter: usize, game: &mut Game) {
+unsafe fn frame_game(fighter: usize, game: &mut Game, session: scene::Session, player_frame: crate::model::cpu::role::FrameReceipt) {
     // Disabling restores the native slots immediately, but must still restore the
     // temporary CPU through the existing frame path.
     // rc.15 practice menu: Mash out runs while it is the running game (Start and Stop), no longer while its row is On.
     let wanted = wanted();
-    if wanted && !SLOTS_READY.load(Ordering::Acquire) {
+    if wanted && !interposer::owns_slots(session) {
         revoke();
         OWN_CPU.store(0, Ordering::Release);
         return;
@@ -1119,10 +1174,33 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
         OWN_CPU.store(0, Ordering::Release);
         return;
     }
+    let Some(cpu_frame) = super::cpu::FrameOwner::capture(cpu) else { return };
+    let cpu_id = natives::battle_object_id(cpu);
+    let frame_owned = || scene::receipt() == Some(session) && super::cpu::cached_tech_player_matches(player_frame)
+        && natives::module_accessor(0) == Some(p1) && natives::module_accessor(cpu_entry) == Some(cpu)
+        && cpu_frame.accessor() == Some(cpu) && natives::battle_object_id(cpu) == cpu_id
+        && scene::receipt() == Some(session);
+    if !frame_owned() { return; }
+    let own_cpu = || {
+        if !frame_owned() { return; }
+        OWN_SESSION.store(0, Ordering::Release);
+        CPU_ENTRY.store(cpu_entry, Ordering::Release);
+        OWN_OBJECT.store(cpu_id, Ordering::Release);
+        OWN_CPU.store(cpu, Ordering::Release);
+        OWN_SESSION.store(session.serial(), Ordering::Release);
+    };
+    let arm = |p1, generation| self::arm(p1, generation, session, frame_owned);
+    let drive = |sample| {
+        if !frame_owned() { return; }
+        DRIVE_SESSION.store(0, Ordering::Release);
+        self::drive(sample);
+        DRIVE_GENERATION.store(GENERATION.load(Ordering::Acquire), Ordering::Release);
+        DRIVE_SESSION.store(session.serial(), Ordering::Release);
+    };
     // A running game's settings apply at its next Start: the run keeps the config its Start latched; Stop (no longer the
     // running game) ends it.
     let published = CONFIG.read().filter(|_| wanted);
-    let start = START.swap(0, Ordering::AcqRel);
+    let start = START.take_for(&scene::PRACTICE, session).unwrap_or(0);
     let config = if start == START_FRESH || published.is_none() || game.config.is_none() { published } else { game.config };
     let restart = start != 0 || game.config != config;
     let status = natives::status_kind(p1);
@@ -1138,7 +1216,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
         revoke();
         post(worker::Event::Cancel(game.generation), game.generation);
         game.generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-        own_result(game.generation);
+        own_result(session, game.generation);
         if game.config != config {
             game.roll = None;
         }
@@ -1176,8 +1254,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
     if config.is_none() && crate::runtime::ui::menu_app::active() {
         OWN_CPU.store(0, Ordering::Release);
     } else if !matches!(game.step, Step::Off | Step::Reload | Step::Restore) {
-        CPU_ENTRY.store(cpu_entry, Ordering::Release);
-        OWN_CPU.store(cpu, Ordering::Release);
+        own_cpu();
     }
     if states::is_loading() || recorder::recording_or_playback() {
         revoke();
@@ -1445,8 +1522,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
     // Row 121: the status hook sees the attempt only while it waits in Entering (outside Game::step, which a host
     // fixture compiles).
     if game.step != Step::Entering || !game.requested.is_some_and(|r| crate::model::mashout::moves::tech_graded(r.id)) {
-        TECH_GEN.store(0, Ordering::Release);
-        TECH_P1.store(0, Ordering::Release);
+        if let Ok(mut slot) = TECH_TARGET.try_lock() { *slot = None; }
         game.tech_attempt = None;
         game.tech_wait = None;
     }
@@ -1464,7 +1540,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
         Step::Retry if released => {
             post(worker::Event::Cancel(game.generation), game.generation);
             game.generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-            own_result(game.generation);
+            own_result(session, game.generation);
             game.saw_catch = false;
             game.followed = false;
             game.trolley = None;
@@ -1512,7 +1588,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             };
             game.original.get_or_insert(live);
             game.generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-            own_result(game.generation);
+            own_result(session, game.generation);
             game.p1 = p1;
             game.cpu = cpu;
             game.saw_catch = false;
@@ -1529,11 +1605,13 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             );
             if !FighterLook::relative(wanted).matches_practice_cpu(live) {
                 if crate::runtime::roster::character_roster::cpu_reload_ready() {
+                    if !frame_owned() { return; }
+                    TEMP_SESSION.store(session.serial(), Ordering::Release);
                     TEMP_KIND.store(wanted.kind(), Ordering::Release);
                     // The install re-inits the attacker even when the fighter cache hands back the same body and
                     // object ID (brt-probe-44b6131e-xps-1: Joker lost Arsene): Reload asks for the CPU's buffs again.
                     game.buffed = game.buffed.map(|_| (0, 0));
-                    if !crate::runtime::roster::character_roster::request_practice_cpu(FighterLook::relative(wanted)) {
+                    if !crate::runtime::roster::character_roster::request_practice_cpu_in(session, FighterLook::relative(wanted)) {
                         // restriction: MASH-M1-MISMATCH
                         game.fail("Attacker unavailable");
                     }
@@ -1557,13 +1635,13 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 }
                 game.p1 = p1;
                 game.cpu = cpu;
-                CPU_ENTRY.store(cpu_entry, Ordering::Release);
-                OWN_CPU.store(cpu, Ordering::Release);
+                own_cpu();
                 // Sample the confirmed pair on the first start, then only a genuine replacement attacker.
                 let attacker = (body, natives::battle_object_id(cpu));
                 if game.buffed != Some(attacker) {
                     let roles = if game.buffed.is_none() { states::BOTH } else { states::CPU };
-                    states::request_pair_buffs(roles, p1, cpu);
+                    if !frame_owned() { return; }
+                    states::request_pair_buffs_for(session, roles, p1, cpu);
                     game.buffed = Some(attacker);
                 }
                 game.step(Step::Place, "Mash out · Setting up move");
@@ -1627,9 +1705,13 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 });
                 return;
             };
+            if !frame_owned() { return; }
             state_natives::clear_speed_all(p1);
+            if !frame_owned() { return; }
             state_natives::status_request(p1, ids[0]);
+            if !frame_owned() { return; }
             state_natives::clear_speed_all(cpu);
+            if !frame_owned() { return; }
             state_natives::init_pos(
                 cpu,
                 &state_natives::Vector3f {
@@ -1640,7 +1722,9 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             );
             // Native CATCH_TURN reverses the CPU's facing on entry.
             let pivot = request.plan == Plan::Grab && request.grab == 2;
+            if !frame_owned() { return; }
             state_natives::set_lr(cpu, if pivot { side } else { -side });
+            if !frame_owned() { return; }
             state_natives::status_request(cpu, ids[0]);
             game.step(Step::Settle, "Mash out · Waiting for grounded fighters");
         }
@@ -1725,6 +1809,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                         game.fail("Position unavailable");
                         return;
                     }
+                    if !frame_owned() { return; }
                     state_natives::set_lr(cpu, away.signum());
                 }
             }
@@ -1757,7 +1842,8 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 // SAFETY: p1 is the live P1 BOMA; +0x48 is its ControlModule (lua_bind ldr x0,[x0,#72]).
                 let control = unsafe { *((p1 + 0x48) as *const usize) };
                 let generation = game.generation as u32;
-                let armed = clatter_set::arm(generation, request.id, control).ok();
+                if !frame_owned() { return; }
+                let armed = clatter_set::arm(generation, request.id, control, frame_owned).ok();
                 game.writes = armed.and_then(|g| crate::model::mashout::clatter::Writes::new(g, request.id));
                 if game.writes.is_none() {
                     // restriction: MASH-NATIVE-SLOT
@@ -1765,11 +1851,12 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                     return;
                 }
             }
-            if refill_attacker_resource(cpu, request.plan, game.cpu == cpu && game.p1 == p1).is_none() {
+            if refill_attacker_resource(cpu, request.plan, || game.cpu == cpu && game.p1 == p1 && frame_owned()).is_none() {
                 game.fail(UNAVAILABLE_NOTICE);
                 return;
             }
             game.step(Step::Entering, "Mash out · Waiting for move");
+            if !frame_owned() { return; }
             state_natives::status_request(cpu, start);
             #[cfg(feature = "diag")]
             crate::runtime::diag_log::enqueue_diagnostic(format_args!(
@@ -1789,7 +1876,9 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             };
             // restriction: mashout-ganon-tech: row 121 waits for its slam contact, graded by the Tech grader only.
             if crate::model::mashout::moves::tech_graded(request.id) {
-                game.tech_entering(p1);
+                if !frame_owned() { return; }
+                game.tech_entering(p1, TechTarget { session, player: player_frame, accessor: p1,
+                    object: natives::battle_object_id(p1), generation: game.generation });
                 return;
             }
             if entry::one_pikmin_grab(request) && !game.followed {
@@ -1913,6 +2002,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                     return;
                 };
                 game.followed = true;
+                if !frame_owned() { return; }
                 state_natives::status_request(cpu, special);
             }
             if !game.followed
@@ -2230,17 +2320,20 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             if live == original {
                 game.end_practice();
             } else if !game.restore_requested {
+                if !frame_owned() { return; }
+                TEMP_SESSION.store(session.serial(), Ordering::Release);
                 TEMP_KIND.store(original.kind(), Ordering::Release);
                 game.restore_requested =
-                    crate::runtime::roster::character_roster::request_practice_cpu(original);
+                    crate::runtime::roster::character_roster::request_practice_cpu_in(session, original);
             }
         }
     }
 }
 
 pub(super) fn end_practice() {
+    SLOTS_READY.store(false, Ordering::Release);
     revoke();
-    START.store(0, Ordering::Release);
+    START.clear();
     OWN_CPU.store(0, Ordering::Release);
     TEMP_KIND.store(u32::MAX, Ordering::Release);
     let ended = GENERATION.fetch_add(1, Ordering::AcqRel);

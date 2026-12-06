@@ -10,6 +10,7 @@ const fn site(name: &'static str, index: usize) -> Site {
     Site {
         name, feature: Feature::TechPractice, offset,
         kind: if called { SeamKind::Called } else { SeamKind::Relied }, guard,
+        #[cfg(not(target_os = "switch"))]
         note: "Stage surface ABI; ephemeral borrowed line and concrete virtual target checks remain mandatory.",
     }
 }
@@ -42,6 +43,7 @@ pub const SPEED_NOTICE_SITES: [Site; 2] = [
         offset: PASSIVE_GROUND_OFFSET,
         kind: SeamKind::Called,
         guard: windows::MATERIAL[0].2,
+        #[cfg(not(target_os = "switch"))]
         note: "Optional read-only floor material observation for the Tech speed notice.",
     },
     Site {
@@ -55,6 +57,7 @@ pub const SPEED_NOTICE_SITES: [Site; 2] = [
             0x00,0x01,0x3f,0xd6,0x1f,0x1c,0x03,0x71,0x4c,0x02,0x00,0x54,0x08,0x1c,0x01,0x51,
             0x1f,0x15,0x00,0x71,0x22,0x01,0x00,0x54,0x68,0x06,0x40,0xf9,0x00,0x29,0x40,0xf9,
         ],
+        #[cfg(not(target_os = "switch"))]
         note: "Optional read-only damage-stop observation for the Tech speed notice.",
     },
 ];

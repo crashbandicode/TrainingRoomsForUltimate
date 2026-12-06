@@ -1652,8 +1652,8 @@ fn core06_release_reads_the_hit_module_only_for_the_visualizer_live_perfect_or_t
     let owner = include_str!("../src/runtime/features/target_trace.rs");
     assert!(owner.contains("status() == frame.status && visible() && CAMERA_REQUEST.load(Acquire) == frame.request"));
     assert!(owner.contains("let held = block.seen(0) == SEEN_HELD && block.pose(0).0 == POSE_SHOWN"));
-    assert!(owner.contains("(session.held, session.take.as_ref(), scene::current())"));
-    assert!(owner.contains("if camera_frame_current(&snapshot) {\n            hos_lock::TripleBuffer::write(&CAMERA_FRAME, Some(snapshot));"));
+    assert!(owner.contains("(session.held, session.take.as_ref())"));
+    assert!(owner.contains("if camera_request_current(&snapshot) {\n            hos_lock::TripleBuffer::write(&CAMERA_FRAME, Some(snapshot));"));
     for gate in &gates {
         let mut seeded = preview.clone();
         let at = seeded.windows(gate.len()).position(|w| w == gate.as_slice()).unwrap();

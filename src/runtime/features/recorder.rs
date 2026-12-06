@@ -25,6 +25,9 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 
 use skyline::hooks::InlineCtx;
 
+#[path = "cpu_pad.rs"]
+mod cpu_pad;
+use cpu_pad::CpuPad;
 use super::recording_host;
 use crate::engine::rr_host;
 
@@ -47,6 +50,11 @@ use crate::runtime::ui::pilot_export;
 /// boot says so, the entry points the other features call (`on_p1_poll`, `request_playback`)
 /// do nothing and read no native.
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static PARTNER_HISTORY: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_partner_history_verified(on: bool) { PARTNER_HISTORY.store(on, Ordering::Release); }
+
+pub(crate) fn partner_history_verified() -> bool { PARTNER_HISTORY.load(Ordering::Acquire) }
 
 /// Boot: the recorder's closure passed its guards and `ai_epilogue` is installed.
 pub fn set_enabled(on: bool) {
@@ -61,9 +69,6 @@ static STATUS_CLIFF_CATCH: AtomicI32 = AtomicI32::new(UNRESOLVED);
 static MODEL_COLOR_BLEND: AtomicI32 = AtomicI32::new(UNRESOLVED);
 static INT_COLOR: AtomicI32 = AtomicI32::new(UNRESOLVED);
 
-/// The phase last announced (a `Phase` discriminant), so a notice is posted once per change.
-static LAST_PHASE: AtomicU8 = AtomicU8::new(0);
-
 /// P1 polls still to be made neutral (the native keyboard's closing press must not become a gameplay input).
 static SWALLOW: AtomicU8 = AtomicU8::new(0);
 
@@ -72,12 +77,6 @@ static SWALLOW: AtomicU8 = AtomicU8::new(0);
 /// fields are in `game::natives`).
 pub(crate) const FIGHTER_KIND_FIELD: usize = 0xc;
 const ENTRY_CONTROLLER_FIELD: usize = 0x4178;
-/// The CPU's controller struct (`*(ai + 8)`): the written fields (SPEC-input-01 §4). Never +0x50/+0x54.
-const CTRL_BUTTONS: usize = 0xc;
-const CTRL_STICK_X: usize = 0x10;
-const CTRL_STICK_Y: usize = 0x14;
-const CTRL_CLAMPED_X: usize = 0x40;
-const CTRL_CLAMPED_Y: usize = 0x44;
 const AI_CONTROLLER_FIELD: usize = 0x8;
 
 #[cfg(feature = "diag")]
@@ -156,7 +155,8 @@ fn load_consts() -> bool {
     true
 }
 
-pub(super) unsafe fn maintain_cliff_rest(accessor: usize) {
+pub(super) unsafe fn maintain_cliff_rest(accessor: usize, live: &dyn Fn() -> bool) {
+    if !live() { return; }
     let rest = cpu::konst(C::WorkIntCliffRestTime);
     let wait = cpu::konst(C::StatusCliffWait);
     if [rest, wait].contains(&UNRESOLVED)
@@ -171,7 +171,9 @@ pub(super) unsafe fn maintain_cliff_rest(accessor: usize) {
     if game::natives::status_kind(accessor) != wait {
         return;
     }
-    if let Some(value) = crate::model::recording::cliff_rest_refresh(true, natives::get_int(accessor, rest)) {
+    if let Some(value) = crate::model::recording::cliff_rest_refresh(true, natives::get_int(accessor, rest))
+        .filter(|_| live())
+    {
         natives::set_int(accessor, value, rest);
     }
 }
@@ -182,6 +184,7 @@ pub(crate) struct Body {
     entry_ptr: usize,
     pub(crate) fighter: usize,
     pub(crate) accessor: usize,
+    pub(super) object_id: u32,
     entry_id: i32,
 }
 
@@ -189,15 +192,14 @@ pub(crate) unsafe fn cpu_body() -> Option<Body> {
     body_of(i32::from(cpu::primary_entry_now()))
 }
 
-/// `module` is the practice CPU's own body: a practice scene is live (`scene::current`), and `module` is the active body of package 2's
-/// primary CPU entry (`cpu::primary_entry_now`; never Nana, the entry's second body). The named layer's per-fighter work and the clip
-/// preview run for this body only (the fork's `practice::primary_cpu`, which package 6 retired in favour of these owners).
-///
-/// # Safety
-/// `module` is a live fighter's accessor; the package 4 natives must have passed their guards.
-pub(crate) unsafe fn is_primary_cpu_body(module: &smash::app::BattleObjectModuleAccessor) -> bool {
-    scene::current().is_some()
-        && cpu_body().is_some_and(|body| body.accessor == module as *const smash::app::BattleObjectModuleAccessor as usize)
+/// Keep the frame's original CPU body through each subsequent native fact query.
+pub(crate) unsafe fn primary_fact_owner(origin: scene::Session, module: &smash::app::BattleObjectModuleAccessor) -> Option<impl Fn() -> bool> {
+    let accessor = module as *const _ as usize;
+    let live = || scene::receipt() == Some(origin);
+    let body = body_of_while(i32::from(cpu::primary_entry_now()), &live)?;
+    if body.accessor != accessor { return None; }
+    let actor = super::placement::Actor { origin, accessor, object: body.object_id };
+    actor.live().then_some(move || actor.live())
 }
 
 /// The active body of `entry_id` (0 is P1), using the guarded F11 bank reader.
@@ -205,13 +207,17 @@ pub(crate) unsafe fn is_primary_cpu_body(module: &smash::app::BattleObjectModule
 /// # Safety
 /// The package 4 natives must have passed their guards.
 pub(crate) unsafe fn body_of(entry_id: i32) -> Option<Body> {
-    let entry_ptr = natives::fighter_entry(entry_id);
+    body_of_while(entry_id, &|| true)
+}
+
+pub(super) unsafe fn body_of_while(entry_id: i32, live: &dyn Fn() -> bool) -> Option<Body> {
+    let entry_ptr = crate::model::state::read_while_current(live, || natives::fighter_entry(entry_id))?;
     let fighter = natives::entry_active_body(entry_ptr);
     if fighter == 0 {
         return None;
     }
     let accessor = natives::fighter_accessor(fighter);
-    (accessor != 0).then_some(Body { entry_ptr, fighter, accessor, entry_id })
+    (accessor != 0).then(|| Body { entry_ptr, fighter, accessor, object_id: natives::battle_object_id(accessor), entry_id })
 }
 
 pub(super) fn facing_of(lr: f32) -> i8 {
@@ -229,23 +235,26 @@ pub(super) fn facing_of(lr: f32) -> i8 {
 ///
 /// # Safety
 /// `out` is the record the game just mapped.
-pub unsafe fn on_p1_poll(out: *mut MappedInputs) {
-    if !ENABLED.load(Ordering::Acquire) || scene::current().is_none() {
+pub unsafe fn on_p1_poll(session: scene::Session, out: *mut MappedInputs) {
+    if !ENABLED.load(Ordering::Acquire) || out.is_null() || scene::receipt() != Some(session) {
         return;
     }
     // Nested in the input hook that calls it, so an allocation of the poll stage is charged here (R5 attribution).
     let _scope = HookScope::enter_hook(HookId::RecorderPoll);
     bump(COUNT_POLL);
+    let poll = rr_host::PlayerPoll::capture(session);
+    let before = *out;
+    let mut next = before;
     if SWALLOW.load(Ordering::Relaxed) > 0 {
         SWALLOW.fetch_sub(1, Ordering::Relaxed);
-        *out = MappedInputs::NEUTRAL;
+        next = MappedInputs::NEUTRAL;
     }
     // CPU-role menu record owns this poll: lockout, standby, then the player's frame.
-    if recording_host::cpu_role_poll(out) {
-        return;
+    if !recording_host::cpu_role_poll_for(session, &mut next) && !rr_host::slot_running() {
+        recording_host::on_player_poll(session, &mut next, poll);
     }
-    if !rr_host::slot_running() {
-        recording_host::on_player_poll(out);
+    if next != before && scene::receipt() == Some(session) {
+        *out = next;
     }
 }
 
@@ -265,13 +274,13 @@ unsafe fn on_ai_frame(ai: usize) {
         return;
     }
     let Some(session) = scene::receipt() else { return };
-    let native_training = session.scene() == crate::model::scene::Scene::Training;
     let controller = ((ai + AI_CONTROLLER_FIELD) as *const usize).read();
     if controller == 0 {
         return;
     }
+    let native_training = session.scene() == crate::model::scene::Scene::Training;
     if published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire) {
-        stop();
+        stop(session);
         return;
     }
     // Rule R3: the recorder owns only the primary CPU entry's controller, never Nana's or P1's.
@@ -284,23 +293,32 @@ unsafe fn on_ai_frame(ai: usize) {
     crate::runtime::bridge_state::note_ai_think(matched.map(|body| body.entry_id), |entry| {
         native_training && owns_controller(natives::fighter_entry(entry))
     });
-    let Some(body) = matched else {
-        if native_training {
-            for entry in 1..8 {
-                if !owns_controller(natives::fighter_entry(entry)) { continue; }
-                if let Some(body) = body_of(entry) { reaction_pad(session, body, controller); }
-                break;
-            }
-        }
-        return;
+    let (body, main_cpu) = if let Some(body) = matched {
+        (body, true)
+    } else {
+        if !native_training { return; }
+        let Some(entry) = (1..8).find(|&id| owns_controller(natives::fighter_entry(id))) else { return };
+        let Some(body) = body_of(entry) else { return };
+        (body, false)
     };
+    let mut output = CpuPad::new(ai, controller);
+    if main_cpu {
+        apply_cpu_frame(session, ai, body, &mut output);
+    } else {
+        reaction_pad(session, body, &mut output);
+    }
+    output.finish(|| partner_history_verified() && scene::receipt() == Some(session)
+        && owns_controller(natives::fighter_entry(body.entry_id)));
+}
+
+unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, controller: &mut CpuPad) {
     // A mash observation belongs to this CPU poll, including polls taken by an exclusive owner.
     struct PollEnd(scene::Session);
     impl Drop for PollEnd { fn drop(&mut self) { cpu::reaction::clear(self.0); } }
     let _end = PollEnd(session);
-    let buttons = ((controller + CTRL_BUTTONS) as *const u32).read();
+    let buttons = controller.read().buttons;
     let reach = super::edge_juggle::controls_cpu(body.accessor)
-        .then(|| super::edge_juggle::reach_pad(buttons)).flatten();
+        .then(|| super::edge_juggle::reach_pad(session, buttons)).flatten();
     if let Some((reach, [x, y])) = reach.and_then(|reach| reach.stick.map(|stick| (reach, stick))) {
         write_controller(session, controller, Inject {
             buttons: (buttons & !reach.release) | reach.press,
@@ -316,28 +334,19 @@ unsafe fn on_ai_frame(ai: usize) {
         super::edge_juggle::controls_cpu(body.accessor),
         busy_for_drill(),
     ) {
-        let button_field = (controller + CTRL_BUTTONS) as *mut u32;
-        let x_field = (controller + CTRL_STICK_X) as *mut f32;
-        let y_field = (controller + CTRL_STICK_Y) as *mut f32;
-        let buttons = button_field.read();
-        let y = y_field.read();
+        let mut pad = controller.read();
         let stock = super::edge_juggle::StockPad {
-            buttons,
-            stick: [x_field.read(), y],
-            clamped_x: ((controller + CTRL_CLAMPED_X) as *const f32).read(),
+            buttons: pad.buttons, stick: [pad.stick_x, pad.stick_y], clamped_x: pad.clamped_x,
         };
-        let correction = super::edge_juggle::ai_correction(ai, body.accessor, stock);
-        if scene::receipt() != Some(session) { return; }
-        if let Some([next_x, next_y]) = correction.stick {
-            x_field.write(next_x);
-            ((controller + CTRL_CLAMPED_X) as *mut f32).write(next_x);
-            if next_y != y {
-                y_field.write(next_y);
-                ((controller + CTRL_CLAMPED_Y) as *mut f32).write(next_y);
+        let correction = super::edge_juggle::ai_correction(session, ai, body.accessor, stock);
+        if correction.stick.is_some() || correction.press != 0 || correction.release != 0 {
+            if let Some([x, y]) = correction.stick {
+                pad.stick_x = x;
+                pad.clamped_x = x;
+                if y != pad.stick_y { pad.stick_y = y; pad.clamped_y = y; }
             }
-        }
-        if correction.press != 0 || correction.release != 0 {
-            button_field.write((buttons & !correction.release) | correction.press);
+            pad.buttons = (pad.buttons & !correction.release) | correction.press;
+            write_controller(session, controller, pad);
         }
         return;
     }
@@ -345,7 +354,7 @@ unsafe fn on_ai_frame(ai: usize) {
         return;
     }
     if super::mashout::owns_cpu(body.accessor) {
-        write_controller(session, controller, super::mashout::control());
+        write_controller(session, controller, super::mashout::control(session));
         return;
     }
     bump(COUNT_AI_FRAME);
@@ -358,7 +367,7 @@ unsafe fn on_ai_frame(ai: usize) {
 
     // A playback the mash queue asked for starts before this frame's injection (§5.2 step 2).
     if let Some(key) = key {
-        mash_start(&settings, key, body, facing);
+        mash_start(session, &settings, key, body, facing);
     }
 
     let cpu_playing = rr_host::playback_roles()[1];
@@ -366,27 +375,22 @@ unsafe fn on_ai_frame(ai: usize) {
         && !states::is_loading() && !rr_host::taking() && !rr_host::previewing() && !super::parry::on()
         && key.is_some_and(|key| cpu::reaction::interrupt(session, key, body.accessor))
         && scene::receipt() == Some(session) {
-        interrupt_playback();
+        interrupt_playback(session);
     }
-    let control = rr_host::slot_control(shulk);
-    if let Some(refusal) = rr_host::take_slot_refusal() {
+    if scene::receipt() != Some(session) { return; }
+    let control = rr_host::slot_control_for(session, shulk);
+    if let Some(refusal) = rr_host::take_slot_refusal_for(session) {
         notices::refuse(refusal.text());
     }
     if let Some(write) = control {
         bump(COUNT_INJECT);
         write_controller(session, controller, write);
     }
-    let role = recording_host::cpu_role_control();
-    if let Some(write) = role.write {
-        bump(COUNT_INJECT);
-        write_controller(session, controller, write);
-    }
-    if role.hold_cliff_timer && scene::receipt() == Some(session) {
-        maintain_cliff_rest(body.accessor);
-    }
+    // Preserve the sample already captured by P1 if this chord ends its take.
+    let role = recording_host::cpu_role_control_for(session);
 
     let queue_head = key.and_then(cpu::mash_head);
-    if let Some(slot) = rr_host::slot_post() {
+    if let Some(slot) = rr_host::slot_post_for(session) {
         event("playback_complete", "slot", i64::from(slot), "", 0);
         if queue_head.is_some() {
             if let Some(key) = key {
@@ -394,24 +398,33 @@ unsafe fn on_ai_frame(ai: usize) {
             }
         }
     }
-    chord_step(session, body);
+    // A start owns this very poll, including the stock AI sample already waiting at the epilogue.
+    let role = if chord_step(session, body) { recording_host::cpu_role_control_for(session) } else { role };
+    if let Some(write) = role.write {
+        bump(COUNT_INJECT);
+        write_controller(session, controller, write);
+    }
+    if role.hold_cliff_timer {
+        if let Some(actor) = super::placement::Actor::from_live_accessor(session, body.accessor) {
+            maintain_cliff_rest(body.accessor, &|| actor.live());
+        }
+    }
 
     // The phase: tint every frame it lasts, the notice once per change.
-    let (phase, length) = if let Some(phase) = recording_host::cpu_role_phase() {
+    let (phase, length) = if let Some(phase) = recording_host::cpu_role_phase_for(session) {
         (phase, 0)
     } else {
         rr_host::slot_phase()
     };
-    if let Some(rgb) = phase.tint().filter(|_| scene::receipt() == Some(session)) {
-        tint(body.accessor, rgb);
+    if let Some(rgb) = phase.tint() {
+        tint(session, body.accessor, rgb);
     }
-    if LAST_PHASE.swap(phase as u8, Ordering::AcqRel) != phase as u8 {
-        notices::post_phase(phase, length);
-    }
+    if scene::receipt() != Some(session) { return; }
+    notices::post_phase(session, phase, length, false);
     let state = recording_host::cpu_playback(queue_head.is_some());
-    cpu::set_playback(state);
+    cpu::set_playback(session, state);
     bump(COUNT_NOTICE);
-    let library_wrote = host_cpu(session, controller);
+    let library_wrote = role.write.is_none() && host_cpu(session, controller);
     if control.is_none() && role.write.is_none() && !library_wrote {
         reaction_pad(session, body, controller);
     }
@@ -419,9 +432,9 @@ unsafe fn on_ai_frame(ai: usize) {
 }
 
 /// One frame of a recorded fighter's colour-blend tint: written on every frame it lasts, as the phase tint always was.
-unsafe fn tint(accessor: usize, [r, g, b]: [f32; 3]) {
+unsafe fn tint(session: scene::Session, accessor: usize, [r, g, b]: [f32; 3]) {
     let blend = MODEL_COLOR_BLEND.load(Ordering::Acquire);
-    if blend != UNRESOLVED {
+    if blend != UNRESOLVED && scene::receipt() == Some(session) {
         natives::set_color_rgb(accessor, r, g, b, blend);
     }
 }
@@ -432,37 +445,32 @@ unsafe fn tint(accessor: usize, [r, g, b]: [f32; 3]) {
 ///
 /// # Safety
 /// `accessor` is the live accessor of the entry-0 fighter whose frame just ran.
-pub(crate) unsafe fn tint_player(accessor: usize) {
+pub(crate) unsafe fn tint_player(session: scene::Session, accessor: usize) {
     if !ENABLED.load(Ordering::Acquire) {
         return;
     }
     if super::target_trace::record_chord_owned()
         && crate::runtime::lobby::training::practice::enabled()
         && natives::module_accessor(0) == Some(accessor)
-        && chords::consume(Request::InputRecord)
+        && chords::consume_for(session, Request::InputRecord)
     {
-        super::target_trace::record_chord();
+        super::target_trace::record_chord(session);
     }
     let Some(rgb) = recording_host::player_tint() else { return };
     if load_consts() && natives::module_accessor(0) == Some(accessor) {
-        tint(accessor, rgb);
+        tint(session, accessor, rgb);
     }
 }
 
-unsafe fn write_controller(session: scene::Session, controller: usize, write: Inject) {
+unsafe fn write_controller(session: scene::Session, controller: &mut CpuPad, write: Inject) {
     if scene::receipt() != Some(session) { return; }
-    let at = |offset: usize| (controller + offset) as *mut u32;
-    at(CTRL_BUTTONS).write(write.buttons);
-    at(CTRL_STICK_X).write(write.stick_x.to_bits());
-    at(CTRL_STICK_Y).write(write.stick_y.to_bits());
-    at(CTRL_CLAMPED_X).write(write.clamped_x.to_bits());
-    at(CTRL_CLAMPED_Y).write(write.clamped_y.to_bits());
+    controller.replace(write);
 }
 
-unsafe fn host_cpu(session: scene::Session, controller: usize) -> bool {
+unsafe fn host_cpu(session: scene::Session, controller: &mut CpuPad) -> bool {
     // CPU-role recording captures the player poll; this controller receives CPU playback.
     // The macro owns the pad through the start restore, including before its first queued frame.
-    if let Some(write) = crate::engine::rr_host::cpu_controller(recording_host::take_cpu_frame) {
+    if let Some(write) = crate::engine::rr_host::cpu_controller(|| recording_host::take_cpu_frame(session)) {
         write_controller(session, controller, write);
         true
     } else { false }
@@ -470,24 +478,18 @@ unsafe fn host_cpu(session: scene::Session, controller: usize) -> bool {
 
 /// All exclusive owners of this CPU pad have declined. This is the sole call-in
 /// for reaction input, including Training's other live CPU roles.
-unsafe fn reaction_pad(session: scene::Session, body: Body, controller: usize) {
+unsafe fn reaction_pad(session: scene::Session, body: Body, controller: &mut CpuPad) {
     if published::input_owners().any() || states::is_loading() || rr_host::roster_occupied()
         || !scene::PRACTICE.owns(session) { return; }
     let Some(key) = cpu::role_of(body.accessor) else { return };
-    let stock = Inject {
-        buttons: ((controller + CTRL_BUTTONS) as *const u32).read(),
-        stick_x: ((controller + CTRL_STICK_X) as *const f32).read(),
-        stick_y: ((controller + CTRL_STICK_Y) as *const f32).read(),
-        clamped_x: ((controller + CTRL_CLAMPED_X) as *const f32).read(),
-        clamped_y: ((controller + CTRL_CLAMPED_Y) as *const f32).read(),
-    };
+    let stock = controller.read();
     let contribution = cpu::reaction_contribution(session, key, body.accessor, stock);
     if let Some(pad) = contribution.filter(|_| scene::receipt() == Some(session)) {
         write_controller(session, controller, pad);
     }
 }
 
-unsafe fn mash_start(settings: &RecorderSettings, key: FighterKey, body: Body, facing: i8) {
+unsafe fn mash_start(session: scene::Session, settings: &RecorderSettings, key: FighterKey, body: Body, facing: i8) {
     let idle = rr_host::cpu_idle();
     if !idle {
         return;
@@ -513,7 +515,8 @@ unsafe fn mash_start(settings: &RecorderSettings, key: FighterKey, body: Body, f
         &MashCtx { head_slot: Some(head), in_hitstun, in_hitstop, term_enabled },
     );
     let Some(slot) = start else { return };
-    let result = rr_host::slot_start_mash(slot, take, facing);
+    if scene::receipt() != Some(session) { return; }
+    let result = rr_host::slot_start_mash_for(session, slot, take, facing);
     match result {
         Ok(Some(started)) => {
             event("playback_mash", "slot", i64::from(started.slot), "frames", i64::from(started.frames));
@@ -528,19 +531,19 @@ unsafe fn mash_start(settings: &RecorderSettings, key: FighterKey, body: Body, f
 }
 
 /// Record, Play on Player 1, and Play on CPU. The hook only posts the flags.
-unsafe fn chord_step(session: scene::Session, body: Body) {
-    let play_player = chords::consume(Request::PlayPlayer);
-    let playback = chords::consume(Request::InputPlayback);
-    let record = !super::target_trace::record_chord_owned() && chords::consume(Request::InputRecord);
+unsafe fn chord_step(session: scene::Session, body: Body) -> bool {
+    let play_player = chords::consume_for(session, Request::PlayPlayer);
+    let playback = chords::consume_for(session, Request::InputPlayback);
+    let record = !super::target_trace::record_chord_owned() && chords::consume_for(session, Request::InputRecord);
     if super::record_place::wizard_active() {
-        return;
+        return false;
     }
     let playback = playback && !hide_cpu::refuses_play();
     if states::is_loading() {
         if record || playback || play_player {
             event("chord_ignored_loading", "record", i64::from(record), "playback", i64::from(playback));
         }
-        return;
+        return false;
     }
     // rc.9 C14: Play on Player 1 is refused while an AI drives Player 1 (decision B4's AI fact).
     let play_player = match crate::model::recording::play_player_chord(play_player, || {
@@ -570,19 +573,20 @@ unsafe fn chord_step(session: scene::Session, body: Body) {
     let record = match crate::model::record_place::chord(record, recording_host::capturing(), settings().place && super::record_place::installed()) {
         crate::model::record_place::Chord::Pass(record) => record,
         crate::model::record_place::Chord::Wizard => {
-            super::record_place::open();
+            super::record_place::open(session);
             false
         }
     };
     recording_host::on_chords(session, body, record, play_player, playback);
-    recording_host::cpu_role_after_chord();
+    recording_host::cpu_role_after_chord_for(session)
 }
 
-unsafe fn begin_playback(slot: u8, facing: i8, ledge: bool) {
+unsafe fn begin_playback(owner: super::cpu::FrameOwner, slot: u8, facing: i8, ledge: bool) {
     let catch = ledge && STATUS_CLIFF_CATCH.load(Ordering::Acquire) != UNRESOLVED && cpu_body().is_some_and(|b| {
-        game::natives::status_kind(b.accessor) == STATUS_CLIFF_CATCH.load(Ordering::Acquire)
+        owner.accessor().is_some() && game::natives::status_kind(b.accessor) == STATUS_CLIFF_CATCH.load(Ordering::Acquire)
     });
-    let result = rr_host::slot_start_ledge(slot, facing, ledge.then_some(catch));
+    if owner.accessor().is_none() { return; }
+    let result = rr_host::slot_start_ledge_for(owner.session, slot, facing, ledge.then_some(catch));
     match result {
         Ok(Some(started)) => event("playback_shortcut", "slot", i64::from(started.slot), "frames", i64::from(started.frames)),
         Ok(None) => {}
@@ -605,11 +609,10 @@ pub fn cpu_kind() -> Option<i32> {
     crate::runtime::ui::facts::fact_cpu_kind()
 }
 
-/// The recorder's phase (diag lines: its one caller is the diag build's named-layer harness, `macros::diag`, so the function is not in
-/// the shipped NRO).
+/// The phase published by the last game callback or reset, read by the diagnostic worker.
 #[cfg(feature = "diag")]
 pub fn phase() -> Phase {
-    recording_host::cpu_role_phase().unwrap_or_else(|| rr_host::slot_phase().0)
+    notices::recorder_phase()
 }
 
 /// P1's next `frames` polls read as neutral (see `SWALLOW`).
@@ -620,8 +623,8 @@ pub fn swallow_p1(frames: u8) {
 // ---- entry points for the other features ---------------------------------------------------------------
 
 /// A playback the CPU behaviours ask for (the ledge options, SPEC-cpu-03): `FrameOut::playback`.
-pub fn request_playback(start: PlaybackStart) {
-    if !ENABLED.load(Ordering::Acquire) {
+pub(super) fn request_playback(owner: super::cpu::FrameOwner, start: PlaybackStart) {
+    if !ENABLED.load(Ordering::Acquire) || owner.accessor().is_none() {
         return;
     }
     // SAFETY: called from the CPU runtime's frame wrapper on a live CPU body.
@@ -630,8 +633,10 @@ pub fn request_playback(start: PlaybackStart) {
         if !load_consts() {
             return;
         }
+        if owner.accessor().is_none() { return; }
         let facing = facing_of(natives::lr(body.accessor));
-        begin_playback(start.slot, facing, start.ledge);
+        if owner.accessor().is_none() { return; }
+        begin_playback(owner, start.slot, facing, start.ledge);
     }
 }
 
@@ -653,43 +658,49 @@ pub fn replay_editor_occupied() -> bool {
 
 /// Playback Mash Interrupt (SPEC-cpu-01 §3, decision B5): the CPU's mash asked the running playback to stop. A
 /// recording in progress is not touched.
-pub fn interrupt_playback() {
+fn interrupt_playback(session: scene::Session) {
     // restriction: parry-mash-ignored
     if super::parry::on() {
         return;
     }
     recording_host::note_mash();
-    let stopped = settings().mash_interrupt && rr_host::slot_stop();
+    let stopped = settings().mash_interrupt && rr_host::slot_stop_for(session);
     // The CPU sees the playback gone before the next injection, also when only the Recording page's run stopped (REC-027).
-    cpu::set_playback(recording_host::cpu_playback(false));
+    cpu::set_playback(session, recording_host::cpu_playback(false));
     if stopped {
         // The same bookkeeping as `stop`.
-        LAST_PHASE.store(Phase::Idle as u8, Ordering::Release);
-        notices::post_phase(Phase::Idle, 0);
+        notices::post_phase(session, Phase::Idle, 0, true);
         event("playback_interrupt", "mash", 1, "", 0);
     }
 }
 /// A save-state load request, mash interrupt, session end, hot swap or reset (decision B8).
-pub fn stop() {
+fn stop(origin: scene::Session) {
     event("recorder_stop", "running", i64::from(rr_host::slot_running()), "", 0);
-    rr_host::slot_stop();
-    LAST_PHASE.store(Phase::Idle as u8, Ordering::Release);
-    notices::post_phase(Phase::Idle, 0);
+    rr_host::slot_stop_for(origin);
+    notices::post_phase(origin, Phase::Idle, 0, true);
+}
+
+fn cancel_load_trace(origin: scene::Session) -> bool {
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return false };
+    super::target_trace::record_cancel();
+    true
 }
 
 /// A save-state load was accepted (package 3).
-pub fn on_load_request() {
-    super::target_trace::record_cancel();
-    stop();
+pub fn on_load_request(origin: scene::Session) {
+    if !cancel_load_trace(origin) { return; }
+    stop(origin);
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
     // SAV-002: the Recording pages macros play in rr_host, which stop does not reach.
     recording_host::note_load();
 }
 
 /// A restore initiated by recording, placement or preview.
-pub fn on_owned_load() {
-    super::target_trace::record_cancel();
-    stop();
-    rr_host::note_owned_load();
+pub fn on_owned_load(origin: scene::Session, make_pass: Option<u32>) {
+    if !cancel_load_trace(origin) { return; }
+    stop(origin);
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
+    rr_host::note_owned_load(make_pass);
 }
 
 /// The diagnostic names the interrupted role while its capture is still observable.
@@ -704,27 +715,28 @@ pub(super) fn clear_playback(cause: crate::model::input_delay::Clear) {
 }
 
 /// The Training reset hub's step: the L+R+A reset stops the recorder (decision B8).
-pub fn on_reset(cause: crate::model::input_delay::Clear) {
-    super::target_trace::record_cancel();
-    clear_playback(cause);
-    stop();
+pub fn on_reset(origin: scene::Session, cause: crate::model::input_delay::Clear) {
+    {
+        let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
+        super::target_trace::record_cancel();
+        clear_playback(cause);
+    }
+    stop(origin);
 }
 
 pub(super) fn end_practice() {
     clear_playback(crate::model::input_delay::Clear::Session);
     SWALLOW.store(0, Ordering::Release);
-    LAST_PHASE.store(Phase::Idle as u8, Ordering::Release);
 }
 
 /// Body lease reset during a same-session roster change.
-pub fn session_clear(keep_clip: bool) {
+pub fn session_clear(origin: Option<scene::Session>, keep_clip: bool) {
     super::target_trace::session_clear();
     super::record_place::session_clear();
-    rr_host::slot_stop();
+    if let Some(origin) = origin { rr_host::slot_stop_for(origin); }
     named_macros::clear_session(keep_clip);
-    LAST_PHASE.store(Phase::Idle as u8, Ordering::Release);
     chords::session_clear();
-    notices::session_clear();
+    if let Some(origin) = origin { notices::session_clear(origin); }
     input_display::session_clear();
     super::parry::reset();
     // The menu's session ends with the same departure (package 5; the fork cleared its menu and chord state together).

@@ -117,14 +117,14 @@ fn switching_save_states_off_keeps_the_active_direct_buff() {
 
 fn disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff() {
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\nfn refuse_pending(");
-    let requests = body(frame, "let (save_chord, load_chord, ticket, course_load) = if save_state_step && !costume_pending {", "} else {");
-    for admission in ["SAVE_IN_FLIGHT.store(", "LOAD_REQUEST.take(&PRACTICE)", "apply_bound_post();", "COURSE.advance(ticket)"] {
+    let requests = body(frame, "let (save_chord, load_chord, ticket, course_load, bound_ready) = if save_state_step && !costume_pending {", "\n    } else {");
+    for admission in ["SAVE_IN_FLIGHT.store(", "LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))", "apply_bound_post(origin)", "COURSE.advance(ticket)"] {
         assert!(requests.contains(admission), "{admission} belongs to the save-state gate");
     }
     assert!(at(frame, "settings.enable &= save_state_step") < at(frame, "state.machine.frame("));
     let refusal = body(STATES, "fn refuse_pending(", "\n}\n");
-    assert!(refusal.contains("SAVE_REQUEST.take(&PRACTICE)"));
-    assert!(refusal.contains("LOAD_REQUEST.take(&PRACTICE)"));
+    assert!(refusal.contains("SAVE_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))"));
+    assert!(refusal.contains("LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))"));
 }
 
 fn a_temporary_restore_takes_over_direct_buffs_with_save_states_off() {
@@ -199,7 +199,7 @@ fn the_course_binding_preserves_direct_work_until_course_load_acceptance() {
     assert!(!machine.buff_hold());
 
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\nfn refuse_pending(");
-    assert!(at(frame, "apply_bound_post();") < at(frame, "!BOUND_POST.pending()"));
+    assert!(at(frame, "apply_bound_post(origin)") < at(frame, "!BOUND_POST.pending()"));
     assert!(at(frame, "!BOUND_POST.pending()") < at(frame, "COURSE.advance(ticket)"));
 }
 
@@ -351,14 +351,14 @@ fn the_mac_meter_reads_its_entry_from_the_routines_own_first_load() {
 fn every_buff_write_runs_behind_the_fighter_steps_scene_gate() {
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\n}\n");
     let gate = at(frame, "if !crate::model::scene::is_training(scene_facts)");
-    for work in ["unwind_buff_actor(", "retire_replaced_buff_actor(", "admit_buff_requests(", "apply(&raw"] {
+    for work in ["unwind_buff_actor(", "retire_replaced_buff_actor(", "admit_buff_requests(", "apply(origin, &raw"] {
         assert!(gate < at(frame, work), "{work} runs above the scene gate");
     }
     // Each writer is named only by its definition and by the callers the gated step reaches.
     let count = |needle: &str| STATES.matches(needle).count();
-    assert_eq!(count("apply(&raw"), 1, "apply: the gated step alone");
+    assert_eq!(count("apply(origin, &raw"), 1, "apply: the gated step alone");
     assert_eq!(count("apply_buff("), 2, "apply_buff: its definition and run_wait");
-    assert!(body(STATES, "unsafe fn run_wait(", "\n}\n").contains("apply_buff(raw, role)"));
+    assert!(body(STATES, "unsafe fn run_wait(", "\n}\n").contains("apply_buff(origin, raw, role)"));
     assert_eq!(count("run_buff("), 1, "run_buff: apply_buff alone");
     assert!(body(STATES, "unsafe fn apply_buff(", "\n}\n").contains("state_effects::run_buff("));
     assert_eq!(count("apply_damage_preset("), 3, "apply_damage_preset: its definition, finish and apply_buff");
@@ -383,14 +383,14 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     // Eggs-ercise and direct Tech starts arm eligible roles before publication.
     let practice = include_str!("../src/runtime/features/practice.rs");
     let start = body(practice, "pub fn start(", "\n}\n");
-    assert_eq!(practice.matches("request_buffs(").count(), 1);
-    assert!(at(start, "request_buffs(") < at(start, "ACTIVE.fetch_update("));
-    assert!(body(practice, "pub fn stop(", "\n}\n").contains("cancel_buffs()"));
+    assert_eq!(practice.matches("request_buffs_for(").count(), 1);
+    assert!(at(start, "request_buffs_for(") < at(start, "ACTIVE.fetch_update("));
+    assert!(body(practice, "pub fn stop(", "\n}\n").contains("cancel_buffs(origin)"));
     // Training's reset hub: only the passed L+R+A cause asks, once, before the drills' resets.
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
-    let owed = body(hub, "RESET_OWED.take_cause(", "\n    result");
-    assert_eq!(hub.matches("request_buffs(").count(), 1);
-    assert!(owed.contains("if passed") && at(owed, "request_buffs(") < at(owed, "session::reset("));
+    let owed = body(hub, "RESET_OWED.scope(&scene::PRACTICE, origin).take_cause(", "\n    result");
+    assert_eq!(hub.matches("request_buffs_for(").count(), 1);
+    assert!(owed.contains("if passed") && at(owed, "request_buffs_for(") < at(owed, "session::reset("));
     let dispatch = body(include_str!("../src/runtime/features/session.rs"), "pub(crate) fn reset(", "\n}");
     assert!(dispatch.contains("hitbox::eggs_reset()"));
     assert!(owed.contains("Some(Game::Btt) if super::btt::running() && !super::btt::placing() && !super::btt::starting()"),
@@ -401,9 +401,9 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     // A destroyed entry does not cancel an owed fresh binding. An accepted lobby quick restore covers the replacement too.
     let edge = include_str!("../src/runtime/features/edge_juggle.rs");
     let frame = body(edge, "pub unsafe fn frame(", "\npub fn look(");
-    assert_eq!(edge.matches("request_pair_buffs(").count(), 1);
+    assert_eq!(edge.matches("request_pair_buffs_for(").count(), 1);
     assert_eq!(frame.matches("buffs: states::BOTH").count(), 1);
-    let restart = body(frame, "let restart = RESTART.swap(", "let Engine");
+    let restart = body(frame, "let restart = RESTART.take_for(", "let Engine");
     assert!(restart.contains("Restart::Loaded") && restart.contains("run.buffs = 0"));
     assert!(restart.contains("Restart::Passed") && restart.contains("run.wizard.is_none()")
         && restart.contains("run.buffs |= states::BOTH"));
@@ -415,15 +415,15 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
         && dispatch.contains("Reset::Destroyed => edge_juggle::Restart::Destroyed"),
         "a passed native reset goes through the confirmed edge binding");
     assert_eq!(frame.matches("run.buffs |= states::CPU").count(), 1);
-    assert!(frame.contains("request_pair_buffs(std::mem::take(&mut run.buffs), p1, cpu)"), "sample the current confirmed pair");
-    assert!(at(frame, "request_pair_buffs(") < at(frame, "states::buff_hold()"));
+    assert!(frame.contains("request_pair_buffs_for(origin, std::mem::take(&mut run.buffs), p1, cpu)"), "sample the current confirmed pair");
+    assert!(at(frame, "request_pair_buffs_for(") < at(frame, "states::buff_hold()"));
     assert!(at(frame, "states::buff_hold()") < at(frame, "if let Some(wizard) = &mut run.wizard"));
     assert!(body(edge, "fn ai_correction(", "\n}\n").contains("states::buff_hold()"));
     assert!(body(edge, "fn player_height_request(", "\n}\n").contains("states::buff_hold()"));
     // Mash out: at Reload's confirmed attacker, once per start and once per replacement attacker; Place waits.
     let mash = include_str!("../src/runtime/features/mashout.rs");
-    assert_eq!(mash.matches("request_pair_buffs(").count(), 1);
-    assert!(body(mash, "Step::Reload => {", "Step::Place").contains("request_pair_buffs("));
+    assert_eq!(mash.matches("request_pair_buffs_for(").count(), 1);
+    assert!(body(mash, "Step::Reload => {", "Step::Place").contains("request_pair_buffs_for(session, roles, p1, cpu)"));
     assert!(at(mash, "Step::Place if states::buff_hold() => ()") < at(mash, "Step::Place if !linked"));
     assert!(body(mash, "if restart {", "\n    }\n").contains("game.buffed = None"));
     // Tech: placement, launch and ticking wait; the stop of an attempt in flight comes first.
@@ -432,7 +432,7 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert!(at(tech, "run.controller.stop(&mut run.adapter);\n            run.epoch") < at(tech, "buff_hold()"));
     assert!(at(tech, "buff_hold()") < at(tech, "run.controller.start("));
     let editor_start = body(tech, "if placing() {\n            if !view.start", "let Ok(attempt)");
-    assert!(at(editor_start, "request_confirmed_buffs(at)") < at(editor_start, "if held {"),
+    assert!(at(editor_start, "request_confirmed_buffs(origin, at)") < at(editor_start, "if held {"),
         "accepting Start in a Tech editor requests buffs before the attempt advances");
     // Eggs-ercise: the clock, hit scoring and the CPU target's writes.
     let eggs = include_str!("../src/runtime/features/hitbox.rs");
@@ -460,13 +460,13 @@ fn tech_custom_surface_waits_for_a_confirmed_point() {
     let tech = include_str!("../src/runtime/features/tech.rs");
     let prepare = body(tech, "if run.restart_pending || run.controller.session.phase == Phase::Off {", "if placing() {");
     assert!(prepare.contains("config.surface == 4 && view.picker.selected.is_none()"));
-    assert!(at(prepare, "if !placing && request_confirmed_buffs(at)") < at(prepare, "run.controller.start("),
+    assert!(at(prepare, "if !placing && request_confirmed_buffs(origin, at)") < at(prepare, "run.controller.start("),
         "an already-valid point arms the request before the Tech session starts");
     let confirm = body(tech, "        if placing() {", "let Ok(attempt)");
-    assert!(at(confirm, "if !view.start") < at(confirm, "request_confirmed_buffs(at)"),
+    assert!(at(confirm, "if !view.start") < at(confirm, "request_confirmed_buffs(origin, at)"),
         "an unresolved point only arms the request after the picker accepts Start");
     let request = body(tech, "fn request_confirmed_buffs(", "\n}\n");
-    assert!(at(request, "EDITOR_PENDING.swap(") < at(request, "request_pair_buffs("),
+    assert!(at(request, "EDITOR_PENDING.take_for(&scene::PRACTICE, origin)") < at(request, "request_pair_buffs_for(origin,"),
         "both paths consume the same owed startup request exactly once");
 }
 
@@ -486,14 +486,14 @@ fn targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible() {
         "a direct entry to Ready asks for the CPU when it is kept visible");
 
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
-    let reset = body(hub, "RESET_OWED.take_cause(", "\n    result");
+    let reset = body(hub, "RESET_OWED.scope(&scene::PRACTICE, origin).take_cause(", "\n    result");
     assert!(reset.contains("hitbox::target_buff_roles(Game::Btt)")
         && reset.contains("hitbox::target_buff_roles(Game::Eggs)"),
         "passed native resets use the same role policy as a fresh Start");
 }
 
 fn real_load_acceptance_and_cancellation_clear_the_step_and_its_publications() {
-    assert!(body(STATES, "fn begin_temporary(", "\n}\n").contains("cover_buff_requests(state)"));
+    assert!(body(STATES, "fn begin_temporary(", "\n}\n").contains("cover_buff_requests(origin, state)"));
     assert!(body(STATES, "pub fn cancel_pending()", "\n}\n").contains("drop_buffs(state)"));
     let adopt = body(STATES, "fn adopt(", "\n}\n");
     assert!(at(adopt, "if state.machine.is_loading()") < at(adopt, "drop_buffs(state);"));
@@ -501,25 +501,25 @@ fn real_load_acceptance_and_cancellation_clear_the_step_and_its_publications() {
     let reload = body(STATES, "fn adopt_reload(", "\n}\n");
     assert!(at(reload, "drop_buffs(s)") < at(reload, "core::mem::swap(&mut s.machine"));
     let setups = include_str!("../src/runtime/features/states/setups.rs");
-    assert!(body(setups, "loading = *restore;", "\n                }\n").contains("super::cover_buff_requests(state)"));
-    let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
-    assert!(at(frame, "if out.stop_playback {") < at(frame, "cover_buff_requests(state);\n        }\n        LOADING.store("));
+    assert!(body(setups, "loading = *restore;", "\n                }\n").contains("super::cover_buff_requests(origin, state)"));
+    let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
+    assert!(at(frame, "if out.stop_playback {") < at(frame, "cover_buff_requests(origin, state);\n        }\n        LOADING.store("));
     let cover = body(STATES, "fn cover_buff_requests(", "\n}\n");
-    assert!(at(cover, "drop_buffs(state);") < at(cover, "admit_buff_requests(state, BOTH);"));
-    assert!(at(cover, "admit_buff_requests(state, BOTH);") < at(cover, "publish_buff_hold("));
-    assert!(body(STATES, "refuse_pending(!nana && !reset_hub::cpu_operated(fighter), Refused::Off);", "\n    }\n").contains("buff_hold()"));
+    assert!(at(cover, "drop_buffs(state);") < at(cover, "admit_buff_requests(origin, state, BOTH);"));
+    assert!(at(cover, "admit_buff_requests(origin, state, BOTH);") < at(cover, "publish_buff_hold("));
+    assert!(body(STATES, "refuse_pending(origin, !nana && !reset_hub::cpu_operated(fighter), Refused::Off);", "\n    }\n").contains("buff_hold()"));
 }
 
 fn the_request_claim_cannot_clear_a_later_drill_start() {
-    let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
-    assert!(at(frame, "admit_buff_requests(state, roles)") < at(frame, "state.machine.frame("));
+    let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
+    assert!(at(frame, "admit_buff_requests(origin, state, roles)") < at(frame, "state.machine.frame("));
     let admission = body(STATES, "fn admit_buff_requests(", "\n}\n");
     assert!(at(admission, "BUFF_REQUEST") < at(admission, "state.machine.begin_buffs("));
     assert!(!frame.contains("fetch_and(!asked,"));
-    assert!(admission.contains(".fetch_update(") && admission.contains("(word & !mask) | held(word & mask)"),
+    assert!(admission.contains(".update(&PRACTICE, origin,") && admission.contains("(word & !mask) | held(word & mask)"),
         "claim carries outstanding roles into the held bit in the same atomic update");
     let publish = body(STATES, "fn publish_buff_hold(", "\n}\n");
-    assert!(publish.contains("fetch_and(!BUFF_HELD,"), "finishing cannot erase a later same-role request");
+    assert!(publish.contains("update_buff_request(origin, |word| (word & !BUFF_HELD) | flag)"), "finishing cannot erase a later same-role request");
     assert!(body(STATES, "pub fn buff_hold(", "\n}\n").contains("BOTH | BUFF_HELD"));
 }
 
@@ -544,12 +544,14 @@ fn a_peer_frame_cannot_claim_a_replacement_actors_request() {
 
 fn interrupted_buff_state_is_bound_to_its_actor() {
     let apply = body(STATES, "unsafe fn apply_buff(", "\n}\n");
-    let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
-    assert!(at(frame, "retire_replaced_buff_actor(") < at(frame, "admit_buff_requests(state, roles)"),
+    let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
+    assert!(at(frame, "retire_replaced_buff_actor(") < at(frame, "admit_buff_requests(origin, state, roles)"),
         "retire the outgoing actor before claiming the incoming actor's request");
     let unwind = body(STATES, "unsafe fn unwind_buff_actor(", "\n}\n");
-    assert!(unwind.contains("!= u64::from(raw.object_id) + 1") && unwind.contains("raw.kind != BuffKind::Sephiroth as i32"));
-    assert!(at(unwind, "pending.load(Ordering::Acquire) == 0") < at(unwind, "pending.swap("));
+    assert!(at(unwind, "pending.swap(0") < at(unwind, "wing::unwind(origin, raw.role.index(), (marker - 1) as u32)"));
+    let wing = include_str!("../src/runtime/features/states/wing.rs");
+    assert!(wing.contains("n::object_accessor(object) == accessor"));
+    assert!(wing.contains("natives::fighter_kind(accessor) == Some(BuffKind::Sephiroth as i32)"));
     let drop = body(STATES, "fn drop_buff_actor(", "\n}\n");
     assert!(at(drop, "BUFF_ACC[slot].swap(0, Ordering::AcqRel) != 0") < at(drop, ".take().filter(|_| buffing)"),
         "only the actor still buffing, by its own object ID, owes the unwind");
@@ -558,7 +560,7 @@ fn interrupted_buff_state_is_bound_to_its_actor() {
 }
 
 fn a_damage_preset_substitutes_at_the_load_write_without_a_second_buff_step() {
-    let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
+    let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
     assert!(frame.contains("damage_preset_cells(raw.kind).is_none()"),
         "the load's final damage writer owns Terry or Lucario, even if both roles have a preset");
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\n}\n");
@@ -567,7 +569,7 @@ fn a_damage_preset_substitutes_at_the_load_write_without_a_second_buff_step() {
     let apply = body(STATES, "unsafe fn apply(", "\n}\n");
     assert!(at(apply, "out.done.filter(|_| session.is_some_and(|session| scene::receipt() == Some(session)))") < at(apply, "finish(raw, &done);"));
     let finish = body(STATES, "unsafe fn finish(", "\n}\n");
-    assert!(finish.contains("apply_damage_preset(raw.accessor, raw.kind, raw.role, done.damage)"),
+    assert!(finish.contains("apply_damage_preset(origin, raw.accessor, raw.kind, raw.role, done.damage)"),
         "Default, saved percent and randomized percent all use the same adjustment");
     assert!(!finish.contains("state_effects::set_damage("), "saved/random damage must not be written twice");
     let placement = include_str!("../src/runtime/features/record_place.rs");
@@ -589,7 +591,7 @@ fn damage_presets_have_one_writer_and_one_notice_producer() {
     // Boot 7 on the union: in Guard the Edge the notice was drawn only after Stop, 20 to 30 s late, once per start.
     assert!(write.contains("adjustment.filter(|_| super::practice::active().is_none())"), "no preset notice while a drill owns the notice box");
     let direct = body(STATES, "unsafe fn apply_buff(", "\n}\n");
-    assert!(direct.contains("apply_damage_preset(raw.accessor, raw.kind, role, None)"),
+    assert!(direct.contains("apply_damage_preset(origin, raw.accessor, raw.kind, role, None)"),
         "direct paths without a later percent writer compare live damage");
 }
 

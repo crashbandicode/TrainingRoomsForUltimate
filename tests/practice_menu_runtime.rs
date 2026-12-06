@@ -37,7 +37,9 @@ fn member<'a>(text: &'a str, head: &str) -> &'a str {
 #[test]
 fn the_samplers_read_the_animation_and_its_frame() {
     let replay = src("src/runtime/macros/replay_capture.rs");
-    let state = item(&replay, "fn state(");
+    assert!(item(&replay, "fn state(").contains("state_if_current(module, &|| true)"));
+    let state = item(&replay, "fn state_if_current(");
+    assert_eq!(state.matches("read_while_current(live, ||").count(), 9);
     assert!(state.contains("sampled_pose("));
     assert!(!state.contains("natives::motion_kind("));
     assert!(!state.contains("natives::motion_frame("));
@@ -134,6 +136,33 @@ fn the_saved_popup_role_is_adopted_at_boot() {
     for (path, text) in runtime_sources(&root) {
         assert_eq!(text.matches("adopt_saved_role(").count(), usize::from(path.ends_with("ui/worker.rs")), "{}", path.display());
     }
+}
+
+#[test]
+fn the_standalone_recording_popup_uses_its_own_practice_receipt() {
+    let input = src("src/runtime/ui/input.rs");
+    assert!(item(&input, "pub fn on_p1_poll(").contains("worker::push_popup(origin, generation);"),
+        "RecordingPopup must post its native input generation and practice receipt");
+
+    let worker = src("src/runtime/ui/worker.rs");
+    let producer = item(&worker, "pub fn push_popup(");
+    assert!(producer.contains("scene::receipt()"));
+    assert!(producer.contains("POPUP_REQUEST.write(Some((origin, generation)))"));
+
+    let dispatch = item(&worker, "fn run()")
+        .split_once("let (Some((origin, generation)), true) = POPUP_REQUEST.read()").unwrap().1;
+    let sync = dispatch.find("sync_input_generation(&mut session)").unwrap();
+    let current = dispatch.find("generation == session.input_generation").unwrap();
+    let toggle = dispatch.find("toggle_popup(&mut session, origin, generation)").unwrap();
+    assert!(sync < current && current < toggle);
+
+    let popup = item(&worker, "fn toggle_popup(");
+    let owned = popup.rfind("!crate::runtime::scene::PRACTICE.owns(origin)").unwrap();
+    let generation = popup.find("INPUT.generation() != generation").unwrap();
+    let stamp = popup.find("OPENED_IN.store(origin.serial()").unwrap();
+    let effect = popup.find("post_recording_effect(menu, version)").unwrap();
+    assert!(owned < stamp && generation < stamp && stamp < effect,
+        "a fresh popup must supply its own receipt even without a full menu opening");
 }
 
 #[test]
@@ -255,7 +284,7 @@ fn the_drills_run_in_a_waiting_room_against_the_first_training_partner() {
 
     let level = src("src/runtime/features/cpu_level.rs");
     let poll = item(&level, "fn poll_drill_locked(");
-    assert!(poll.contains("scene::practice_scene()"));
+    assert!(poll.contains("let scene = origin.scene();"));
     let partner = poll.find("step_drill_partner(").unwrap();
     let panel = poll.find("step_drill_panel(").unwrap();
     assert!(partner < panel);
@@ -268,14 +297,14 @@ fn the_drills_run_in_a_waiting_room_against_the_first_training_partner() {
     assert!(item(&level, "pub(crate) unsafe fn frame(").contains("rules::drill_target("));
 
     let reset = src("src/runtime/features/states/quick_reset.rs");
-    let request = item(&reset, "fn request(");
+    let request = item(&reset, "fn request_for(");
     let load = request.find("begin_temporary(").unwrap();
     let refused = request.find("if !accepted {\n        return Err(").unwrap();
-    let restart = request.find("session::reset(crate::runtime::features::session::Reset::Waiting)").unwrap();
+    let restart = request.find("session::reset(origin, crate::runtime::features::session::Reset::Waiting)").unwrap();
     assert!(load < refused && refused < restart);
     let session = src("src/runtime/features/session.rs");
     let reset = item(&session, "pub(crate) fn reset(");
-    let edge = reset.find("edge_juggle::restart(match reason {").unwrap();
+    let edge = reset.find("edge_juggle::restart(origin, match reason {").unwrap();
     assert!(reset[edge..].contains("Reset::Waiting => edge_juggle::Restart::Loaded"));
     let cpu = src("src/runtime/features/cpu.rs");
     assert!(item(&cpu, "pub fn entry_departed(").contains("owner == LOBBY_CPU_ENTRY as u32"));
@@ -356,7 +385,7 @@ fn lobby_practice_off_stops_the_drill_and_waits_for_the_partner() {
     assert!(!lobby.contains("RELEASE_SINCE"));
     assert!(!src("src/model/lobby_flag.rs").contains("RELEASE_MS"));
     assert!(update.find("lobby_flag::release(").unwrap() < update.find("lobby_flag::step(").unwrap());
-    assert!(update.contains("edge_juggle::stop_for_release()"));
+    assert!(update.contains("edge_juggle::stop_for_release(origin)"));
     let step_at = update.find("lobby_flag::step(").unwrap();
     assert!(update[step_at..].starts_with("lobby_flag::step(crate::model::lobby_flag::released_clock(clock, releasing), observed, practice_on)"));
     assert_eq!(update.matches("lobby_flag::step(").count(), 1);
@@ -383,9 +412,9 @@ fn lobby_practice_off_stops_the_drill_and_waits_for_the_partner() {
     assert!(item(&level, "pub(super) fn end_practice()").contains("DRILL_PARTNER_HELD.store(false, Ordering::Release)"));
     assert_eq!(level.matches("DRILL_PARTNER_HELD.store(").count(), 2);
     let poll = item(&level, "fn poll_drill_locked(");
-    let branch = &poll[poll.find("if scene.is_none() {").unwrap()..poll.find("let level =").unwrap()];
-    assert!(branch.contains("PartnerLease::new()"));
-    assert!(!branch.contains("set_behavior") && !branch.contains("write_unchecked"));
+    assert!(poll.contains("let scene = origin.scene();"));
+    let owner_check = updated.find("scene::receipt() != Some(origin)").unwrap();
+    assert!(owner_check < updated.find("poll_drill_locked(").unwrap());
 }
 
 #[test]
@@ -520,13 +549,14 @@ fn drill_cpu_behavior_between_ai_kinds_skips_the_native_pause() {
     let done = check + branch.find("return false;").expect("no pause");
     let pulse = step.find("state.drill_pause.pulse(").expect("stock pause fallback");
     assert!(direct < setter && setter < check && check < mirror && mirror < level);
+    assert!(step[setter..check].contains("if !live() { return false; }"));
     assert!(level < behavior && behavior < done && done < pulse);
     assert!(branch.contains("field::write_unchecked(entry, ENTRY_BEHAVIOR, control)"));
     let table = src("data/tables/rows_edge_juggle.ROWS.tsv");
     let row = table.lines().find(|line| line.starts_with("\"edge_juggle.ai_set_behavior\"")).unwrap();
     assert!(row.contains("\tSeamKind::Called\t"));
     let chords = src("src/runtime/features/chords.rs");
-    let injection = chords.find("if super::cpu_level::poll_drill(").expect("pause poll");
+    let injection = chords.find("if live() && super::cpu_level::poll_drill(origin, quiet) && live()").expect("pause poll");
     let body = &chords[injection..];
     let body = &body[..body.find("\n    }\n").unwrap()];
     assert!(body.contains("at.read_volatile() | chords::bit::PLUS"));
@@ -573,9 +603,9 @@ fn edge_juggle_waits_for_a_knocked_out_player() {
     assert!(frame.contains("player_ko: player_ko(p1),"));
     let restart = frame.split_once("PlacementAction::RestartPlacement => {").unwrap().1
         .split_once("PlacementAction::ResetResources =>").unwrap().0;
-    assert!(restart.contains("if held_cpu.take() == Some(body)"));
-    assert!(restart.contains("state::set_sleep(cpu, false);"));
-    assert!(restart.find("state::set_sleep(cpu, false);").unwrap()
+    assert!(restart.contains("if pair_live() && held_cpu.take() == Some(body)"));
+    assert!(frame.contains("let sleep = |asleep| SLEEP.set_placement_sleep(partner, asleep, &pair_live)"));
+    assert!(restart.find("sleep(false);").unwrap()
         < restart.find("run.placement = Placement::ResetResources;").unwrap());
     let model = src("src/model/edge_juggle.rs");
     let action = item(&model, "pub fn action(self, frame: PlacementFrame)");
@@ -597,32 +627,32 @@ fn placement_helpers_keep_the_drills_native_write_order() {
     }
     let runtime = src("src/runtime/features/edge_juggle.rs");
     let helpers = src("src/runtime/features/placement.rs");
-    let ground = item(&helpers, "pub(super) unsafe fn ground(");
+    let ground = item(&helpers, "unsafe fn ground_for(");
     ordered(ground, &["state::clear_speed_all(", "state::init_pos(", "state::set_lr(",
         "state::set_situation_kind("]);
     assert_eq!(ground.matches("state::").count(), 5);
     assert!(ground.contains("konst(C::SituationGround)"));
-    let stand = item(&helpers, "pub(super) unsafe fn stand(");
-    ordered(stand, &["ground(body, at, facing)", "state::status_request("]);
+    let stand = item(&helpers, "unsafe fn stand_for(");
+    ordered(stand, &["ground_for(body, at, facing, live)", "state::status_request("]);
     assert_eq!(stand.matches("state::").count(), 1);
     assert!(stand.contains("konst(C::StatusWait)"));
-    let lift = item(&helpers, "pub(super) unsafe fn lift(");
+    let lift = item(&helpers, "unsafe fn lift_for(");
     ordered(lift, &["state::clear_speed_all(", "state::init_pos(", "state::set_lr(",
         "state::set_situation_kind("]);
     assert_eq!(lift.matches("state::").count(), 5);
     assert!(lift.contains("konst(C::SituationAir)"));
     assert!(!lift.contains("state::set_pos("));
-    let fall = item(&helpers, "pub(super) unsafe fn fall(");
+    let fall = item(&helpers, "unsafe fn fall_for(");
     ordered(fall, &["state::status_request("]);
     assert_eq!(fall.matches("state::").count(), 1);
     assert!(fall.contains("konst(C::StatusFall)"));
-    let hold = item(&helpers, "pub(super) unsafe fn hold(");
-    ordered(hold, &["state::set_sleep(", "state::clear_speed_all(", "state::set_pos("]);
-    assert_eq!(hold.matches("state::").count(), 4);
+    let hold = item(&helpers, "unsafe fn hold_for(");
+    ordered(hold, &["sleep(true)", "state::clear_speed_all(", "state::set_pos("]);
+    assert_eq!(hold.matches("state::").count(), 3);
     assert!(!hold.contains("status_request"));
     let place = item(&runtime, "unsafe fn try_place(");
-    ordered(place, &["placement::stand(bodies.p1", "placement::lift(bodies.cpu",
-        "natives::set_int(", "state::heal(", "state::add_damage(", "placement::fall(bodies.cpu)"]);
+    ordered(place, &["placement::stand_for(bodies.p1", "placement::lift_for(bodies.cpu",
+        "natives::set_int(", "state::heal(", "state::add_damage(", "placement::fall_for(bodies.cpu, pair_live)"]);
     assert!(!runtime.contains("fn write_player("));
     assert!(!runtime.contains("fn hold_cpu("));
 }
@@ -632,8 +662,8 @@ fn edge_juggle_settles_a_hit_player_before_ready() {
     let runtime = src("src/runtime/features/edge_juggle.rs");
     assert!(!runtime.contains("fn settle_player"));
     let place = item(&runtime, "unsafe fn try_place(");
-    assert!(place.contains("placement::stand(bodies.p1"));
-    assert!(place.contains("Some([x, y])"));
+    assert!(place.contains("placement::stand_for(bodies.p1"));
+    assert!(place.contains("pair_live().then_some([x, y])"));
     assert!(!place.contains("state::init_pos(bodies.p1"));
     let on_start = item(&runtime, "unsafe fn on_start(");
     assert!(on_start.contains("-> Option<bool>"));
@@ -659,13 +689,13 @@ fn edge_juggle_settles_a_hit_player_before_ready() {
     let settle = frame.find("PlacedPlayer::before_ready(").expect("judge before Ready");
     let ready = frame.find("run.rounds.placed()").expect("Ready transition");
     assert!(settle < ready);
-    assert!(frame.contains("placement::stand(p1, at,"));
+    assert!(frame.contains("placement::stand_for(p1, at,"));
     assert!(!frame.contains("Placement::Airborne if"));
     let placement = src("src/runtime/features/placement.rs");
-    assert!(!item(&placement, "pub(super) unsafe fn hold(").contains("p1"));
-    assert!(item(&placement, "pub(super) unsafe fn stand(").contains("ground(body, at, facing)"));
-    assert!(item(&placement, "pub(super) unsafe fn ground(").contains("state::init_pos(body"));
-    assert!(frame.contains("placement::hold(cpu, run.setup.cpu)"));
+    assert!(!item(&placement, "pub(super) unsafe fn hold_for(").contains("p1"));
+    assert!(item(&placement, "unsafe fn stand_for(").contains("ground_for(body, at, facing, live)"));
+    assert!(item(&placement, "unsafe fn ground_for(").contains("state::init_pos(body"));
+    assert!(frame.contains("placement::hold_for(cpu, run.setup.cpu, &pair_live, &sleep)"));
 }
 
 #[test]
@@ -729,7 +759,9 @@ fn mash_out_runs_while_it_is_the_running_game() {
         assert!(!text.contains("WANTED"), "{path} still reads the removed row-On flag");
     }
     assert!(src("src/runtime/features/mashout/worker.rs").contains("let wanted = wanted();"));
-    assert!(src("src/runtime/features/mashout/interposer.rs").contains("let wanted = wanted()"));
+    let interposer = src("src/runtime/features/mashout/interposer.rs");
+    assert!(interposer.contains("scene::receipt().filter(|_| wanted() && READY.load("));
+    assert!(interposer.contains("scene::receipt() == Some(owner) && READY.load(Ordering::Acquire) && wanted()"));
 }
 
 /// rc.15 practice menu, the Parry entry (primary 23:22Z slot 6): Parry practice runs while it is the running game. Its
@@ -749,7 +781,7 @@ fn parry_practice_runs_while_it_is_the_running_game() {
     let begin = item(&practice, "pub fn start(");
     assert!(begin.contains("Game::Parry => super::parry::start(how.resume_parry)"), "{begin}");
     assert!(begin.contains("super::parry::stopped()"), "another game's Start disarms Parry:\n{begin}");
-    assert!(item(&practice, "pub fn stop()").contains("super::parry::stopped()"));
+    assert!(item(&practice, "pub fn stop(").contains("super::parry::stopped()"));
     assert!(item(&practice, "pub fn running()").contains("Game::Parry => super::parry::on()"));
 }
 
@@ -778,7 +810,7 @@ fn egg_zone_camera_tracks_the_live_wizard() {
     let on_frame = item(&cpu, "extern \"C\" fn on_frame(");
     let hitbox = on_frame.find("features::hitbox::frame(").unwrap();
     let placement = on_frame.find("btt_camera::update_placement(").unwrap();
-    let render = on_frame.find("btt_camera::frame(want_camera)").unwrap();
+    let render = on_frame.find("btt_camera::frame(origin, want_camera)").unwrap();
     assert!(hitbox < placement && placement < render);
 }
 
@@ -786,7 +818,7 @@ fn egg_zone_camera_tracks_the_live_wizard() {
 fn the_strip_asks_the_shared_wizard_state() {
     let hud = src("src/runtime/features/hud_draw.rs");
     let draw = item(&hud, "fn draw(");
-    assert!(draw.contains("WIZARDS.hides_strip(owners)"));
+    assert!(draw.contains("WIZARDS.hides_strip(owners)") && draw.contains("!super::tech::wizard_active()"));
     assert!(draw.contains("let menu_open = owners.covers_hud()"));
     assert!(draw.contains("let row = (!menu_open).then(|| hud_row::hud_row("));
     assert!(draw.contains("let chip = row.as_ref().map(|row| hud_row::hud_row_box("));
@@ -876,7 +908,7 @@ fn guard_the_edge_runtime_enters_and_leaves_through_the_shared_path() {
     assert!(item(&worker, "fn press(").contains("m.take_stop()"));
     assert!(item(&worker, "fn press(").contains("practice::post_stop()"), "Stop follows menu opening");
     let practice = src("src/runtime/features/practice.rs");
-    assert!(lowers_directly_or_through(item(&practice, "pub fn stop()"), "edge_juggle", &edge, "DrillStart"), "Stop ends the drill");
+    assert!(lowers_directly_or_through(item(&practice, "pub fn stop("), "edge_juggle", &edge, "DrillStart"), "Stop ends the drill");
     assert!(frame.contains("if drill.is_none() && !ENGINE_ACTIVE.load(Ordering::Acquire)"), "a live engine keeps its frame until the frame lowers the bit");
     assert!(!src("src/runtime/features/recorder.rs").contains("WIZARDS"), "a session clear leaves each wizard to its own frame");
 }
@@ -1040,8 +1072,10 @@ fn cpu_think_counts_follow_the_hooks_training_or_lobby_gate() {
     assert!(!before.contains("if native_training {"), "count the waiting partner on the same path");
     let (matches, reaction) = after.split_once("});").unwrap();
     assert_eq!(matches.trim(), "native_training && owns_controller(natives::fighter_entry(entry))");
-    assert!(reaction.contains("let Some(body) = matched else {\n        if native_training {"),
-        "native Training's extra-CPU reactions occur after reporting the count");
+    let admission = reaction.find("if !native_training { return; }").unwrap();
+    let extra_cpus = reaction.find("(1..8).find(").unwrap();
+    assert!(admission < extra_cpus && extra_cpus < reaction.find("reaction_pad(session").unwrap(),
+        "native Training's extra-CPU reactions occur after counting the primary");
     let bridge = src("src/runtime/bridge_state.rs");
     let count = item(&bridge, "pub fn note_ai_think(");
     assert!(count.find("practice::think_entry(practice_admission(), primary_match, matches)").unwrap()
@@ -1060,9 +1094,9 @@ fn practice_sample_projection_is_gated_and_stale_posts_are_dropped() {
     let bridge = src("src/runtime/bridge_state.rs");
     let capture = item(&bridge, "impl PracticeCapture {");
     let submit = capture.split("    pub fn submit(").nth(1).unwrap().split("    /// Mash out").next().unwrap();
-    assert!(submit.find("if self.admission != 0 {").unwrap() < submit.find("self.post(false, &sample());").unwrap());
+    assert!(submit.find("if self.admission != 0 && self.origin.is_some_and(|s| scene::PRACTICE.owns(s)) {").unwrap() < submit.find("self.post(false, &sample());").unwrap());
     let result = capture.split("    pub fn result(").nth(1).unwrap().split("    /// One copy").next().unwrap();
-    assert!(result.find("if self.admission != 0 {").unwrap() < result.find("if let Some(fields) = sample() {").unwrap());
+    assert!(result.find("if self.admission != 0 && self.origin.is_some_and(|s| scene::PRACTICE.owns(s)) {").unwrap() < result.find("if let Some(fields) = sample() {").unwrap());
     assert!(result.contains("self.post(true, &fields);"));
     let post = capture.split("    #[inline(never)]").nth(1).unwrap();
     assert!(post.contains("fn post(self, result: bool, fields: &Fields)"));
@@ -1087,15 +1121,29 @@ fn a_pending_drill_start_does_not_publish_the_previous_run() {
     let frame = item(&runtime, "pub unsafe fn frame(");
     let branch = &frame[frame.find("if !owns_setup() {").unwrap()..];
     let branch = &branch[..branch.find("return;").unwrap()];
-    let guard = branch.find("if START.load(Ordering::Acquire) == 0 {").expect("a pending Start belongs to the next run");
+    let guard = branch.find("if pending_start(origin).is_none() {").expect("a pending Start belongs to the next run");
     assert!(guard < branch.find("report_drill_state(capture, run, None, None);").unwrap());
+}
+
+#[test]
+fn edge_start_keeps_the_worker_and_frame_issuer() {
+    let edge = include_str!("../src/runtime/features/edge_juggle.rs");
+    let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
+    let start = item(edge, "static START:").lines().next().unwrap();
+    let entries = ["pub(super) fn start(", "fn pending_start(", "fn take_start("]
+        .map(|name| item(edge, name)).join("\n");
+    let fixture = include_str!("support/session_edge_start.rs")
+        .replace("// PRACTICE_CLOCK", clock)
+        .replace("// START_REQUEST", start)
+        .replace("// EDGE_START", &entries);
+    super::roster_request_handoff::run_fixture("session-edge-start", &fixture);
 }
 
 #[test]
 fn btt_poll_publishes_input_owned_changes() {
     let runtime = src("src/runtime/features/btt.rs");
     let poll = item(&runtime, "pub unsafe fn poll(");
-    assert!(poll.contains("PracticeCapture::of("));
+    assert!(poll.contains("PracticeCapture::in_session(Game::Btt, Some(origin))"));
     assert!(poll.contains("if !starting() {"));
     assert!(poll.contains("capture.submit(|| mode.practice_fields());"));
     let pass = item(&runtime, "unsafe fn pass(");
@@ -1106,12 +1154,12 @@ fn btt_poll_publishes_input_owned_changes() {
 fn a_pending_start_never_publishes_the_previous_run() {
     let mashout = src("src/runtime/features/mashout.rs");
     let frame = item(&mashout, "pub unsafe fn frame(");
-    let guard = frame.find("if START.load(Ordering::Acquire) == 0 {").expect("Mash out waits for Start");
+    let guard = frame.find("if scene::receipt() == Some(session) && START.peek(&scene::PRACTICE).is_none() {").expect("Mash out waits for the current practice Start");
     assert!(guard < frame.find("capture.submit(|| game.practice_fields());").unwrap());
 
     let tech = src("src/runtime/features/tech.rs");
     let sample = item(&tech, "fn with_practice_frame(");
-    assert!(sample.contains("if !START.load(Ordering::Acquire)"));
+    assert!(sample.contains("if START.peek(&scene::PRACTICE).is_none()"));
     assert!(sample.contains("if run.restart_pending { &Session::IDLE }"));
     let update = item(&tech, "pub unsafe fn frame(");
     let restart = &update[update.find("if run.restart_pending ||").unwrap()..];
@@ -1142,11 +1190,12 @@ fn location_editors_use_one_camera_and_cpu_session() {
     let recorder = src("src/runtime/features/recorder.rs");
     let ai = item(&recorder, "unsafe fn on_ai_frame(");
     let controller = ai.find("ENTRY_CONTROLLER_FIELD").unwrap();
-    let placement = ai.find("btt_camera::placement_pad").expect("the shared Place hold");
-    let drill = ai.find("drill_owns_pad").unwrap();
-    assert!(controller < placement && placement < drill);
+    assert!(controller < ai.find("apply_cpu_frame(session").unwrap());
+    let main_cpu = item(&recorder, "unsafe fn apply_cpu_frame(");
+    let placement = main_cpu.find("btt_camera::placement_pad").expect("the shared Place hold");
+    assert!(placement < main_cpu.find("drill_owns_pad").unwrap());
     let reset_hub = src("src/runtime/features/reset_hub.rs");
-    assert!(reset_hub.contains("super::session::reset(if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed });"));
+    assert!(reset_hub.contains("super::session::reset(origin, if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed });"));
     let lifecycle = src("src/runtime/features/session.rs");
     assert!(item(&lifecycle, "pub(crate) fn reset(").contains("btt_camera::interrupt_placement()"));
     assert!(src("src/runtime/ui/worker.rs").contains("btt_camera::interrupt_placement()"));
@@ -1184,20 +1233,19 @@ fn the_drill_picker_holds_the_cpu_at_the_picked_point() {
     let (picker, started) = picker
         .split_once("post_notice(capture, run, best_time(bests, key), best_time(streaks, key));\n        return;\n    }\n")
         .expect("the picker reports and returns");
-    assert!(picker.contains("run.cpu_view = hold_preview(preview, held_cpu, body, wizard.setup.cpu);"));
+    assert!(picker.contains("run.cpu_view = hold_preview(preview, held_cpu, body, wizard.setup.cpu, &pair_live, &sleep);"));
     // A started drill wakes the CPU for the placement that follows.
-    assert!(started.trim_start().starts_with("if preview.take().is_some() && held_cpu.take() == Some(body) {"));
+    assert!(started.trim_start().starts_with("if pair_live() && preview.take().is_some() && held_cpu.take() == Some(body) {"));
     let hold = item(&runtime, "unsafe fn hold_preview(");
-    assert!(hold.contains("placement::preview(preview, body.accessor, body.object_id, at) == Some(true)"));
+    assert!(hold.contains("placement::hold_at(preview, body.accessor, body.object_id, at, false, live, sleep) == Some(true)"));
     assert!(hold.contains("*held_cpu = Some(body);"));
     assert!(hold.contains("crosshair::cpu_view(preview.as_ref())"));
     let placement = src("src/runtime/features/placement.rs");
     // The drills' hold is the shared one, in the air; the placement picker holds both fighters through it.
-    assert!(item(&placement, "pub(super) unsafe fn preview(").contains("hold_at(slot, body, id, at, false)"));
     let preview = item(&placement, "pub(super) unsafe fn hold_at(");
     assert!(preview.contains("crosshair::hold_step("));
-    assert!(preview.find("PreviewAct::Lift").unwrap() < preview.find("lift(body, at").unwrap());
-    assert!(preview.find("PreviewAct::Hold").unwrap() < preview.find("hold(body, at)").unwrap());
+    assert!(preview.find("PreviewAct::Lift").unwrap() < preview.find("lift_for(body, at").unwrap());
+    assert!(preview.find("PreviewAct::Hold").unwrap() < preview.find("hold_for(body, at, live, sleep)").unwrap());
     assert!(preview.contains("konst(C::WorkFlagIsLoupe)") && preview.contains("natives::is_flag(body,"));
     // The chevron goes while the body is there and the game HUD can show its magnifier; the state says which.
     assert!(item(&runtime, "pub fn look(").contains("wizard.marks().shown(engine.preview.is_some() && published::hud())"));
@@ -1212,11 +1260,11 @@ fn leaving_the_picker_puts_the_cpu_back_where_it_stood() {
     let ended = wake.split_once("self.preview.take()").unwrap().1;
     // A loading save state places the fighters itself.
     assert!(ended.contains("!states::is_loading()"));
-    assert!(ended.contains("placement::restore(current.accessor, preview.origin());"));
+    assert!(ended.contains("placement::restore_for(current.accessor, preview.origin(), &|| live(current));"));
     let placement = src("src/runtime/features/placement.rs");
-    let restore = item(&placement, "pub(super) unsafe fn restore(");
-    assert!(restore.find("origin.grounded").unwrap() < restore.find("stand(body, origin.at, origin.facing)").unwrap());
-    assert!(restore.contains("lift(body, origin.at, origin.facing)") && restore.contains("fall(body)"));
+    let restore = item(&placement, "pub(super) unsafe fn restore_for(");
+    assert!(restore.find("origin.grounded").unwrap() < restore.find("stand_for(body, origin.at, origin.facing, live)").unwrap());
+    assert!(restore.contains("lift_for(body, origin.at, origin.facing, live)") && restore.contains("fall_for(body, live)"));
     // The end of the scene drops the preview with the bodies.
     let frame = item(&runtime, "pub unsafe fn frame(");
     let scene_end = frame.split_once("if scene::practice_scene().is_none() {").unwrap().1.split_once("return;").unwrap().0;
@@ -1243,7 +1291,7 @@ fn the_original_cpu_comes_back_after_the_picker_put_the_body_back() {
     // The engine lets go of the body before it ends the run, so a hold never outlives the frames that take it.
     let frame = item(&runtime, "pub unsafe fn frame(");
     let ended = frame.split_once("let Some((drill, body)) = drill.zip(body) else {").unwrap().1;
-    assert!(ended.find("engine.wake_cpu(body);").unwrap() < ended.find("ENGINE_ACTIVE.store(false, Ordering::Release);").unwrap());
+    assert!(ended.find("engine.wake_cpu(origin, body);").unwrap() < ended.find("ENGINE_ACTIVE.store(false, Ordering::Release);").unwrap());
     assert!(item(&runtime, "unsafe fn wake_cpu(").contains("self.preview.take()"));
 }
 
@@ -1261,7 +1309,7 @@ fn make_combo_reads_the_strip_under_its_own_menu() {
     }
     assert!(item(&display, "pub unsafe fn sample_frame(").contains(&format!("if input_drill && {rule} {{")));
     let host = src("src/model/rr_host.rs");
-    assert!(item(&host, "pub fn menu_hides_strip(").contains("menu && MAKE_ROLE.load(Ordering::Acquire) == 0"));
+    assert!(item(&host, "pub fn menu_hides_strip(").contains("menu && make_role() == 0"));
 }
 
 #[test]
@@ -1287,10 +1335,12 @@ fn trace_native_reads_follow_practice_ownership_and_editor_generation() {
     ] {
         before(item(&hitbox, entry), guard, access);
     }
-    before(item(&hitbox, "fn sample_target_trace("), "scene::current().is_none()", "natives::module_accessor(");
-    before(item(&trace, "unsafe fn sample("), "!facts::fact_practice_enabled()", "natives::module_accessor(");
-    before(item(&trace, "unsafe fn sample("), "current != status()", "natives::module_accessor(");
-    before(item(&trace, "fn hold_result("), "generation != block.generation()", "natives::pos_x(");
+    before(item(&hitbox, "fn sample_target_trace("), "origin.filter(|s| scene::receipt() == Some(*s))", "natives::module_accessor(");
+    before(item(&trace, "unsafe fn sample("), "!facts::fact_practice_enabled()", "replay_capture::state_if_current(");
+    before(item(&trace, "unsafe fn sample("), "status() == current", "replay_capture::state_if_current(");
+    before(item(&trace, "unsafe fn sample("), "replay_capture::state_if_current(", "SESSION.try_lock()");
+    before(item(&trace, "fn hold_result("), "visit.model_current(block)", "held_root(");
+    before(item(&trace, "fn hold_result("), "held_root(", "SESSION.try_lock()");
     before(item(&scrub, "unsafe fn frame("), "!practice::enabled()", "SLOT.with");
     before(item(&scrub, "unsafe fn frame("), "target_trace::may_hold()", "block.frame_ask(");
     assert!(item(&trace, "fn input(").contains("!visible()"));
@@ -1344,23 +1394,23 @@ fn trace_review_restores_only_the_camera_it_borrowed() {
     let owner = "p.manager == manager && stage == Some((p.scene, p.stage))";
     assert!(pass.contains("let stage = scene.filter(|_| manager != 0"));
     assert!(pass.contains(owner));
-    assert!(pass.contains("review_camera(want_review, stage, manager, same_camera)"));
+    assert!(pass.contains("review_camera(owner, want_review, stage, manager, same_camera)"));
     assert!(pass.contains("let mode = (manager != 0 && scene.is_some()).then("));
     assert!(pass.contains("if let (Some(review), Some(model::FIXED)) = (review, mode)"));
     let restore = item(&camera, "unsafe fn review_camera(");
     assert!(restore.contains("(false, previous) => {"));
     assert!(restore.contains("if let Some(p) = previous"));
-    assert!(restore.contains("write_centre(manager, p.saved)"));
+    assert!(restore.contains("write_centre(p.owner, manager, p.saved)"));
     let (_, after_native) = pass.split_once("natives::change_active_camera(manager, to)").unwrap();
     assert!(after_native.contains("if to == model::FIXED && review.is_none()"));
     assert!(after_native.contains("if let Some(p) = same_camera"));
-    assert!(after_native.contains("write_centre(manager, p.saved)"));
+    assert!(after_native.contains("write_centre(p.owner, manager, p.saved)"));
 
     let fit = item(&camera, "unsafe fn frame_review(");
     let (before_recheck, after_recheck) = fit.split_once("if !super::target_trace::camera_frame_current(&frame) { return; }").unwrap();
     assert!(!before_recheck.contains(".write_volatile("));
     assert!(!before_recheck.contains("write_centre("));
-    assert!(after_recheck.contains("write_centre(review.manager, next)"));
+    assert!(after_recheck.contains("write_centre(review.owner, review.manager, next)"));
     let write = item(&camera, "pub(super) unsafe fn write_centre(");
     assert!(write.find("loan.remember(").unwrap() < write.find("field.write_volatile(value)").unwrap());
 }
@@ -1382,13 +1432,15 @@ fn native_scene_departure_retires_trace_and_fences_borrowed_hud() {
     assert!(depart.find("features::session::end(end.owner)").unwrap() < depart.find("PRACTICE.finish(end)").unwrap());
     let lifecycle = src("src/runtime/features/session.rs");
     let end = item(&lifecycle, "pub(crate) fn end(");
-    assert!(end.contains("Activity::Editors => {\n                target_trace::session_clear();"));
+    let editors = end.split_once("Activity::Editors => {").unwrap().1.split_once("Activity::Drills =>").unwrap().0;
+    assert!(editors.find("scrub_hold::end_practice(owner)").unwrap()
+        < editors.find("target_trace::session_clear()").unwrap());
     let requests = end.split_once("Activity::Requests => {").unwrap().1;
     assert!(requests.find("crate::runtime::ui::facts::forget_frame_facts();").unwrap()
         < requests.find("crate::runtime::ui::worker::push_reset();").unwrap());
     let training = src("src/runtime/lobby/training/mod.rs");
     assert!(item(&training, "pub(crate) fn clear_session_state(keep_clip: bool)").contains("clear_session_state_for(keep_clip, None)"));
-    assert!(item(&training, "pub(crate) fn clear_session_state_for(").contains("recorder::session_clear(keep_clip);"));
+    assert!(item(&training, "pub(crate) fn clear_session_state_for(").contains("recorder::session_clear(origin, keep_clip);"));
     let recorder = src("src/runtime/features/recorder.rs");
     let end = item(&recorder, "pub fn session_clear(");
     assert!(end.contains("target_trace::session_clear();"));
@@ -1458,9 +1510,14 @@ fn retired_btt_cleans_up_without_reading_an_online_fighter() {
         .expect("require an admitted practice scene before reading an entry or body");
     let (cleanup, admitted) = denied.split_once("return None;").unwrap();
     assert!(cleanup.contains("retire_departed_mode("));
-    for access in ["FIGHTER_ENTRY_ID_FIELD", "natives::fighter_accessor(fighter)", ".battle_object_id"] {
-        assert!(admitted.contains(access) && !before_scene.contains(access) && !cleanup.contains(access));
+    let (recheck, qualified) = admitted.split_once("if scene::receipt() != Some(origin) { return None; }")
+        .expect("the native scene sample can retire the original practice");
+    for access in ["FIGHTER_ENTRY_ID_FIELD", "natives::fighter_accessor(fighter)", "CollisionFighter::capture("] {
+        assert!(qualified.contains(access) && [before_scene, cleanup, recheck].iter().all(|section| !section.contains(access)));
     }
+    let hitbox = src("src/runtime/features/hitbox.rs");
+    let capture = item(&hitbox, "pub(super) unsafe fn capture(origin: scene::Session, accessor: usize)");
+    assert!(capture.contains("FIGHTER_GENERATIONS.stamp(natives::battle_object_id(accessor))"));
 }
 
 #[test]
@@ -1469,4 +1526,225 @@ fn a_published_scrub_checks_practice_before_resolving_either_body() {
     let scrub = source.split("unsafe fn scrub(").nth(1).unwrap().split("pub unsafe fn frame(").next().unwrap();
     let first_body = scrub.find("natives::fighter_accessor(").unwrap().min(scrub.find("natives::module_accessor(").unwrap());
     assert!(scrub[..first_body].contains("!practice::enabled() || !practice::owned()"));
+}
+
+#[test]
+fn native_drill_and_record_placement_writes_follow_the_issuing_fighter() {
+    fn item<'a>(source: &'a str, header: &str) -> &'a str {
+        let start = source.find(header).expect(header);
+        let end = source[start..].find("\n}").expect("unindented item close") + 2;
+        &source[start..start + end]
+    }
+
+    let placement = include_str!("../src/runtime/features/placement.rs");
+    let shared = [
+        "pub(super) struct Actor {", "impl Actor {", "pub(super) unsafe fn ground_for(",
+        "pub(super) unsafe fn stand_for(", "pub(super) unsafe fn lift_for(",
+        "pub(super) unsafe fn fall_for(", "pub(super) unsafe fn hold_for(",
+        "pub(super) struct SleepLoan", "impl SleepLoan {",
+    ].map(|header| item(placement, header)).join("\n");
+    let sleep_sync = placement.lines().find(|line| *line == "unsafe impl Sync for SleepLoan {}").unwrap();
+    let loans = include_str!("../src/runtime/features/native_loan.rs").split_once("pub(crate) struct BorrowAccess").unwrap().1;
+    let loans = format!("pub(crate) struct BorrowAccess{loans}");
+    let returning = item(include_str!("../src/runtime/features/scrub_hold.rs"), "pub(super) fn retiring_in_place(");
+    let record = include_str!("../src/runtime/features/record_place.rs");
+    let slots = record.lines().find(|line| line.starts_with("static SLEEP:")).unwrap();
+    let actors = [
+        "unsafe fn actor_live(", "unsafe fn wake(", "impl record_place::DownBody for DownAccess {", "unsafe fn act(",
+        "pub(super) fn end_placement_sleep(",
+    ].map(|header| item(record, header)).join("\n");
+    let plan = include_str!("../src/model/record_place.rs");
+    let down = ["pub trait DownBody {", "pub fn down_face_fix(", "pub fn enter_down("]
+        .map(|header| item(plan, header)).join("\n");
+    let edge = include_str!("../src/runtime/features/edge_juggle.rs");
+    let resources = item(edge, "unsafe fn reset_recovery_resources(");
+    let zoom = include_str!("../src/runtime/features/edge_juggle/zoom.rs");
+    let offsets = zoom.lines().filter(|line| line.starts_with("const COMMAND_FROM_INDEX:") || line.starts_with("const QUEUE_"))
+        .collect::<Vec<_>>();
+    assert_eq!(offsets.len(), 5);
+    let zoom = format!("{}\n{}", offsets.join("\n"), item(zoom, "unsafe fn force_selected("));
+    let zoom_model = item(include_str!("../src/model/edge_juggle/zoom.rs"), "pub fn force_zoom(");
+    let clock = include_str!("../src/model/practice_session.rs").split("\n#[cfg(test)]").next().unwrap();
+    let fixture = include_str!("support/session_placement_runtime.rs")
+        .replace("// READ_WHILE_CURRENT", super::roster_request_handoff::native_read_guard())
+        .replace("// PRACTICE_SESSION", clock)
+        .replace("// SHARED_PLACEMENT", &format!("{shared}
+{sleep_sync}"))
+        .replace("// BORROW_ACCESS", &loans)
+        .replace("// RETIRING_IN_PLACE", returning)
+        .replace("// SLEEP_SLOTS", slots)
+        .replace("// RECORD_PLACEMENT", &actors)
+        .replace("// DOWN_MODEL", &down)
+        .replace("// EDGE_RESOURCES", resources)
+        .replace("// HERO_COMMANDS", &zoom)
+        .replace("// MODEL_ZOOM", zoom_model);
+    super::roster_request_handoff::run_fixture("session-placement-runtime", &fixture);
+}
+
+#[test]
+fn native_ledge_term_decisions_keep_the_issuing_fighter() {
+    let cpu = include_str!("../src/runtime/features/cpu.rs");
+    let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
+    let roles = include_str!("../src/model/cpu/role.rs").split("#[cfg(test)]").next().unwrap();
+    let frame = item(cpu, "pub(crate) struct FrameOwner {");
+    let implementations = item(cpu, "impl FrameOwner {");
+    let methods = ["pub(super) fn capture(", "fn role(", "fn decide<", "pub(crate) fn accessor("]
+        .map(|name| super::roster_request_handoff::block(implementations, name)).join("\n");
+    let owner = format!("{frame}\nimpl FrameOwner {{\n{methods}\n}}");
+    let terms = [
+        "pub unsafe fn cpu_transition_term_hook(", "unsafe fn trap_climb(", "fn climb_answer(",
+        "pub unsafe fn cpu_motion_change_hook(", "pub unsafe fn cpu_quake_pos_hook(",
+    ].map(|name| item(cpu, name)).join("\n");
+    let taunt_rows = cpu.lines().find(|line| line.starts_with("static TAUNTS:")).unwrap();
+    let taunts = ["fn taunt_publisher(", "fn taunt_denied(", "unsafe fn taunt_frame("]
+        .map(|name| item(cpu, name)).join("\n");
+    let policy = include_str!("../src/model/taunts.rs").split("#[cfg(test)]").next().unwrap();
+    let receipt = item(include_str!("../src/runtime/scene.rs"), "pub(crate) fn receipt(");
+    let fixture = include_str!("support/session_ledge_term_runtime.rs")
+        .replace("// RUNTIME_RECEIPT", receipt)
+        .replace("// TAUNT_POLICY", policy)
+        .replace("// TAUNT_ROWS", taunt_rows)
+        .replace("// TAUNT_FUNCTIONS", &taunts)
+        .replace("// PRACTICE_CLOCK", clock)
+        .replace("// ROLE_TABLE", roles)
+        .replace("// FRAME_OWNER", &owner)
+        .replace("// TERM_HOOK", &terms);
+    super::roster_request_handoff::run_fixture("native-ledge-term", &fixture);
+}
+
+#[test]
+fn tech_surface_replies_keep_the_issuing_practice() {
+    let tech = include_str!("../src/runtime/features/tech.rs");
+    let surfaces = include_str!("../src/runtime/features/tech_surfaces.rs");
+    let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
+    let entries = [
+        "pub fn reset(", "fn bind_surface_walk(", "unsafe fn advance_surface_walk(",
+        "pub(super) unsafe fn floors(", "pub(super) unsafe fn snap_scan(", "pub(super) fn snap_hover(",
+    ].map(|name| item(tech, name)).join("\n");
+    let fixture = include_str!("support/session_tech_surface.rs")
+        .replace("// PRACTICE_CLOCK", clock)
+        .replace("// TECH_SURFACE_LIVE", item(surfaces, "pub(super) fn surface_walk_live("))
+        .replace("// TECH_SURFACE_ENTRIES", &entries);
+    super::roster_request_handoff::run_fixture("session-tech-surface", &fixture);
+}
+
+#[test]
+fn foreign_record_press_survives_a_reused_player_accessor() {
+    let chords = include_str!("../src/runtime/features/chords.rs");
+    let recorder = include_str!("../src/runtime/features/recorder.rs");
+    let trace = include_str!("../src/runtime/features/target_trace.rs");
+    let consumer = ["pub(super) fn consume_for(", "fn consume_owned("].map(|name| item(chords, name)).join("\n");
+    let fixture = include_str!("support/session_record_chord.rs")
+        .replace("// CHORD_OWNER", &consumer)
+        .replace("// TRACE_CAS", item(trace, "fn transition("))
+        .replace("// TRACE_CHORD", item(trace, "pub(super) fn record_chord("))
+        .replace("// TINT_PLAYER", item(recorder, "pub(crate) unsafe fn tint_player("));
+    super::roster_request_handoff::run_fixture("foreign-record-edge", &fixture);
+}
+
+#[test]
+fn the_stale_moves_byte_belongs_to_the_incoming_live_training_menu() {
+    let notices = include_str!("../src/runtime/features/notices.rs");
+    let fixture = include_str!("support/session_stale_moves.rs")
+        .replace("// NATIVE_TOGGLE", item(notices, "pub unsafe fn stale_moves_toggle("));
+    super::roster_request_handoff::run_fixture("stale-moves-owner", &fixture);
+}
+
+#[test]
+fn cpu_rank_writes_require_the_issuing_practice_and_controller() {
+    let runtime = include_str!("../src/runtime/features/cpu_level.rs");
+    let rank = [
+        "struct CpuController {",
+        "unsafe fn cpu_controller(",
+        "unsafe fn apply_rank(",
+    ].map(|header| item(runtime, header)).join("\n");
+    let fixture = include_str!("support/session_cpu_rank_runtime.rs").replace("// CPU_LEVEL_RANK", &rank);
+    super::roster_request_handoff::run_fixture("session-cpu-rank", &fixture);
+}
+
+#[test]
+fn hud_dispatcher_gives_back_only_its_own_depth() {
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let functions = ["unsafe fn hud_dispatcher(", "unsafe fn return_hud_dispatch_depth("]
+        .map(|header| item(roster, header)).join("\n");
+    let fixture = include_str!("support/session_hud_depth_runtime.rs").replace("// HUD_DEPTH", &functions);
+    super::roster_request_handoff::run_fixture("session-hud-depth", &fixture);
+}
+
+#[test]
+fn saved_mii_tokens_recheck_the_issuing_practice_and_targets_after_unlock() {
+    let saved = include_str!("../src/runtime/mii/mii_saved_native.rs");
+    let access = include_str!("../src/runtime/mii/mii_native_access.rs");
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let bound_in_mode = super::roster_request_handoff::block(roster, "unsafe fn bound_in_mode(");
+    let fixture = include_str!("support/session_saved_mii_apply.rs")
+        .replace("// CHECK_ORIGINAL_MODE", bound_in_mode)
+        .replace("// WRITE_TOKENS", item(access, "pub unsafe fn write_tokens("))
+        .replace("// SAVED_APPLY_ERROR", item(saved, "pub(super) enum ApplyError {"))
+        .replace("// APPLY_SAVED_MII", item(saved, "pub(super) unsafe fn apply("));
+    super::roster_request_handoff::run_fixture("session-saved-mii-apply", &fixture);
+}
+
+#[test]
+fn target_trace_native_reads_and_gaps_belong_to_the_queued_fighter() {
+    let trace = src("src/runtime/features/target_trace.rs");
+    let section = |header: &str| {
+        let at = trace.find(header).unwrap();
+        let end = trace[at..].find("\n}").unwrap() + at + 2;
+        &trace[at..end]
+    };
+    let fixture = include_str!("support/trace_sample_lifetime.rs")
+        .replace("// ACTUAL_PUSH_GAPS", section("fn push_gaps("))
+        .replace("// ACTUAL_SAMPLE", section("pub(super) unsafe fn sample("));
+    super::roster_request_handoff::run_fixture("session-target-trace-runtime", &fixture);
+}
+
+#[test]
+fn held_trace_pose_stops_at_a_native_practice_actor_or_stage_change() {
+    fn source<'a>(text: &'a str, header: &str) -> &'a str {
+        let start = text.find(header).unwrap();
+        let end = start + text[start..].find("\n}").unwrap() + 2;
+        &text[start..end]
+    }
+    let trace = src("src/runtime/features/target_trace.rs");
+    let model = src("src/model/state/mod.rs");
+    let fixture = include_str!("support/trace_held_pose.rs")
+        .replace("// ACTUAL_READ", source(&model, "pub fn read_while_current"))
+        .replace("// SOURCE", source(&trace, "unsafe fn held_source("))
+        .replace("// ROOT", source(&trace, "unsafe fn held_root("));
+    super::roster_request_handoff::run_fixture("session-trace-held-pose", &fixture);
+}
+
+
+#[test]
+fn btt_and_eggs_revalidate_each_end_of_the_issuing_attack() {
+    fn source<'a>(text: &'a str, header: &str) -> &'a str {
+        let start = text.find(header).unwrap();
+        let end = start + text[start..].find("\n}").unwrap() + 2;
+        &text[start..end]
+    }
+    let edge = src("src/runtime/features/edge_juggle.rs");
+    let runtime = src("src/runtime/features/hitbox.rs");
+    let eggs = src("src/model/eggs.rs");
+    let state = src("src/model/state/mod.rs");
+    let projectiles = src("src/runtime/features/btt_projectiles.rs");
+    assert!(source(&projectiles, "unsafe fn visit_articles(").contains("article_live() && visit(id, at, &article_live)"));
+    assert!(source(&projectiles, "unsafe fn hits(").contains("hitbox::object_hits_for(at, live)"));
+    let niche = src("src/runtime/features/edge_juggle/niche_pad.rs");
+    assert!(source(&edge, "unsafe fn recovery_pad(").contains("route_guide(run, bodies,"));
+    assert!(source(&edge, "unsafe fn route_guide(").contains("NicheGuide::prepare_niche(bodies,"));
+    assert!(niche.contains("counter_contact: fighter == 0x34 && attack_reaches_core(bodies) == Some(true),"));
+    assert!(!runtime.contains("fn object_hits(at:"));
+    assert!(source(&edge, "unsafe fn ledge_hot(").contains("object_hits_for(bodies.player.accessor, &|| bodies.both_fighters_live())"));
+    let fixture = include_str!("support/collision_joint_lifetime.rs")
+        .replace("// ISSUING_FIGHTER", source(&runtime, "impl CollisionFighter {"))
+        .replace("// EDGE_PAIR", source(&edge, "impl PerfectBodies {"))
+        .replace("// EDGE_CORE", source(&edge, "unsafe fn attack_reaches_core("))
+        .replace("// READER", source(&runtime, "mod collision_attacks {"))
+        .replace("// JOINT", source(&runtime, "unsafe fn collision_joint("))
+        .replace("// FIGHTER_PILLS", source(&runtime, "unsafe fn object_hits_for("))
+        .replace("// NESTED_PILL", source(&runtime, "unsafe fn trace_pill_for("))
+        .replace("// MODEL_PILLS", source(&eggs, "pub fn pills<"))
+        .replace("// READ", source(&state, "pub fn read_while_current"));
+    super::roster_request_handoff::run_fixture("session-collision-joint", &fixture);
 }

@@ -709,7 +709,12 @@ unsafe fn launch(run: &mut Spike, accessor: usize) -> Option<()> {
         reserve_lr: reserve,
         ground_to_air: baseline.is_some_and(|b| b.capture_grounded),
     };
-    let result = core::launch(accessor, plan, |moment| {
+    let origin = crate::runtime::scene::receipt()?;
+    let frame = super::cpu::tech_player_receipt().ok()??;
+    let live = || crate::runtime::scene::receipt() == Some(origin)
+        && super::cpu::cached_tech_player_matches(frame) && natives::module_accessor(0) == Some(accessor)
+        && crate::runtime::scene::receipt() == Some(origin);
+    let result = core::launch(accessor, plan, live, |moment| {
         match moment {
             Moment::Placed => {
                 log_hidden(run, accessor, "cold_pre")?;

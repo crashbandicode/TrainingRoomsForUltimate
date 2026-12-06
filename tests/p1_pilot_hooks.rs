@@ -223,7 +223,7 @@ fn the_fallback_only_sees_the_mapped_practice_poll_after_the_delay() {
     // `p1::input` is that file's last function (no newline after its brace, so `body` cannot cut it): its text is matched whole.
     let p1 = include_str!("../src/runtime/p1/mod.rs");
     assert!(
-        p1.contains("pub(crate) unsafe fn input(slot: i32, out: *mut MappedInputs) {\n    if cpu_pilot::installed() {\n        cpu_pilot::input(slot, out.cast());\n    }\n}"),
+        p1.contains("pub(crate) unsafe fn input(slot: i32, out: *mut MappedInputs, origin: crate::runtime::scene::Session) {\n    if cpu_pilot::installed() {\n        cpu_pilot::input(slot, out.cast(), origin);\n    }\n}"),
         "p1::input passes every poll to the fallback"
     );
     let input = body(PILOT, "pub(crate) unsafe fn input(");
@@ -233,6 +233,11 @@ fn the_fallback_only_sees_the_mapped_practice_poll_after_the_delay() {
 
 #[test]
 fn the_file_work_runs_on_the_heartbeat() {
+    assert!(PILOT.contains("service as ai_service_singleton"));
+    assert_eq!(PILOT.matches("ai_service_singleton(BASE.load(").count(), 1);
+    let facade = include_str!("../src/runtime/p1/mod.rs");
+    assert_eq!(facade.matches("cpu_pilot::service()").count(), 1);
+    assert!(body(facade, "pub(crate) fn service(").contains("cpu_pilot::service();"));
     // request.json is read and planned only by the heartbeat's `read_request`; the hook asks at its old cadence and takes it.
     assert_eq!(PILOT.matches("= request()").count(), 1, "one call of the file reader");
     assert!(body(PILOT, "fn read_request(").contains("let Some((request, kind)) = request() else { return };"));
@@ -263,3 +268,18 @@ fn the_file_work_runs_on_the_heartbeat() {
     let diag_log = include_str!("../src/runtime/diag_log.rs");
     assert!(diag_log.contains("for tick in TICKS.iter().filter_map(|slot| slot.get()) {\n                tick();"));
 }
+
+#[test]
+fn an_interrupted_heartbeat_cannot_consume_the_new_sessions_pilot_request() {
+    let read = body(PILOT, "fn read_request(origin: Session)");
+    let file = read.find("request()").expect("heartbeat file read");
+    let owned = read.find("!PRACTICE.owns(origin)").expect("resample the original receipt after the file read");
+    let seen = read.find("*seen = Some(run)").expect("global deduplication");
+    let publish = read.find("POSTED.lock().replace").expect("publish the plan");
+    assert!(file < owned && owned < seen && seen < publish,
+        "a read from a retired practice session must leave the new run ID available");
+    assert!(read.contains("if !PRACTICE.owns(origin) || *seen == Some(run) {\n            return;"));
+}
+
+#[path = "support/pilot_native_transactions.rs"]
+mod native_transactions;

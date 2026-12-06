@@ -12,7 +12,7 @@
 //! Package 1 holds the sites of boot, Input Delay, L+R+A Reset and Stage Hazards; later packages add
 //! rows here.
 
-use super::guard::{outcome_for, GuardOutcome, HookForm, Placement, SeamKind, Sharing, GUARD_BYTES};
+use super::guard::{exact_outcome, outcome_for, GuardOutcome, HookForm, Placement, SeamKind, Sharing, GUARD_BYTES};
 #[cfg(test)]
 use super::version::Verdict;
 
@@ -76,6 +76,8 @@ features! {
     /// Package 4: the input recorder (SPEC-input-01): the natives it reads and writes through and the
     /// hook at the AI control function's epilogue.
     Recording => "recording",
+    /// Optional native partner history publication through the existing recorder hook.
+    PartnerInput => "partner_input",
     /// Package 4: HUD notices (SPEC-input-05): the Combo Display observers and the stale-moves toggle.
     Notices => "notices",
     /// Package 4, S4-4: the named-macro layer's game calls (control reads, kinetic reads, the panel's hold and the restore pose writes).
@@ -126,7 +128,8 @@ pub struct Site {
     /// The 13.0.5 bytes at `offset`. For a data pointer slot only `guard[..8]` matters: the
     /// little-endian offset (from `.text`) the slot points at.
     pub guard: [u8; GUARD_BYTES],
-    /// What the site is and why the placement is allowed.
+    /// What the site is and why the placement is allowed, for host-side review.
+    #[cfg(not(target_os = "switch"))]
     pub note: &'static str,
 }
 
@@ -148,6 +151,10 @@ impl Site {
 
     /// The outcome for the 64 bytes now at the site (code rows).
     pub fn outcome(&self, actual: &[u8; GUARD_BYTES]) -> GuardOutcome {
+        if self.feature == Feature::PartnerInput {
+            // Publishing into the native history depends on the whole writer and follow windows.
+            return exact_outcome(&self.guard, actual);
+        }
         outcome_for(&self.guard, actual, self.kind, Sharing::None)
     }
 

@@ -74,7 +74,7 @@ mod clatter_set {
         PUBLISHED.with_borrow(|v| v.iter().copied().find(|w| w.generation == generation && w.seq == seq))
             .map_or(crate::model::mashout::clatter::Poll::Empty, crate::model::mashout::clatter::Poll::Event)
     }
-    pub fn arm(generation: u32, tag: u16, _: usize) -> Result<u32, ()> {
+    pub fn arm(generation: u32, tag: u16, _: usize, _: impl Fn() -> bool) -> Result<u32, ()> {
         ARMS.with_borrow_mut(|v| v.push((generation, tag)));
         Ok(generation)
     }
@@ -111,6 +111,7 @@ extern "C" fn threshold_getter(_: usize) -> f32 {
 }
 // Allocation-backed reader fixture; real exact-vptr/slot policy has its own interposer tests.
 mod interposer {
+    pub fn owns_slots(_: super::FixtureSession) -> bool { super::SLOTS_READY.load(super::Ordering::Acquire) }
     pub unsafe fn reader_table(table: usize) -> bool {
         *((table + 0x78) as *const usize) == super::runtime::game::text_base() + 0x6b9150
     }
@@ -141,6 +142,11 @@ static READY: AtomicBool = AtomicBool::new(true);
 static SLOTS_READY: AtomicBool = AtomicBool::new(true);
 static P1: AtomicUsize = AtomicUsize::new(0);
 static THRESHOLD: AtomicU32 = AtomicU32::new(0);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FixtureSession;
+struct TechTarget { session: FixtureSession, player: (), accessor: usize, object: u32, generation: u64 }
+impl FixtureSession { pub fn serial(self) -> u64 { 1 } }
+static ARM_SESSION: AtomicU64 = AtomicU64::new(0);
 static ARMED: AtomicU64 = AtomicU64::new(0);
 static GENERATION: AtomicU64 = AtomicU64::new(5);
 static CPU_STATUS: AtomicU32 = AtomicU32::new(0);
@@ -270,11 +276,14 @@ fn drive(v: MappedInputs) {
     DRIVEN.with_borrow_mut(|d| d.push(v));
 }
 mod scene {
+    pub type Session = super::FixtureSession;
+    pub fn receipt() -> Option<Session> { Some(super::FixtureSession) }
     pub fn current() -> Option<()> {
         Some(())
     }
 }
 mod natives {
+    pub fn battle_object_id(p1: usize) -> u32 { p1 as u32 }
     pub fn is_flag(cpu: usize, id: i32) -> bool {
         if id == 0x21000010 {
             assert_eq!(cpu, 2);
@@ -821,7 +830,7 @@ impl Game {
 const UNAVAILABLE_NOTICE: &str = "unavailable";
 // Row 121's Tech-graded Entering path is its own method, never reached by these Mash out rows.
 impl Game {
-    unsafe fn tech_entering(&mut self, _: usize) {
+    unsafe fn tech_entering(&mut self, _: usize, _: TechTarget) {
         unreachable!("row 121 is not an egg fixture row")
     }
 }
@@ -842,6 +851,7 @@ fn ids() -> [i32; 15] {
     [0, 50, 65, 66, 67, 68, 69, 0, 51, 52, 53, 70, 71, 72, 73]
 }
 unsafe fn startup(game: &mut Game, p1: usize) {
+    let arm = |p1, generation| self::arm(p1, generation, FixtureSession, || true);
     let request = game.requested.unwrap();
     let preparing = false; // START
 }
@@ -855,6 +865,10 @@ unsafe fn update(game: &mut Game, p1: usize, status: i32, cpu: usize, fighter: u
     // ENDS
     // RELEASED
     // COVERED
+    let frame_owned = || true;
+    let arm = |p1, generation| self::arm(p1, generation, FixtureSession, frame_owned);
+    let session = FixtureSession;
+    let player_frame = ();
     match game.step {
         // RETRY
         // PLACE
@@ -869,6 +883,7 @@ const START_FRESH: u8 = 2;
 fn cancel(game: &mut Game, status: i32) {
     let ids = ids();
     let start = 0;
+    let session = FixtureSession;
     let restart = true;
     let config = None;
     // LINKS

@@ -3,7 +3,7 @@
 
 use core::fmt::Write as _;
 
-use super::combo::{Dir, Flick, Grade, Helper, Kind, LinkRec, Mark, Outcome, Reason, Summary};
+use super::combo::{Dir, Flick, Grade, Hud, Kind, LinkRec, Mark, Outcome, Reason, Summary};
 use super::drill::{Advance, Stepped};
 use super::frame_strip::{Button, Verdict};
 use super::frame_strip_plan::{Changed, Look, Text, BAD, GOOD, MUTED, RULE, SHORT_UNITS, TEXT, WARN};
@@ -259,7 +259,7 @@ enum ChipState {
 }
 
 /// The sequence's waiting state (no attempt open): the run just finished, just dropped, or has not started.
-fn waiting_after(helper: &Helper, seq: &SeqView) -> Option<Advance> {
+fn waiting_after(helper: &Hud, seq: &SeqView) -> Option<Advance> {
     if helper.attempt().is_some() {
         return None;
     }
@@ -288,7 +288,7 @@ pub fn first_cell(graded: usize, total: usize) -> usize {
         .min(total.saturating_sub(CELLS))
 }
 
-fn shown_drift(helper: &Helper) -> Option<Dir> {
+fn shown_drift(helper: &Hud) -> Option<Dir> {
     helper
         .attempt()?
         .grades()
@@ -340,7 +340,7 @@ impl Captions {
             step: empty, links: empty, tolerance: empty, previous: empty }
     };
 
-    fn single(helper: &Helper, mut name: Text) -> Self {
+    fn single(helper: &Hud, mut name: Text) -> Self {
         let attempt = helper.attempt();
         let summary = attempt.and_then(|a| a.summary);
         let total = helper.target().map_or(0, |t| t.len());
@@ -376,7 +376,7 @@ impl Captions {
             streak: Ink::text(streak, MUTED), ..Self::EMPTY }
     }
 
-    fn sequence(helper: &Helper, seq: &SeqView) -> Self {
+    fn sequence(helper: &Hud, seq: &SeqView) -> Self {
         let total = helper.target().map_or(0, |t| t.len());
         let mut step = Text::EMPTY;
         let mut streak = Text::EMPTY;
@@ -464,7 +464,7 @@ impl Captions {
 
 /// Scores, names and marks emitted without reference to canvas dimensions.
 struct Plan<'a> {
-    helper: &'a Helper,
+    helper: &'a Hud,
     seq: Option<&'a SeqView>,
     captions: Captions,
 }
@@ -623,7 +623,7 @@ impl Plan<'_> {
 pub type Renderer = super::frame_strip_plan::Panes<COUNT, { super::panes::cb::LONG_LINES }>;
 
 /// Whether the bar is shown: the strip shown, the helper On and a target (`Renderer::draw`; the notice slot sits under it).
-pub fn shown(helper: &Helper, strip_shown: bool) -> bool {
+pub fn shown(helper: &Hud, strip_shown: bool) -> bool {
     strip_shown && helper.settings().on && helper.target().is_some()
 }
 
@@ -634,7 +634,7 @@ impl Renderer {
     /// first grows the card). The flag indicates a visible history row above the cells.
     pub fn draw(
         &mut self,
-        helper: &Helper,
+        helper: &Hud,
         name: &Text,
         seq: Option<&SeqView>,
         strip_shown: bool,

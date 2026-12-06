@@ -93,7 +93,7 @@ pub(crate) const CALLED_ROWS: [&str; 16] = [
 ///
 /// # Safety
 /// `out` is the 8-byte record the game just wrote for player 0; `controller` is the live `Controller` pointer or 0.
-pub(crate) unsafe fn handle_p1_input(out: *mut crate::model::input_delay::MappedInputs, controller: usize) {
+pub(crate) unsafe fn handle_p1_input(origin: crate::runtime::scene::Session, out: *mut crate::model::input_delay::MappedInputs, controller: usize) {
     use crate::model::chords::{bit, field};
     let _scope = crate::model::hook_stats::HookScope::enter_hook(crate::model::hook_stats::HookId::RosterInput);
     let held = if controller == 0 { 0 } else { ((controller + field::CURRENT_BUTTONS) as *const u32).read_volatile() };
@@ -101,7 +101,7 @@ pub(crate) unsafe fn handle_p1_input(out: *mut crate::model::input_delay::Mapped
 
     character_roster::handle_input(&mut record);
     kirby_hats::handle_input(&mut record, held & bit::STICK_L != 0, held & bit::STICK_R != 0);
-    *out = record.into();
+    if crate::runtime::scene::receipt() == Some(origin) { *out = record.into(); }
 }
 
 /// The mapped input record of the controller that operates the CPU under native Behavior = Control (called by the input stage for
@@ -110,7 +110,7 @@ pub(crate) unsafe fn handle_p1_input(out: *mut crate::model::input_delay::Mapped
 ///
 /// # Safety
 /// `out` is the 8-byte record the game just wrote for slot 1; `controller` is the live `Controller` pointer or 0.
-pub(crate) unsafe fn handle_operator_input(out: *mut crate::model::input_delay::MappedInputs, controller: usize) {
+pub(crate) unsafe fn handle_operator_input(origin: crate::runtime::scene::Session, out: *mut crate::model::input_delay::MappedInputs, controller: usize) {
     use crate::model::chords::{bit, field};
     let _scope = crate::model::hook_stats::HookScope::enter_hook(crate::model::hook_stats::HookId::RosterInput);
     if !crate::runtime::lobby::training::practice::cpu_operator(1) {
@@ -121,7 +121,7 @@ pub(crate) unsafe fn handle_operator_input(out: *mut crate::model::input_delay::
     let mut record = crate::runtime::compat::input::MappedInputs::from(*out);
     character_roster::handle_cpu_operator_input(1, &mut record, cycle);
     kirby_hats::handle_cpu_operator_input(&mut record, held & bit::STICK_L != 0, held & bit::STICK_R != 0);
-    *out = record.into();
+    if crate::runtime::scene::receipt() == Some(origin) { *out = record.into(); }
 }
 
 /// The cycle started (every game function it calls passed its guard and boot called `init`): the owners of moments the cycle's

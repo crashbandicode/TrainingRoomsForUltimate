@@ -131,7 +131,22 @@ pub fn orb_of(sphere: &Sphere, centre: [f32; 3]) -> Orb {
 /// nothing, so the orbs of a paused scene stay).
 pub const STALE_PUBLISHES: u32 = 2 * FIGHTER_SETS as u32;
 
-pub const HIDDEN_WORDS: usize = 2 * FighterKey::COUNT;
+pub const HIDDEN_SESSION: usize = 2 * FighterKey::COUNT;
+pub const HIDDEN_WORDS: usize = HIDDEN_SESSION + 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArticleOwner { Departed, Live(Option<u32>) }
+
+/// Native readers can reenter. A live unowned article still draws. A replaced source
+/// invalidates the entire sample, including a Team query which returned no owner.
+pub fn live_owner_id(same: impl Fn() -> bool, get: impl FnOnce() -> Option<u32>, fighter: impl FnOnce(u32) -> bool) -> ArticleOwner {
+    if !same() { return ArticleOwner::Departed; }
+    let owner = get();
+    if !same() { return ArticleOwner::Departed; }
+    let owner = owner.filter(|&id| id >> 28 == 0 && fighter(id));
+    if same() { ArticleOwner::Live(owner) } else { ArticleOwner::Departed }
+}
+
 
 struct HiddenFrame {
     generation: u32,
@@ -146,6 +161,10 @@ impl DrawHide {
 
     pub fn sampled(read: Option<(u32, [u64; HIDDEN_WORDS])>) -> Self {
         Self(read.map(|(generation, words)| Some(HiddenFrame { generation, words })).ok_or(()))
+    }
+
+    pub fn sampled_for(serial: u64, read: Option<(u32, [u64; HIDDEN_WORDS])>) -> Self {
+        Self::sampled(read.filter(|(_, words)| words[HIDDEN_SESSION] == serial))
     }
 
     pub fn generation(&self) -> Option<u32> {
@@ -312,7 +331,7 @@ impl Board {
             Err(()) => return 0,
             Ok(Some(frame)) => frame,
         };
-        let (accessors, ids) = frame.words.split_at(FighterKey::COUNT);
+        let (accessors, ids) = frame.words[..HIDDEN_SESSION].split_at(FighterKey::COUNT);
         (0..FIGHTER_SETS).fold(0, |mask, i| {
             if self.keys[i] == 0 {
                 return mask;
@@ -603,7 +622,7 @@ pub struct Extras<'a> {
     pub lr: Option<f32>,
     pub areas: &'a [legend::WindArea],
     pub hurt: &'a [Sphere],
-    pub owner: Option<u32>,
+    pub owner: Option<&'a dyn Fn() -> ArticleOwner>,
 }
 
 impl Extras<'_> {
@@ -633,6 +652,9 @@ pub fn article_pass(board: &mut Board, set: &mut HandleSet, (id, key): (u32, usi
             (orbs[n], n) = (orb, n + 1);
         }
     }
+    // This is the final game query in this article's pass, after every shape and joint
+    // read. A synchronous retirement cannot turn its stale shapes into ownerless orbs.
+    let ArticleOwner::Live(owner) = owner.map_or(ArticleOwner::Live(None), |read| read()) else { return false; };
     board.publish_article(key, id, owner, orbs[..n].iter().copied());
     legend::keeps_article(!set.is_empty(), areas.len())
 }

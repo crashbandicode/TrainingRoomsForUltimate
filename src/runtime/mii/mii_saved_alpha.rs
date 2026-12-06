@@ -37,7 +37,7 @@ struct Track {
     saw_reload: bool,
     departed: bool,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Intent {
     Select(Action),
     Cycle,
@@ -286,13 +286,13 @@ unsafe fn permitted(i:usize) -> bool {
         && !super::recording_blocks(Requester::User)
 }
 
-pub(super) unsafe fn service(entry: *mut u8, owner: u32) -> bool {
+pub(super) unsafe fn service(origin: Option<scene::Session>, entry: *mut u8, owner: u32) -> bool {
     // Already-owned Training fallback work still receives its departure callback.
     let i=match owner {0=>0,1|4=>1,_=>return false};
     if !ENABLED.load(Ordering::Acquire) || !WORK.load(Ordering::Acquire) {
         return false;
     }
-    service_work(entry, owner, i)
+    service_work(origin, entry, owner, i)
 }
 
 // Keep native snapshot temporaries off ordinary fighter callbacks. Checking WORK
@@ -300,7 +300,7 @@ pub(super) unsafe fn service(entry: *mut u8, owner: u32) -> bool {
 // Settlement, menu capture, and submission each return a by-value native snapshot.
 // Those three stay separate so a reload tick does not reserve their frames.
 #[inline(never)]
-unsafe fn service_work(entry: *mut u8, owner: u32, i: usize) -> bool {
+unsafe fn service_work(origin: Option<scene::Session>, entry: *mut u8, owner: u32, i: usize) -> bool {
     let track = ALPHA.lock().track[i];
     if let Some(mut track) = track {
         if track.entry != entry as usize {
@@ -324,12 +324,12 @@ unsafe fn service_work(entry: *mut u8, owner: u32, i: usize) -> bool {
         }
         return true;
     }
-    continue_saved_service(entry, owner, i)
+    origin.is_some_and(|origin| scene::receipt() == Some(origin) && continue_saved_service(origin, entry, owner, i))
 }
 
 // Menu and intent temporaries stay off the reload-tick path above.
 #[inline(never)]
-unsafe fn continue_saved_service(entry: *mut u8, owner: u32, i: usize) -> bool {
+unsafe fn continue_saved_service(origin: scene::Session, entry: *mut u8, owner: u32, i: usize) -> bool {
     if mii_backend::current().and_then(|l|l.logical(owner))!=Some(i) {return false;}
     // At most one catalog/current capture per menu-open and ready owner. No idle-frame census.
     let capture = {
@@ -394,7 +394,7 @@ unsafe fn continue_saved_service(entry: *mut u8, owner: u32, i: usize) -> bool {
     let Some(catalog) = catalog else {
         return false;
     };
-    submit_saved_intent(entry, owner, i, SavedRequest { epoch, intent, expected, cycled, original, catalog })
+    submit_saved_intent(origin, entry, owner, i, SavedRequest { epoch, intent, expected, cycled, original, catalog })
 }
 
 /// One saved-Mii request as `submit_saved_intent` consumes it (moved in whole).
@@ -586,20 +586,24 @@ unsafe fn finish_saved_capture(
 // By-value native::current, native::apply, and the 0x70 descriptor live here.
 #[inline(never)]
 unsafe fn submit_saved_intent(
+    origin: scene::Session,
     entry: *mut u8,
     owner: u32,
     i: usize,
     request: SavedRequest,
 ) -> bool {
     let SavedRequest { epoch, intent, expected, cycled, original, catalog } = request;
+    if owner > 1 || scene::receipt() != Some(origin) || current_generation(owner) != epoch { return false; }
     let current = match native::current(entry, role(i), epoch, expected) {
         Ok(v) => v,
         Err(reason) => {
             let mut state = ALPHA.lock();
-            state.intent[i] = None;
-            refresh_work(&state);
-            drop(state);
-            notice(reason);
+            if state.epoch[i] == epoch && state.intent[i] == Some(intent) && scene::PRACTICE.owns(origin) {
+                state.intent[i] = None;
+                refresh_work(&state);
+                drop(state);
+                notice(reason);
+            }
             return false;
         }
     };
@@ -629,21 +633,30 @@ unsafe fn submit_saved_intent(
     if !permitted(i) {
         return false;
     }
-    let Some(pose) = capture_reload_pose(entry, owner) else {
+    let Some(pose) = capture_reload_pose(origin, entry, owner) else {
         let mut s = ALPHA.lock();
-        s.intent[i] = None;
-        refresh_work(&s);
-        drop(s);
-        notice("Mii position not ready before reload");
+        if s.epoch[i] == epoch && s.intent[i] == Some(intent) && scene::PRACTICE.owns(origin) {
+            s.intent[i] = None;
+            refresh_work(&s);
+            drop(s);
+            notice("Mii position not ready before reload");
+        }
         return false;
     };
     // No native mutation without actual shared INSTALL ownership.
     let Some(token) = INSTALL.try_begin(true) else {
         return false;
     };
+    if pose.owned.permits(token) { training::clear_session_state(false); }
+    if !prepare_visible_reload(pose.owned, token, false) {
+        finish_install(token, "saved Mii alpha retired before reload preparation");
+        return false;
+    }
     let submitted = {
         let mut s = ALPHA.lock();
-        if s.epoch[i] != epoch || s.intent[i].is_none() {
+        if !scene::PRACTICE.owns(origin) || !INSTALL.owns(token) || s.epoch[i] != epoch || s.intent[i] != Some(intent)
+            || !s.owner[i].as_ref().is_some_and(|o| o.entry == entry as usize && o.state.expected() == expected)
+        {
             None
         } else {
             s.intent[i] = None;
@@ -661,6 +674,12 @@ unsafe fn submit_saved_intent(
                     .ok()
                     .map(|commit| (tx, commit))
             });
+            if let Some((tx, _)) = submitted.as_ref() {
+                s.track[i] = Some(Track {
+                    entry: entry as usize, epoch, ticket: tx.ticket(), token, after: tx.after(),
+                    ticks: 0, saw_reload: false, departed: false,
+                });
+            }
             refresh_work(&s);
             submitted
         }
@@ -669,42 +688,42 @@ unsafe fn submit_saved_intent(
         finish_install(token, "saved Mii alpha refused before write");
         return false;
     };
-    {
-        let mut s = ALPHA.lock();
-        s.track[i] = Some(Track {
-            entry: entry as usize,
-            epoch,
-            ticket: tx.ticket(),
-            token,
-            after: tx.after(),
-            ticks: 0,
-            saw_reload: false,
-            departed: false,
-        });
-        refresh_work(&s);
-    }
-    if let Err(reason) = native::apply(entry, role(i), epoch, commit) {
-        let mut s = ALPHA.lock();
-        if let Some(o) = s.owner[i].as_mut() {
-            let _ = o.state.abandon_unwritten(tx.ticket());
+    let submit = (|| {
+        let owned = pose.owned;
+        native::apply(owned, token, role(i), epoch, commit)?;
+        if !owned.permits(token) { return Err(native::ApplyError::Written); }
+        let descriptor = native_fighter_install::Descriptor::copy_from(entry);
+        body_bank::retire_for_canonical(entry, descriptor.bytes());
+        trace!("[MiiSavedAlpha] install owner={owner} epoch={epoch} operation={:?} kind={:#x} saved_files_written=false",tx.operation(),tx.after().canonical().class as u32);
+        if !issue_visible_reload(BASE.load(Ordering::Acquire), &descriptor, pose, None, token) {
+            return Err(native::ApplyError::Written);
         }
-        s.track[i] = None;
-        refresh_work(&s);
+        Ok(())
+    })();
+    if let Err(error) = submit {
+        let mut s = ALPHA.lock();
+        if s.track[i].is_some_and(|track| track.token == token) {
+            s.track[i] = None;
+            if s.epoch[i] == epoch {
+                if let native::ApplyError::Unwritten(_) = error {
+                    if let Some(o) = s.owner[i].as_mut() { let _ = o.state.abandon_unwritten(tx.ticket()); }
+                } else {
+                    // Only the old live owner could have the saved row modification;
+                    // do not roll it back through the retired entry or adopt it as success.
+                    s.owner[i] = None;
+                }
+            }
+            refresh_work(&s);
+        }
         drop(s);
-        finish_install(token, "saved Mii alpha pre-write refusal");
-        notice(reason);
+        // restriction: native-request-owner
+        finish_install(token, "saved Mii alpha refused before native reload");
+        notice(match error {
+            native::ApplyError::Unwritten(reason) => reason,
+            native::ApplyError::Written => "saved Mii alpha retired after record write; no native reload issued",
+        });
         return false;
     }
-    let descriptor = native_fighter_install::Descriptor::copy_from(entry);
-    trace!("[MiiSavedAlpha] install owner={owner} epoch={epoch} operation={:?} kind={:#x} saved_files_written=false",tx.operation(),tx.after().canonical().class as u32);
-    training::clear_session_state(false);
-    reload_at_pose(
-        BASE.load(Ordering::Acquire),
-        entry,
-        &descriptor,
-        pose,
-        None, // The saved-Mii publisher already staged the native descriptor.
-    );
     true
 }
 

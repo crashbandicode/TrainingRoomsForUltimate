@@ -1,0 +1,397 @@
+{
+  "format": "eden-input-macro",
+  "version": 1,
+  "name": "ice-climbers-probe",
+  "game_id": "01006A800016E000",
+  "player": 0,
+  "bindings": {
+    "gamepad": "",
+    "keyboard": ""
+  },
+  "parent": {
+    "marker": "",
+    "name": ""
+  },
+  "duration_frames": 195,
+  "markers": [],
+  "events": [
+    {
+      "frame": 0,
+      "buttons": 0,
+      "sticks": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "triggers": [
+        0,
+        0
+      ],
+      "motion": [
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "frame": 3,
+      "buttons": 0,
+      "sticks": [
+        -0.68,
+        0,
+        0,
+        0
+      ],
+      "triggers": [
+        0,
+        0
+      ],
+      "motion": [
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "frame": 15,
+      "buttons": 0,
+      "sticks": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "triggers": [
+        0,
+        0
+      ],
+      "motion": [
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "frame": 42,
+      "buttons": 1,
+      "sticks": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "triggers": [
+        0,
+        0
+      ],
+      "motion": [
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "frame": 48,
+      "buttons": 0,
+      "sticks": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "triggers": [
+        0,
+        0
+      ],
+      "motion": [
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "frame": 83,
+      "buttons": 1,
+      "sticks": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "triggers": [
+        0,
+        0
+      ],
+      "motion": [
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "frame": 89,
+      "buttons": 0,
+      "sticks": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "triggers": [
+        0,
+        0
+      ],
+      "motion": [
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "frame": 124,
+      "buttons": 1,
+      "sticks": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "triggers": [
+        0,
+        0
+      ],
+      "motion": [
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "frame": 130,
+      "buttons": 0,
+      "sticks": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "triggers": [
+        0,
+        0
+      ],
+      "motion": [
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "accel": [
+            0,
+            0,
+            -1
+          ],
+          "delta_us": 1000,
+          "gyro": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

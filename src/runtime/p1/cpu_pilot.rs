@@ -18,13 +18,17 @@ use skyline::hooks::{getRegionAddress, Region};
 use smash::app::{lua_bind::*, BattleObjectModuleAccessor};
 use smash::lib::lua_const::*;
 // The AI-as-pad primitives (rank ladder, pad encoding, and the native
-// qualify/ready/arm/think/release calls) come from the shared core library.
+// qualification, readiness and ABI offsets) come from the shared core library.
 // This module keeps the practice receipt, request.json, the menu session
 // and the logging.
-use ssbu_cpu_pilot_core::native::{self as core_native, Native};
+use ssbu_cpu_pilot_core::native::{self as core_native, service as ai_service_singleton, Native};
 use ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};
 
 use crate::runtime::compat::common::input::MappedInputs;
+use super::PilotOwner;
+use crate::runtime::features::native_loan::BorrowAccess;
+use crate::runtime::game::natives;
+use super::transaction;
 
 #[path = "../../model/p1/mod.rs"]
 mod pilot_core;
@@ -259,6 +263,7 @@ struct RunPlan {
 }
 
 struct Run {
+    owner: PilotOwner,
     source: RunSource,
     binding: Binding,
     observed_fim_mask: u8,
@@ -270,7 +275,6 @@ struct Run {
     cpu_id: u32,
     ctrl: usize,
     ai: usize,
-    old_rank: i32,
     random: [u8; 20],
     samples: u32,
     nonneutral: u32,
@@ -473,7 +477,8 @@ pub(crate) fn emitting() -> bool {
         && PRACTICE.current().is_some_and(|s| EMIT_SCENE.load(Ordering::Acquire) == s.serial())
 }
 
-pub(super) fn end_practice() {
+pub(super) fn end_practice(owner: Session) {
+    RANK_ACCESS.return_loan(|| unsafe { return_rank(owner); });
     READ_WANTED.store(0, Ordering::Release);
     clear_output();
 }
@@ -509,6 +514,8 @@ impl Scene {
 
 #[derive(Clone, Copy, Debug, serde::Serialize, PartialEq, Eq)]
 struct Binding {
+    #[serde(skip)]
+    bodies: [usize; 2],
     scene: Scene,
     slot: u8,
     local_entry: i32,
@@ -618,6 +625,7 @@ unsafe fn pair(
     }
     Ok((
         Binding {
+            bodies: [local.module as usize, peer.module as usize],
             scene,
             slot,
             local_entry: local.index,
@@ -754,7 +762,7 @@ fn reset_admission(state: &mut State, scene: Option<Scene>, result: bool) {
     reject_pending(state, "scene_exit");
     if let Some(run) = state.active.take() {
         unsafe {
-            finish(run, None, "scene_exit");
+            finish(run, "scene_exit");
         }
     }
     state.scene = scene;
@@ -941,7 +949,9 @@ fn read_request(origin: Session) {
     let Some(run) = RunId::of(&request.run) else { return };
     {
         let mut seen = SEEN.lock();
-        if *seen == Some(run) {
+        // A previous session's read can finish after a new request file appears.
+        // Do not consume its run ID unless this heartbeat still owns the read.
+        if !PRACTICE.owns(origin) || *seen == Some(run) {
             return;
         }
         *seen = Some(run);
@@ -959,7 +969,88 @@ fn read_request(origin: Session) {
     drop(replaced);
 }
 
-unsafe fn finish(mut run: Run, native: Option<Native>, reason: &'static str) {
+/// Re-resolve the admitted actor pair and the native controller/AI immediately before use.
+#[derive(Clone, Copy)]
+struct PilotVisit { owner: PilotOwner, binding: Binding, n: Native }
+
+impl PilotVisit {
+    fn pilot_allowed(self, returning: bool) -> bool {
+        if self.owner.session.serial() != self.binding.scene.key() { return false; }
+        if self.owner.pilot_accessor() == Some(self.binding.bodies[0]) { return true; }
+        let owner = self.owner.session;
+        returning && (PRACTICE.retiring_without_destruction(owner) || PRACTICE.closed_without_destruction(owner))
+            && crate::runtime::scene::can_return_in_mode(owner)
+    }
+
+    unsafe fn pilot_body(self, entry: i32, accessor: usize, object: u32, returning: bool) -> Option<usize> {
+        if !self.pilot_allowed(returning) { return None; }
+        let fighter = natives::fighter_entry(entry);
+        if fighter == 0 || !self.pilot_allowed(returning) { return None; }
+        let body = natives::fighter_accessor(natives::entry_active_body(fighter));
+        (body != 0 && body == accessor && natives::battle_object_id(body) == object).then_some(fighter)
+    }
+
+    unsafe fn pilot_local(self, returning: bool) -> Option<(usize, usize)> {
+        let b = self.binding;
+        let entry = self.pilot_body(b.local_entry, b.bodies[0], b.local_boid, returning)?;
+        let (ctrl, info) = core_native::controller(BASE.load(Ordering::Acquire), entry).ok()?;
+        let n = self.n;
+        (ctrl == n.ctrl && ctrl == b.ctrl && ptr(ctrl + 0x58) == Some(n.ai) && n.ai == b.ai
+            && read::<usize>(n.ai + 8) == ctrl && read::<i32>(ctrl + 8) == i32::from(n.slot)
+            && read::<i32>(ctrl + 0x6c) == i32::from(n.slot) && read::<i32>(n.ai + 0x160) == i32::from(n.slot))
+            .then_some((ctrl, info))
+    }
+
+    unsafe fn pilot_current(self) -> bool {
+        let b = self.binding;
+        if current_scene() != Some(b.scene) || crate::runtime::roster::character_roster::busy()
+            || self.pilot_body(b.peer_entry, b.bodies[1], b.peer_boid, false).is_none() { return false; }
+        self.pilot_local(false).is_some_and(|(ctrl, info)| {
+            core_native::resolve(BASE.load(Ordering::Acquire), ctrl, info, b.slot).ok() == Some(self.n)
+        })
+    }
+
+    // During reset, the service operation byte is intentionally 1; core::resolve requires 0.
+    unsafe fn pilot_actor_returnable(self) -> bool {
+        self.pilot_local(true).is_some() && ai_service_singleton(BASE.load(Ordering::Acquire)) == Some(self.n.service)
+    }
+
+    unsafe fn pilot_stream_current(self) -> bool { core_native::ai_stream(BASE.load(Ordering::Acquire)) == Some(self.n.random) }
+
+    unsafe fn pilot_set_rank(self, rank: i32) {
+        let call: unsafe extern "C" fn(usize, i32) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_SET_RANK);
+        call(self.n.ctrl, rank);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RankLoan { visit: PilotVisit, previous: i32 }
+
+static RANK_ACCESS: BorrowAccess = BorrowAccess::new();
+static RANK_LOAN: Mutex<Option<RankLoan>> = Mutex::new(None);
+static RETURNED: AtomicU64 = AtomicU64::new(0);
+
+// Only the BorrowAccess holder takes this slot, and no model lock spans a native call.
+unsafe fn return_rank(owner: Session) -> bool {
+    let Some(mut slot) = RANK_LOAN.try_lock() else { return false };
+    if slot.as_ref().is_none_or(|loan| loan.visit.owner.session != owner) { return false; }
+    let Some(loan) = slot.take() else { return false };
+    drop(slot);
+    let visit = loan.visit;
+    if !visit.pilot_actor_returnable() || !visit.pilot_stream_current() { return false; }
+    let _ = transaction::with_stream(visit.n.random, None, || visit.pilot_stream_current(), || {
+        visit.pilot_set_rank(loan.previous);
+        Some(())
+    });
+    RETURNED.store(owner.serial(), Ordering::Release);
+    true
+}
+
+unsafe fn return_retired(owner: Session) {
+    if !PRACTICE.owns(owner) { return_rank(owner); }
+}
+
+unsafe fn finish(mut run: Run, reason: &'static str) {
     clear_output();
     if let Some(command) = run.command.as_mut() {
         if reason == "identity_changed" || reason == "scene_exit" || reason == "match_ended" {
@@ -971,15 +1062,9 @@ unsafe fn finish(mut run: Run, native: Option<Native>, reason: &'static str) {
             });
         }
     }
-    if let Some(n) =
-        native.filter(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot)
-    {
-        // Restores the saved rank and leaves the shared AI stream unchanged.
-        core_native::release(BASE.load(Ordering::Acquire), n, run.old_rank);
-        run.rank_restore_attempted = Some(true);
-    } else {
-        run.rank_restore_attempted = Some(false);
-    }
+    let owner = run.owner.session;
+    let restored = RANK_ACCESS.enter(|| return_retired(owner)).is_some_and(|_use| return_rank(owner));
+    run.rank_restore_attempted = Some(restored || RETURNED.load(Ordering::Acquire) == owner.serial());
     let trace = run.command.as_mut().map_or_else(Vec::new, |command| std::mem::take(&mut command.trace));
     publish(&run, reason, trace);
 }
@@ -1032,7 +1117,7 @@ fn reject_pending(state: &mut State, reason: &'static str) {
     }
 }
 
-unsafe fn poll_request(state: &mut State, binding: Binding, n: Native) {
+unsafe fn poll_request(state: &mut State, binding: Binding) {
     state.polls = state.polls.wrapping_add(1);
     if state.polls % 60 == 1 {
         // The heartbeat reads the file (`service`); the hook takes what it planned.
@@ -1055,7 +1140,7 @@ unsafe fn poll_request(state: &mut State, binding: Binding, n: Native) {
         );
     } else if let Ok((rank, raw_frames, command)) = planned {
         if let Some(previous) = state.active.take() {
-            finish(previous, Some(n), "replaced");
+            finish(previous, "replaced");
         }
         reject_pending(state, "replaced");
         state.menu.request_started();
@@ -1086,12 +1171,17 @@ unsafe fn sample_flags(run: &mut Run, n: Native) {
     run.flag_samples = run.flag_samples.saturating_add(1);
 }
 
-unsafe fn think(run: &mut Run, n: Native) -> u64 {
-    // One AI decision on the run's private stream. The core call preserves all
-    // mutable controller input fields (including clamped rumble) and the shared
-    // stream.
-    let decision = core_native::think(BASE.load(Ordering::Relaxed), n, &mut run.random);
-    core_pad::pack(decision)
+unsafe fn think(run: &mut Run, n: Native) -> Option<u64> {
+    let visit = PilotVisit { owner: run.owner, binding: run.binding, n };
+    let _use = RANK_ACCESS.enter(|| return_retired(run.owner.session))?;
+    if !visit.pilot_current() { return None; }
+    let ((buttons, x, y), private) = transaction::with_stream(n.random, Some(run.random), || visit.pilot_stream_current(), || {
+        transaction::one_decision(n.ctrl, || visit.pilot_current(), || visit.pilot_actor_returnable(), || {
+            stock_think(n.ai);
+        })
+    })?;
+    run.random = private;
+    visit.pilot_current().then(|| core_pad::pack(core_pad::from_ai(buttons, x, y)))
 }
 
 unsafe fn command_output(
@@ -1155,12 +1245,39 @@ unsafe fn command_output(
 }
 
 // Shared original native initialization for request and continuous menu owners.
+unsafe fn stock_reset(ai: usize) {
+    let reset: unsafe extern "C" fn(usize, u32) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_RESET);
+    reset(ai, 1);
+}
+
+unsafe fn stock_think(ai: usize) {
+    let think: unsafe extern "C" fn(usize) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_THINK);
+    think(ai);
+}
+
+unsafe fn arm_native(visit: PilotVisit, rank: u8) -> Option<transaction::Stream> {
+    if !visit.pilot_current() { return None; }
+    let previous = core_native::rank(visit.n);
+    *RANK_LOAN.try_lock()? = Some(RankLoan { visit, previous });
+    RETURNED.store(0, Ordering::Release);
+    let n = visit.n;
+    let armed = transaction::with_stream(n.random, None, || visit.pilot_stream_current(), || {
+        transaction::initialize(n.service + 0x80 + usize::from(n.slot & 7), || visit.pilot_current(), || visit.pilot_actor_returnable(),
+            || visit.pilot_set_rank(i32::from(rank)), || {
+                stock_reset(n.ai);
+            })
+    });
+    let Some(((), random)) = armed.filter(|_| visit.pilot_current()) else { return_rank(visit.owner.session); return None; };
+    Some(random)
+}
+
 unsafe fn arm(
+    owner: PilotOwner,
     plan: RunPlan,
     pair: (Binding, Entry, Entry, u8),
     n: Native,
     module: &mut BattleObjectModuleAccessor,
-) -> Run {
+) -> Option<Run> {
     let RunPlan {
         source,
         rank,
@@ -1173,9 +1290,12 @@ unsafe fn arm(
     let cpu_id = binding.peer_boid;
     // Initializes the human slot's loaded scripts at `rank` on a private copy of
     // the AI stream; the shared stream is put back before it returns.
-    let (old_rank, random) = core_native::arm(BASE.load(Ordering::Acquire), n, rank);
+    let visit = PilotVisit { owner, binding, n };
+    let _use = RANK_ACCESS.enter(|| return_retired(owner.session))?;
+    let random = arm_native(visit, rank)?;
     let start = snapshot(module, cpu);
     let mut run = Run {
+        owner,
         source,
         binding,
         observed_fim_mask: mask,
@@ -1191,7 +1311,6 @@ unsafe fn arm(
         cpu_id,
         ctrl: n.ctrl,
         ai: n.ai,
-        old_rank,
         random,
         samples: 0,
         nonneutral: 0,
@@ -1206,14 +1325,14 @@ unsafe fn arm(
     };
     sample_flags(&mut run, n);
     publish(&run, "armed", Vec::new());
-    run
+    Some(run)
 }
 
-pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
+pub(crate) unsafe fn on_frame(owner: PilotOwner, module: &mut BattleObjectModuleAccessor) {
     if BASE.load(Ordering::Acquire) == 0 {
         return;
     }
-    let scene = current_scene();
+    let scene = current_scene().filter(|s| s.key() == owner.session.serial());
     // Only the game-frame callback owns STATE. The input callback uses try_lock.
     let mut state = STATE.lock();
     let result = scene.is_some() && result_mode() == Some(true);
@@ -1251,7 +1370,7 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
         clear_output();
         reject_pending(&mut state, "identity_changed");
         if let Some(run) = state.active.take() {
-            finish(run, None, "identity_changed");
+            finish(run, "identity_changed");
         }
         gate(&mut state, "manager_pointer", || Obj((("scene", scene),)));
         return;
@@ -1264,7 +1383,7 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
             clear_output();
             reject_pending(&mut state, "identity_changed");
             if let Some(run) = state.active.take() {
-                finish(run, None, "identity_changed");
+                finish(run, "identity_changed");
             }
             gate(
                 &mut state,
@@ -1307,7 +1426,7 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
                 .is_ok_and(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot)
         {
             reject_pending(&mut state, "identity_changed");
-            finish(run, native.ok(), "identity_changed");
+            finish(run, "identity_changed");
             gate(
                 &mut state,
                 "binding_changed",
@@ -1353,13 +1472,13 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
         let previous = state.active.take().unwrap();
         finish(
             previous,
-            Some(n),
             if desired_level.is_some() {
                 "menu_level_changed"
             } else {
                 "menu_off"
             },
         );
+        if !(PilotVisit { owner, binding, n }).pilot_current() { return; }
     }
     // Named SDK query is the same predicate used by common::is_ready_go, with
     // a freshly validated manager instead of an unchecked global dereference.
@@ -1399,7 +1518,7 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
         };
         if completed {
             let run = state.active.take().unwrap();
-            finish(run, Some(n), "completed");
+            finish(run, "completed");
             return;
         }
     }
@@ -1418,9 +1537,9 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
         "admission_ready",
         || Obj((("binding", binding), ("fim_mask", mask))),
     );
-    poll_request(&mut state, binding, n);
+    poll_request(&mut state, binding);
     if let Some(plan) = state.pending_request.take() {
-        state.active = Some(arm(plan, (binding, local, peer, mask), n, module));
+        state.active = arm(owner, plan, (binding, local, peer, mask), n, module);
     }
     // Requests are polled first and inhibit menu ownership at acceptance. The
     // local desired value predates polling, so check arbitration again here.
@@ -1431,8 +1550,8 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
         {
             match measured_ranks(level) {
                 Ok(ranks) => {
-                    state.active = Some(arm(
-                        RunPlan {
+                    state.active = arm(
+                        owner, RunPlan {
                             source: RunSource::Menu { level },
                             rank: ranks[usize::from(level - 1)],
                             raw_frames: None,
@@ -1441,7 +1560,7 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
                         (binding, local, peer, mask),
                         n,
                         module,
-                    ));
+                    );
                 }
                 Err(reason) => gate(&mut state, reason, || Obj((("menu_level", level),))),
             }
@@ -1458,7 +1577,10 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
         pilot_core::Output::Ai
     };
     let decision = match output {
-        pilot_core::Output::Ai => think(run, n),
+        pilot_core::Output::Ai => {
+            let Some(pad) = think(run, n) else { clear_output(); return };
+            pad
+        }
         pilot_core::Output::Command(pilot_core::Command::WalkOff) => {
             let x = run.command.as_ref().unwrap().direction.axis();
             core_pad::pack(core_pad::from_ai(
@@ -1473,7 +1595,7 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
         }
         pilot_core::Output::Pad | pilot_core::Output::Command(pilot_core::Command::Release) => {
             let run = state.active.take().unwrap();
-            finish(run, Some(n), "completed");
+            finish(run, "completed");
             return;
         }
     };
@@ -1486,7 +1608,7 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
     }
     if current_scene() != Some(run.binding.scene) {
         let run = state.active.take().unwrap();
-        finish(run, None, "scene_exit");
+        finish(run, "scene_exit");
         return;
     }
     EMIT_SLOT.store(usize::from(run.binding.slot), Ordering::Release);
@@ -1495,15 +1617,15 @@ pub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {
     EMITTING.store(run.source.emit(), Ordering::Release);
     if run.raw_frames.is_some_and(|frames| run.samples >= frames) {
         let run = state.active.take().unwrap();
-        finish(run, Some(n), "completed");
+        finish(run, "completed");
     }
 }
 
-pub(crate) unsafe fn input(player_idx: i32, out: *mut MappedInputs) {
+pub(crate) unsafe fn input(player_idx: i32, out: *mut MappedInputs, origin: Session) {
     if BASE.load(Ordering::Acquire) == 0 {
         return;
     }
-    let scene = current_scene();
+    let scene = current_scene().filter(|s| s.key() == origin.serial());
     let result = scene.is_some() && result_mode() == Some(true);
     let mut state_guard = STATE.try_lock();
     if let Some(state) = state_guard.as_mut() {
@@ -1547,7 +1669,7 @@ pub(crate) unsafe fn input(player_idx: i32, out: *mut MappedInputs) {
     if player_idx != 0 || EMIT_SLOT.load(Ordering::Acquire) != 0 {
         return;
     }
-    if emitting() {
+    if emitting() && crate::runtime::scene::receipt() == Some(origin) && EMIT_SCENE.load(Ordering::Acquire) == origin.serial() {
         const _: () = assert!(std::mem::size_of::<MappedInputs>() == 8);
         *out = std::mem::transmute::<u64, MappedInputs>(PENDING.load(Ordering::Acquire));
     }

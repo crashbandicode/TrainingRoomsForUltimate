@@ -25,9 +25,21 @@ use crate::model::frame_strip_plan::{Changed, Look, Short, Text};
 use crate::model::panes::strip_layout::C;
 use crate::runtime::published;
 
-/// The fighter frame's (`after_strip`, `session_clear`) and the HUD tick's; the menu worker never takes it: it stages a target
-/// (`stage_target`) and reads `SAMPLE`.
+/// The fighter frame and the session-clear callers own the grading model. The worker stages targets and reads SAMPLE.
 static HELPER: Mutex<Helper> = Mutex::new(Helper::new());
+/// Single writer under HELPER, single reader under RENDERER. Every published
+/// grade, including the last clear before P1 leaves, remains available to the next UI pass.
+#[derive(Clone, Copy)]
+struct Bar {
+    helper: crate::model::combo::Hud,
+    run: Option<(u32, SequenceRun)>,
+    name: Short,
+    name_revision: u32,
+}
+static BAR: hos_lock::TripleBuffer<Bar> = hos_lock::TripleBuffer::new(Bar {
+    helper: crate::model::combo::Hud::EMPTY, run: None, name: Short::EMPTY, name_revision: 0,
+});
+
 /// What the frame hands the menu worker, a triple buffer: neither side waits (docs lane review R1 addendum, 2026-11-10 00:25Z).
 /// Written under `HELPER` (one writer at a time); read by the menu worker only (`strip_sample`, `last_combo`).
 static SAMPLE: hos_lock::TripleBuffer<Sample> = hos_lock::TripleBuffer::new(Sample {
@@ -51,18 +63,16 @@ struct Sample {
 static RENDERER: Mutex<(Renderer, [Option<Changed>; combo_plan::COUNT])> =
     Mutex::new((Renderer::new(), [None; combo_plan::COUNT]));
 /// Last drawn card: none (0), combo (1), or sequence (2), plus 2 for each line of its reason. A contended tick preserves the visible card.
+static INVALIDATE: AtomicBool = AtomicBool::new(false);
 static CARD: AtomicU8 = AtomicU8::new(0);
 static INPUT_TARGET: AtomicBool = AtomicBool::new(false);
 pub fn input_observation_wanted() -> bool {
     INPUT_TARGET.load(Ordering::Acquire) && settings().on
 }
-/// The target's name for the bar (game threads only: the fighter frame installs a staged target's, the HUD tick reads it).
-static NAME: Mutex<Short> = Mutex::new(Short::EMPTY);
-/// The names the menu worker gives the bar at once (`set_target`, `stage_sequence`): published, and taken into `NAME` by the
-/// game thread that next writes or reads it ([`take_posted_name`]), in the order the two kinds of write came.
+/// Immediate menu names and names installed with a new grading target use
+/// the same ordering they had in the authoritative state.
 static NAME_POSTED: hos_lock::Published<Short> = hos_lock::Published::new(Short::EMPTY);
-/// The `NAME_POSTED` generation taken into `NAME` last (under `NAME`).
-static NAME_SEEN: AtomicU32 = AtomicU32::new(0);
+static NAME: Mutex<(Short, u32)> = Mutex::new((Short::EMPTY, 0));
 
 /// The names the menu shows, the target's and the draft's: the menu worker's own (no game thread takes this lock).
 static LABELS: Mutex<Labels> = Mutex::new(Labels {
@@ -91,21 +101,15 @@ impl Labels {
     }
 }
 
-/// Take a name the menu worker posted into `name` (the guard of `NAME`: one game thread at a time).
-fn take_posted_name(name: &mut Short) {
-    if let Some(posted) = NAME_POSTED.read_if_newer(&NAME_SEEN) {
-        *name = posted;
-    }
-}
-
 pub(super) fn settings() -> Settings {
     published::live().map_or(Settings::factory(), |live| live.combo)
 }
 
 /// One frame, right after the strip's tracker stepped (game thread, inside the fighter's frame). `p1_kind` is the
 /// fighter P1 is now: kept for the next save's `recorded_on` only; the helper grades whatever fighter P1 is.
-pub fn after_strip(tracker: &Tracker, p1_kind: Option<i32>) {
-    let (out, name, stepped) = {
+pub fn after_strip(tracker: &Tracker, p1_kind: Option<i32>, origin: crate::runtime::scene::Session) {
+    if crate::runtime::scene::receipt() != Some(origin) { return; }
+    let (out, stepped) = {
         let mut helper = HELPER.lock();
         let before = helper.seen();
         let name = pull_staged().map(|staged| {
@@ -147,18 +151,19 @@ pub fn after_strip(tracker: &Tracker, p1_kind: Option<i32>) {
             last,
             owner: helper.retained_owner,
         });
-        (out, name, stepped)
+        publish_bar(&helper, name);
+        (out, stepped)
     };
-    if let Some(text) = name {
-        let mut name = NAME.lock();
-        // A name the worker posted before this install came first, as when it wrote `NAME` itself.
-        take_posted_name(&mut name);
-        *name = text;
-    }
-    report(out);
+    report(out, Some(origin));
     if let Some((stepped, streak, best)) = stepped {
         report_step(stepped, streak, best);
     }
+}
+
+fn publish_bar(helper: &Helper, installed_name: Option<Short>) {
+    let mut name = NAME.lock();
+    if let Some(installed) = installed_name { *name = (installed, NAME_POSTED.generation()); }
+    BAR.write(Bar { helper: helper.hud, run: *RUN.lock(), name: name.0, name_revision: name.1 });
 }
 
 /// The run of the staged sequence: a new plan (another sequence, or its combos changed) starts over at combo 1 from
@@ -210,9 +215,10 @@ pub fn session_clear() {
             last: helper.last_combo(),
             owner: helper.retained_owner,
         });
+        publish_bar(&helper, None);
         (out, stepped)
     };
-    report(out);
+    report(out, None);
     if let Some((stepped, streak, best)) = stepped {
         report_step(stepped, streak, best);
     }
@@ -298,6 +304,7 @@ static PLAN_GENERATION: AtomicU32 = AtomicU32::new(0);
 /// The worker, each pass: drop the plans the game replaced (a post does it too).
 pub fn reap_plans() {
     PLAN_POST.reap();
+    BAR_PLAN_POST.reap();
     let stalls = PLAN_POST.take_stalls();
     if stalls != 0 {
         crate::runtime::diag_log::diagnostic(format_args!(
@@ -344,32 +351,41 @@ pub fn stage_sequence(plan: Option<(&crate::engine::rr_host::SequencePlan, bool)
         labels.settle();
         labels.target = Label::new(&plan.map_or(String::new(), |(plan, _)| plan.name.clone()));
     }
+    BAR_PLAN_POST.post(next.as_ref().map(|plan| Box::new(BarPlan {
+        generation: plan.generation, name: plan.name, names: plan.names.iter().map(|step| step.0).collect(),
+        streak: plan.streak, best: plan.best,
+    })));
     PLAN_POST.post(next);
     generation
 }
 
-/// The bar's view of the drilled sequence, copied under the locks (the HUD tick; nothing allocates). `None` when the fighter
-/// frame holds `PLAN`: the HUD tick runs on the game's task workers and never waits for it.
-fn seq_view() -> Option<Option<SeqView>> {
-    let mut plan = PLAN.try_lock()?;
-    PLAN_POST.install(&mut plan);
-    let Some(plan) = plan.as_deref() else {
-        return Some(None);
-    };
-    let run = RUN
-        .try_lock()?
-        .filter(|(generation, _)| *generation == plan.generation)
-        .map(|(_, run)| run);
+/// A separate immutable list of labels lets the HUD see a worker-staged plan
+/// immediately, even before the first fighter frame installs its grade target.
+struct BarPlan {
+    generation: u32,
+    name: Short,
+    names: Vec<Short>,
+    streak: u32,
+    best: u32,
+}
+static BAR_PLAN_POST: crate::model::box_handoff::BoxHandoff<BarPlan> = crate::model::box_handoff::BoxHandoff::new();
+static BAR_PLAN: Mutex<Option<Box<BarPlan>>> = Mutex::new(None);
+
+fn seq_view(running: Option<(u32, SequenceRun)>) -> Option<Option<SeqView>> {
+    let mut plan = BAR_PLAN.try_lock()?;
+    BAR_PLAN_POST.install(&mut plan);
+    let Some(plan) = plan.as_deref() else { return Some(None); };
+    let run = running.filter(|(generation, _)| *generation == plan.generation).map(|(_, run)| run);
     let walk = run.map_or(
-        SequenceWalk::resume(plan.steps.len(), plan.streak, plan.best),
+        SequenceWalk::resume(plan.names.len(), plan.streak, plan.best),
         |run| run.walk(),
     );
-    let steps = plan.steps.len();
+    let steps = plan.names.len();
     let at = walk.cursor();
     let first = SeqView::first_chip(at, steps);
     let mut chips = [Text::EMPTY; crate::model::panes::cb::CHIPS];
     for (c, chip) in chips.iter_mut().enumerate() {
-        *chip = plan.names.get(first + c).map_or(Text::EMPTY, |step| step.0.text());
+        *chip = plan.names.get(first + c).map_or(Text::EMPTY, |step| step.text());
     }
     let last = run.and_then(|run| run.last());
     Some(Some(SeqView {
@@ -383,7 +399,7 @@ fn seq_view() -> Option<Option<SeqView>> {
         last,
         last_name: last
             .and_then(|s| plan.names.get(s.step))
-            .map_or(Text::EMPTY, |step| step.0.text()),
+            .map_or(Text::EMPTY, |step| step.text()),
     }))
 }
 
@@ -409,7 +425,7 @@ pub extern "C" fn tr_seq_saved_v1(saved: u32, streak: u32, best: u32, _reserved:
     core::hint::black_box((0x5356_5351_u32, saved, streak, best));
 }
 
-fn report(out: Out) {
+fn report(out: Out, origin: Option<crate::runtime::scene::Session>) {
     if let Some((index, grade)) = out.link {
         let tolerance = settings().tolerance;
         let flags = u32::from(grade.is_true())
@@ -444,8 +460,8 @@ fn report(out: Out) {
             s.fault.map_or(0, |(k, _)| u32::from(k) + 1),
         );
     }
-    if out.load {
-        crate::runtime::features::states::request_load();
+    if let Some(origin) = origin.filter(|_| out.load) {
+        crate::runtime::features::states::request_load(origin);
     }
 }
 
@@ -584,15 +600,10 @@ pub fn labels() -> (Label, Label) {
 
 /// The plugin's layout was registered again: every pane is written again.
 pub fn on_layout_registered() {
-    RENDERER.lock().0.invalidate();
+    INVALIDATE.store(true, Ordering::Release);
 }
 
-/// One HUD tick: the bar's writes, shown with the strip while the helper is On and has a target. It runs on the UI pass, on the
-/// game's task workers (`anchors::ui_pass_calculate`), while the fighter frame may hold `HELPER`, `NAME` or `PLAN`: it takes
-/// them with `try_lock`, and on contention writes nothing this pass (the bar keeps its panes; the next pass draws). No plugin
-/// thread takes them (the menu worker posts: `NAME_POSTED`, `PLAN_POST`); this tick takes what it posted first.
-/// A tick that drew sets `drawn` to its card (a sequence's or a combo's, and the lines of its reason); a contended tick
-/// leaves it alone.
+/// Draw the published combo/sequence card. A busy renderer or snapshot keeps the previous panes and card.
 pub fn hud_tick(
     strip_shown: bool,
     history_enabled: bool,
@@ -600,33 +611,23 @@ pub fn hud_tick(
     drawn: &mut Option<Option<(bool, usize)>>,
     mut apply: impl FnMut(usize, &Look, Changed),
 ) -> usize {
-    // Borrow the static Helper. Copying it exhausts the game task's stack.
-    let Some(helper) = HELPER.try_lock() else {
-        return 0;
-    };
-    let Some(name) = NAME.try_lock().map(|mut name| {
-        take_posted_name(&mut name);
-        name.text()
-    }) else {
-        return 0;
-    };
-    let Some(seq) = seq_view() else { return 0 };
-    let Some(mut renderer) = RENDERER.try_lock() else {
-        return 0;
-    };
-    let card = combo_plan::shown(&helper, strip_shown).then_some(seq.is_some());
-    let history = C.history_row(history_enabled, parry, card.is_some());
+    let Some(mut renderer) = RENDERER.try_lock() else { return 0; };
     let (panes, changes) = &mut *renderer;
-    changes.fill(None);
-    let (writes, reason_lines) = panes.draw(
-        &helper,
-        &name,
-        seq.as_ref(),
-        strip_shown,
-        (&C, history),
-        |i, _, changed| changes[i] = Some(changed),
-    );
-    drop(helper);
+    let prepared = BAR.with_latest(|bar, _| {
+        let name = if NAME_POSTED.generation() == bar.name_revision { bar.name } else { NAME_POSTED.read() }.text();
+        let seq = seq_view(bar.run)?;
+        let helper = &bar.helper;
+        let card = combo_plan::shown(helper, strip_shown).then_some(seq.is_some());
+        let history = C.history_row(history_enabled, parry, card.is_some());
+        if INVALIDATE.swap(false, Ordering::AcqRel) { panes.invalidate(); }
+        changes.fill(None);
+        let (writes, reason_lines) = panes.draw(
+            helper, &name, seq.as_ref(), strip_shown, (&C, history),
+            |i, _, changed| changes[i] = Some(changed),
+        );
+        Some((writes, reason_lines, card))
+    });
+    let Some((writes, reason_lines, card)) = prepared else { return 0; };
     // Native text setters can grow buffers; no helper guard crosses those calls.
     for (i, changed) in changes.iter().enumerate() {
         if let Some(changed) = changed {

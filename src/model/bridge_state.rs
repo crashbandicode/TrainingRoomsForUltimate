@@ -13,6 +13,24 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// The bridge's per-publish bound.
 pub const MAX: usize = 2048;
 
+/// One optional observation. The publishing thread checks the entire session serial
+/// while it holds the storage slot; a delayed writer cannot replace a successor.
+pub struct SessionSample<T> {
+    sample: Option<(u64, T)>,
+}
+
+impl<T: Copy> SessionSample<T> {
+    pub const fn empty() -> Self { Self { sample: None } }
+
+    pub fn write(&mut self, owner: u64, current: Option<u64>, value: T) {
+        if current == Some(owner) { self.sample = Some((owner, value)); }
+    }
+
+    pub fn read(&self, current: Option<u64>) -> Option<T> {
+        self.sample.filter(|(owner, _)| Some(*owner) == current).map(|(_, value)| value)
+    }
+}
+
 /// What the snapshot shows (borrowed from the worker's session for one build).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct View<'a> {

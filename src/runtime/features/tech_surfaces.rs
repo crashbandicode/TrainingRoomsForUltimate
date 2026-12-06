@@ -1,6 +1,7 @@
 //! Read-only native stage surfaces. Called only on the owned P1 game thread.
 //! Field/call evidence: DESIGN §4 and TECH-UI-SURFACE-GUARDS.json (owned 13.0.5).
 use super::stage_geometry::{native_ray, RayPoint};
+use crate::model::cpu::role::FrameReceipt;
 use crate::model::guard::{guard_outcome, GuardOutcome, SeamKind};
 use crate::model::sites_mashout::FLOOR_RAY;
 use crate::model::sites_tech_surfaces::windows as guards;
@@ -9,6 +10,7 @@ use crate::model::tech::surface::{damaging_material, Kind, Line, Source, Surface
 use crate::model::tech::Vec2;
 use crate::runtime::diag_log::diagnostic;
 use crate::runtime::game::{self, natives};
+use crate::runtime::scene;
 use std::sync::OnceLock;
 static VERIFIED: OnceLock<bool> = OnceLock::new();
 static MATERIAL_VERIFIED: OnceLock<bool> = OnceLock::new();
@@ -142,20 +144,37 @@ pub(super) unsafe fn passive_floor_touch(accessor: usize) -> Option<bool> {
         None
     }
 }
+pub(super) fn surface_walk_live(origin: scene::Session, training: FrameReceipt) -> bool {
+    scene::receipt() == Some(origin) && super::cpu::cached_tech_player_matches(training) && scene::PRACTICE.owns(origin)
+}
+
 /// Ephemeral reader: construct per P1 pass and never retain a live accessor.
 /// Construction works while airborne; only initial seed acquisition needs ground.
-pub struct NativeSource {
+pub struct NativeSource<'a> {
     accessor: usize,
     ground_vptr: usize,
     material_usable: Option<bool>,
+    validate: Option<&'a dyn Fn() -> bool>,
 }
-impl NativeSource {
+impl<'a> NativeSource<'a> {
     /// Caller owns this P1 accessor for the current native game-thread pass.
     pub unsafe fn new(accessor: usize) -> Option<Self> {
-        if crate::model::scene::scene(crate::runtime::scene::facts()).is_none()
+        Self::open(accessor, None)
+    }
+
+    /// The caller supplies the validator for this particular walk. Other geometry readers
+    /// have their own fighter-pass admission and do not depend on Tech's cached receipt.
+    pub(super) unsafe fn for_surface_walk(accessor: usize, validate: &'a dyn Fn() -> bool) -> Option<Self> {
+        Self::open(accessor, Some(validate))
+    }
+
+    unsafe fn open(accessor: usize, validate: Option<&'a dyn Fn() -> bool>) -> Option<Self> {
+        if validate.is_some_and(|current| !current())
+            || crate::model::scene::scene(scene::facts()).is_none()
             || !guarded()
             || accessor & 7 != 0
             || !readable(accessor, 0x60)
+            || validate.is_some_and(|current| !current())
         {
             return None;
         }
@@ -163,7 +182,12 @@ impl NativeSource {
             accessor,
             ground_vptr: ground_contract(accessor)?,
             material_usable: None,
+            validate,
         })
+    }
+
+    fn surface_walk_current(&self) -> bool {
+        self.validate.is_none_or(|current| current())
     }
     /// Use only after this source has validated the same live line in this pass.
     pub(super) unsafe fn damaging_floor(&mut self, line: Line) -> bool {
@@ -186,12 +210,15 @@ impl NativeSource {
     }
     pub fn touched(&mut self) -> Option<Line> {
         unsafe {
-            if !game::granted(0x2029fb0) || !natives::is_grounded(self.accessor) {
+            if !game::granted(0x2029fb0) || !self.surface_walk_current() || !natives::is_grounded(self.accessor) {
                 return None;
             }
             let down = super::tech_native::id("GROUND_TOUCH_ID_DOWN")?;
             let touch: extern "C" fn(usize, i32) -> usize =
                 std::mem::transmute(game::text_base() + 0x2029fb0);
+            if !self.surface_walk_current() {
+                return None;
+            }
             let id = touch(self.accessor, down);
             self.read(id)
         }
@@ -216,7 +243,7 @@ impl NativeSource {
     /// The second vector is a displacement; true leaves exclusion bit 0x2000 clear.
     /// Inputs and output reserve the complete 16-byte SIMD storage used by native.
     unsafe fn ray(&mut self, origin: Vec2, delta: Vec2) -> Result<Option<(Line, Vec2)>, ()> {
-        if !game::granted(FLOOR_RAY) {
+        if !game::granted(FLOOR_RAY) || !self.surface_walk_current() {
             return Err(());
         }
         let mut hit = RayPoint([f32::NAN; 4]);
@@ -237,10 +264,10 @@ impl NativeSource {
             .ok_or(())
     }
 }
-impl Source for NativeSource {
+impl Source for NativeSource<'_> {
     fn read(&mut self, id: usize) -> Option<Line> {
         unsafe {
-            if id & 7 != 0 || !readable(id, 0x120) {
+            if !self.surface_walk_current() || id & 7 != 0 || !readable(id, 0x120) {
                 return None;
             }
             // Borrowed line: the native touch getter checks this same active/alive state.
@@ -291,7 +318,7 @@ impl PlatformScan {
         Rays::new(range).map(|rays| Self { rays })
     }
     /// At most one native ray per invocation, including stacked-platform continuation.
-    pub fn step(&mut self, source: &mut NativeSource, surfaces: &mut Surfaces) -> ScanState {
+    pub fn step(&mut self, source: &mut NativeSource<'_>, surfaces: &mut Surfaces) -> ScanState {
         use crate::model::stage_geometry::{scan_step, Scan};
         match scan_step(&mut self.rays, |ray| unsafe { source.ray(ray.origin, ray.delta) }) {
             Scan::Done => return ScanState::Done,
@@ -336,7 +363,7 @@ impl Discovery {
     }
 
     /// One frame of the walk inside the camera's `range`.
-    pub(super) fn walk_step(&mut self, source: &mut NativeSource, range: [f32; 4], surfaces: &mut Surfaces) -> Found {
+    pub(super) fn walk_step(&mut self, source: &mut NativeSource<'_>, range: [f32; 4], surfaces: &mut Surfaces) -> Found {
         if self.scan.is_none() {
             self.scan = PlatformScan::new(range);
         }
@@ -377,7 +404,7 @@ pub enum FloorStep {
     Next(Option<[[f32; 2]; 2]>),
     Broken,
 }
-impl NativeSource {
+impl NativeSource<'_> {
     /// One native ray of `rays` (Tech's column walk, stacked platforms included), and the floor it met as world geometry
     /// only: no borrowed line id survives the call.
     pub fn floor_step(&mut self, rays: &mut Rays) -> FloorStep {

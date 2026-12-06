@@ -23,10 +23,15 @@ const TRAINING: u64 = 1;
 const WAITING: u64 = 2;
 const DESTROYED: u64 = 3;
 const RETIRING: u64 = 4;
+const RETIRING_DESTROYED: u64 = RETIRING | 1;
 const MASK: u64 = 7;
 // The session word leaves a byte for an atomic request carried with its origin.
 const DATA: u64 = 0xff << 3;
 const GENERATION: u64 = 1 << 11;
+// Only a retiring clock uses the low two data bits for a queued scene. A separate bit
+// remembers any first-player initialization, even when a subsequent gap cancels that scene.
+const QUEUED_SCENE: u64 = 3 << 3;
+const REPLACED_PLAYER: u64 = 1 << 5;
 
 /// Opaque receipt captured where work originates. A receipt cannot be made by a consumer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,14 +43,18 @@ impl Session {
     }
 
     pub fn serial(self) -> u64 { self.0 }
+
+    pub fn generation(self) -> u64 { self.0 / GENERATION }
 }
 
 /// Snapshot taken *before* reading native state, so a callback interrupted by
 /// an owner destruction cannot subsequently reopen the destroyed session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Observation(u64);
+pub struct Observation(u64, Option<u64>);
 
 impl Observation {
+    pub fn generation(self) -> u64 { self.0 / GENERATION }
+
     pub fn session(self) -> Option<Session> {
         match self.0 & MASK {
             TRAINING | WAITING => Some(Session(self.0)),
@@ -58,22 +67,87 @@ impl Observation {
 /// synchronous end dispatch before any thread can open the next session.
 pub struct Departure { pub owner: Session, retiring: u64, next: u64 }
 
-pub struct PracticeClock(AtomicU64);
+// A positively sampled new player can arrive while an old reset is finishing its model writes.
+const PENDING_TRAINING: u64 = 6;
+const PENDING_WAITING: u64 = 7;
+
+pub struct PracticeClock { state: AtomicU64, resets: AtomicU64, destructions: AtomicU64 }
+
+pub struct ResetDispatch<'a>(&'a PracticeClock);
+impl Drop for ResetDispatch<'_> {
+    fn drop(&mut self) {
+        if self.0.resets.fetch_sub(1, Ordering::AcqRel) == 1 { self.0.admit_pending(); }
+    }
+}
 
 impl PracticeClock {
-    pub const fn new() -> Self { Self(AtomicU64::new(CLOSED)) }
+    pub const fn new() -> Self { Self { state: AtomicU64::new(CLOSED), resets: AtomicU64::new(0), destructions: AtomicU64::new(0) } }
 
-    pub fn observe(&self) -> Observation { Observation(self.0.load(Ordering::Acquire)) }
+    /// Keep successor admission pending through every plugin cleanup in the original P1 entry destructor.
+    pub fn destructor_dispatch(&self) -> ResetDispatch<'_> {
+        self.resets.fetch_add(1, Ordering::AcqRel);
+        ResetDispatch(self)
+    }
 
-    pub fn current(&self) -> Option<Session> { self.observe().session() }
+    /// Departure still closes immediately. Only admission of the next owner waits for an already-executing
+    /// reset to leave its shared model fields. A native initialization observed meanwhile is retained.
+    pub fn reset_dispatch(&self, owner: Session) -> Option<ResetDispatch<'_>> {
+        let guard = self.destructor_dispatch();
+        // Publish the new count into the clock's modification order before a later departure.
+        (self.state.fetch_add(0, Ordering::AcqRel) == owner.0).then_some(guard)
+    }
+
+    fn admit_pending(&self) {
+        let _ = self.state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            let phase = match word & MASK { PENDING_TRAINING => TRAINING, PENDING_WAITING => WAITING, _ => return None };
+            (self.resets.load(Ordering::Acquire) == 0).then_some((word & !MASK) | phase)
+        });
+    }
+
+    pub fn observe(&self) -> Observation {
+        let destruction = self.destructions.load(Ordering::Acquire);
+        let word = self.state.load(Ordering::Acquire);
+        let retiring = matches!(word & MASK, RETIRING | RETIRING_DESTROYED);
+        Observation(word, retiring.then_some(destruction))
+    }
+
+    pub fn current(&self) -> Option<Session> { Observation(self.state.load(Ordering::Acquire), None).session() }
 
     pub fn owns(&self, session: Session) -> bool {
-        self.0.load(Ordering::Acquire) == session.0
+        self.state.load(Ordering::Acquire) == session.0
+    }
+
+    /// A retiring session can still return its own native fields during synchronous end dispatch.
+    pub fn retiring(&self, owner: Session) -> bool { self.retiring_word(owner).is_some() }
+
+    fn retiring_word(&self, owner: Session) -> Option<u64> {
+        let word = self.state.load(Ordering::Acquire);
+        let identity = word & !DATA;
+        let retiring = (owner.0 & !MASK).wrapping_add(GENERATION) | RETIRING;
+        (identity == retiring || identity == (retiring | 1)).then_some(word)
+    }
+
+    /// A separately verified surviving object may be returned during P1 destruction, but a
+    /// positively initialized replacement P1 ends that old object's scene lifetime.
+    pub fn retiring_before_replacement(&self, owner: Session) -> bool {
+        self.retiring_word(owner).is_some_and(|word| word & REPLACED_PLAYER == 0)
+    }
+
+    /// This departure can hand a borrowed fighter field back before admitting another owner.
+    pub fn retiring_without_destruction(&self, owner: Session) -> bool {
+        let retiring = (owner.0 & !MASK).wrapping_add(GENERATION) | RETIRING;
+        self.state.load(Ordering::Acquire) == retiring
+    }
+
+    /// A callback already using this owner can finish a hand-back after a mode-only close.
+    /// Another admission, or the P1 destructor even at the same address, changes the word.
+    pub fn closed_without_destruction(&self, owner: Session) -> bool {
+        self.state.load(Ordering::Acquire) == (owner.0 & !MASK).wrapping_add(GENERATION)
     }
 
     fn change(&self, from: Observation, phase: u64) -> Option<u64> {
         let next = (from.0 & !MASK).wrapping_add(GENERATION) | phase;
-        self.0.compare_exchange(from.0, next, Ordering::AcqRel, Ordering::Acquire).ok().map(|_| next)
+        self.state.compare_exchange(from.0, next, Ordering::AcqRel, Ordering::Acquire).ok().map(|_| next)
     }
 
     /// Called by a poll or fighter callback. After the P1 destructor a poll can
@@ -81,36 +155,67 @@ impl PracticeClock {
     /// initialization allows another admission.
     pub fn sample(&self, before: Observation, eligible: Option<Scene>, player_present: bool, initialized: bool) -> Option<Departure> {
         let phase = before.0 & MASK;
-        if phase & RETIRING != 0 { return None; }
         let desired = match eligible.filter(|_| player_present) {
             Some(Scene::Training) => TRAINING,
             Some(Scene::Lobby) => WAITING,
             None => CLOSED,
         };
+        if phase == RETIRING || phase == (RETIRING | 1) {
+            // Only the P1-init callback can admit a queued scene. A gap or destructor cancels
+            // that admission, but cannot make the previous P1's scene objects eligible again.
+            let seen = before.0 & QUEUED_SCENE;
+            let next = if initialized { desired << 3 } else if seen == desired << 3 { seen } else { 0 };
+            let replaced = if initialized { REPLACED_PLAYER } else { before.0 & REPLACED_PLAYER };
+            if next | replaced != before.0 & DATA {
+                let base = before.0 & !(DATA | MASK);
+                let _ = self.state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+                    if before.1.is_some_and(|d| self.destructions.load(Ordering::Acquire) != d) { return None; }
+                    if word == before.0 { return Some((word & !DATA) | next | replaced); }
+                    // End dispatch finished during the on-init's native reads. Only the same completed
+                    // departure and the very same unbroken P1 lifetime may finish that admission.
+                    if initialized && before.1.is_some() && (word == base || word == (base | DESTROYED)) {
+                        return Some(match desired {
+                            TRAINING => base | PENDING_TRAINING, WAITING => base | PENDING_WAITING,
+                            _ => word.wrapping_add(GENERATION),
+                        });
+                    }
+                    None
+                });
+                self.admit_pending();
+            }
+            return None;
+        }
         if phase == desired { return None; }
         if before.session().is_some() {
             return self.end(before, CLOSED);
         }
-        if phase != DESTROYED || desired == CLOSED || initialized {
+        if phase == DESTROYED && desired != CLOSED && !initialized { return None; }
+        let pending = if desired == TRAINING { PENDING_TRAINING } else { PENDING_WAITING };
+        if desired == CLOSED || self.resets.load(Ordering::Acquire) == 0 {
             self.change(before, desired);
+        } else {
+            if phase != pending { self.change(before, pending); }
+            // The last reset may have dropped between testing the count and recording this initialization.
+            self.admit_pending();
         }
         None
     }
 
     pub fn player_destroyed(&self) -> Option<Departure> {
+        self.destructions.fetch_add(1, Ordering::AcqRel);
         // A poll can open or close admission concurrently. Reapply destruction
         // to the word it published; no other thread's progress is required.
-        let previous = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+        let previous = self.state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
             let phase = word & MASK;
-            if phase == DESTROYED { return None; }
+            if phase == DESTROYED { return Some((word & !MASK).wrapping_add(GENERATION) | DESTROYED); }
             // A concurrent end still owns the cleanup. Setting its tombstone
             // must not release the barrier before that cleanup completes.
-            if phase == RETIRING { return Some(word | 1); }
-            if phase == (RETIRING | 1) { return None; }
-            let phase = if Observation(word).session().is_some() { RETIRING | 1 } else { DESTROYED };
+            if phase == RETIRING { return Some((word & !QUEUED_SCENE) | 1); }
+            if phase == (RETIRING | 1) { return (word & QUEUED_SCENE != 0).then_some(word & !QUEUED_SCENE); }
+            let phase = if Observation(word, None).session().is_some() { RETIRING | 1 } else { DESTROYED };
             Some((word & !MASK).wrapping_add(GENERATION) | phase)
         }).ok()?;
-        Observation(previous).session().map(|owner| Departure {
+        Observation(previous, None).session().map(|owner| Departure {
             owner,
             retiring: (previous & !MASK).wrapping_add(GENERATION) | RETIRING | 1,
             next: DESTROYED,
@@ -124,10 +229,23 @@ impl PracticeClock {
 
     pub fn finish(&self, departure: Departure) {
         let base = departure.retiring & !MASK;
-        let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
-            if word == (base | RETIRING | 1) { return Some(base | DESTROYED); }
-            (word == departure.retiring).then_some(base | departure.next)
+        let _ = self.state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            let identity = word & !DATA;
+            if identity != departure.retiring && identity != (base | RETIRING | 1) { return None; }
+            let phase = match (word & QUEUED_SCENE) >> 3 {
+                TRAINING => PENDING_TRAINING,
+                WAITING => PENDING_WAITING,
+                _ if identity == (base | RETIRING | 1) => DESTROYED,
+                _ => departure.next,
+            };
+            // After a positively seen replacement disappears, a model-only close must not
+            // certify the original fighter for a deferred actor or scene-object handback.
+            let base = if matches!(phase, CLOSED | DESTROYED) && word & REPLACED_PLAYER != 0 {
+                base.wrapping_add(GENERATION)
+            } else { base };
+            Some(base | phase)
         });
+        self.admit_pending();
     }
 }
 
@@ -149,17 +267,53 @@ impl Request {
         });
     }
 
-    pub fn post_if_empty(&self, clock: &PracticeClock, origin: Session, value: u8) {
-        let packed = origin.0 | (u64::from(value) << 3);
+    /// Retain the highest-priority request posted by this practice.
+    pub fn post_max(&self, clock: &PracticeClock, origin: Session, value: u8) {
         let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
-            (clock.owns(origin) && (word & !DATA) != origin.0).then_some(packed)
+            let previous = if word & !DATA == origin.0 { ((word & DATA) >> 3) as u8 } else { 0 };
+            clock.owns(origin).then_some(origin.0 | (u64::from(value.max(previous)) << 3))
         });
     }
 
+    pub fn post_if_empty(&self, clock: &PracticeClock, origin: Session, value: u8) {
+        self.claim_if_empty(clock, origin, value);
+    }
+
+    pub fn claim_if_empty(&self, clock: &PracticeClock, origin: Session, value: u8) -> bool {
+        let packed = origin.0 | (u64::from(value) << 3);
+        self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            (clock.owns(origin) && (word & !DATA) != origin.0).then_some(packed)
+        }).is_ok()
+    }
+
     pub fn peek(&self, clock: &PracticeClock) -> Option<u8> {
+        self.stamped(clock).map(|(_, value)| value)
+    }
+
+    pub fn peek_for(&self, clock: &PracticeClock, owner: Session) -> Option<u8> {
+        self.stamped(clock).and_then(|(issued, value)| (issued == owner).then_some(value))
+    }
+
+    fn stamped(&self, clock: &PracticeClock) -> Option<(Session, u8)> {
         let word = self.0.load(Ordering::Acquire);
         let origin = clock.current()?;
-        (origin.0 == word & !DATA).then_some(((word & DATA) >> 3) as u8)
+        (origin.0 == word & !DATA).then_some((origin, ((word & DATA) >> 3) as u8))
+    }
+
+    /// A native recheck must return the issuer of the observed command, even if a new practice
+    /// installed a visually identical command while the native predicate was running.
+    pub fn live_owner(&self, clock: &PracticeClock, receipt: impl FnOnce() -> Option<Session>) -> Option<Session> {
+        let (owner, _) = self.stamped(clock)?;
+        (receipt() == Some(owner) && clock.owns(owner)).then_some(owner)
+    }
+
+    /// Change an existing request only while the same origin still owns it; return the preceding data.
+    pub fn update(&self, clock: &PracticeClock, origin: Session, edit: impl Fn(u8) -> u8) -> Option<u8> {
+        let previous = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            if word & !DATA != origin.0 || !clock.owns(origin) { return None; }
+            Some(origin.0 | (u64::from(edit(((word & DATA) >> 3) as u8)) << 3))
+        }).ok()?;
+        Some(((previous & DATA) >> 3) as u8)
     }
 
     pub fn take_if(&self, clock: &PracticeClock, accept: impl FnOnce(u8) -> bool) -> Option<u8> {
@@ -169,6 +323,11 @@ impl Request {
         if origin.0 != word & !DATA || !accept(value) { return None; }
         self.0.compare_exchange(word, 0, Ordering::AcqRel, Ordering::Acquire).ok()?;
         clock.owns(origin).then_some(value)
+    }
+
+    /// Consume only the command issued for this callback, even if another session has already posted.
+    pub fn take_for(&self, clock: &PracticeClock, owner: Session) -> Option<u8> {
+        self.take_if(clock, |_| clock.owns(owner))
     }
 
     pub fn take(&self, clock: &PracticeClock) -> Option<u8> { self.take_if(clock, |_| true) }
@@ -184,6 +343,36 @@ impl Request {
 impl Default for Request {
     fn default() -> Self { Self::new() }
 }
+
+/// The recorder's latest HUD transition and its full playback duration. Only
+/// publishers hold a short model dispatch guard; they never borrow the HUD queue.
+pub struct PhaseNotice { owner: AtomicU64, event: AtomicU64 }
+
+impl PhaseNotice {
+    pub const fn new() -> Self { Self { owner: AtomicU64::new(0), event: AtomicU64::new(0) } }
+
+    pub fn post(&self, clock: &PracticeClock, origin: Session, phase: u8, length: u16, force: bool) {
+        let Some(_dispatch) = clock.reset_dispatch(origin) else { return };
+        let fields = u64::from(phase) | (u64::from(length) << 8);
+        let new_owner = self.owner.load(Ordering::Acquire) != origin.serial();
+        let notify = !(new_owner && phase == 0 && !force);
+        let _ = self.event.fetch_update(Ordering::AcqRel, Ordering::Acquire, |old| {
+            (new_owner || force || old & 0xff_ffff != fields)
+                .then(|| (old & !0x1ff_ffff).wrapping_add(1 << 25) | (u64::from(notify) << 24) | fields)
+        });
+        // The first value for B is installed before any reader can see ownership B.
+        // A publisher for A must leave its dispatch before B can be admitted.
+        self.owner.store(origin.serial(), Ordering::Release);
+    }
+
+    pub fn latest(&self, clock: &PracticeClock, origin: Session) -> Option<(u64, u8, u16, bool)> {
+        if self.owner.load(Ordering::Acquire) != origin.serial() { return None; }
+        let event = self.event.load(Ordering::Acquire);
+        clock.owns(origin).then_some((event, event as u8, (event >> 8) as u16, event & (1 << 24) != 0))
+    }
+}
+
+impl Default for PhaseNotice { fn default() -> Self { Self::new() } }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activity {

@@ -170,6 +170,15 @@ impl Phase {
             Phase::Idle => None,
         }
     }
+
+    /// Replace the recording header on a transition. Playback follows the actual visible clip length.
+    pub fn replace_notice(self, queue: &mut super::notify::Queue, playback_frames: u16) {
+        queue.clear_header(NOTICE_HEADER);
+        if let Some((body, color)) = self.notice() {
+            let length = if self == Self::Playback { playback_frames } else { 60 };
+            queue.post_static(NOTICE_HEADER, body, length, color);
+        }
+    }
 }
 
 /// The header every recorder notice carries; the recorder clears it before it posts the next phase.
@@ -367,6 +376,30 @@ const fn phase_of(mode: Mode, possession: Possession) -> Phase {
 }
 
 impl CpuRoleDrive {
+    pub(crate) const STANDBY: u8 = LOCKOUT_FRAMES as u8 + 1;
+    pub(crate) const RECORDING: u8 = Self::STANDBY + 1;
+
+    /// The host publishes this small state together with the issuing practice; the latest
+    /// complete controller sample has its own word. Zero denotes an inactive drive.
+    pub(crate) const fn state(&self) -> u8 {
+        match self.mode {
+            Mode::Pause => self.lockout as u8,
+            Mode::Record if matches!(self.possession, Possession::Standby) => Self::STANDBY,
+            Mode::Record => Self::RECORDING,
+            Mode::None => 0,
+        }
+    }
+
+    pub(crate) const fn resume(state: u8, live: MappedInputs) -> Self {
+        let (mode, possession, lockout) = match state {
+            Self::STANDBY => (Mode::Record, Possession::Standby, 0),
+            Self::RECORDING => (Mode::Record, Possession::Cpu, 0),
+            1..Self::STANDBY => (Mode::Pause, Possession::Lockout, state as u16),
+            _ => (Mode::None, Possession::Player, 0),
+        };
+        Self { mode, possession, lockout, live }
+    }
+
     pub const fn idle() -> Self {
         Self { mode: Mode::None, possession: Possession::Player, lockout: 0, live: MappedInputs::NEUTRAL }
     }
@@ -436,6 +469,7 @@ impl CpuRoleDrive {
         let mut out = ControlOut { write: None, hold_cliff_timer: false };
         match self.mode {
             Mode::Pause => {
+                out.write = Some(Inject::NEUTRAL);
                 out.hold_cliff_timer = true;
                 self.lockout = self.lockout.saturating_sub(1);
                 if self.lockout == 0 {

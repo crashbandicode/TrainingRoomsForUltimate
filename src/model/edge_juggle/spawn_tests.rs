@@ -106,8 +106,8 @@ fn spawn_05_non_live_trap_term_yields_original() {
     let runtime = include_str!("../../runtime/features/cpu.rs");
     let hook = runtime.split_once("pub unsafe fn cpu_transition_term_hook(").unwrap().1;
     let hook = hook.split_once("\n}\n").unwrap().0;
-    let inactive = hook.find("if super::edge_juggle::trap_inactive(accessor)").expect("non-Live trap gate");
-    let normal = hook.find("role_of(accessor)").unwrap();
+    let inactive = hook.find("super::edge_juggle::trap_inactive(accessor)").expect("non-Live trap gate");
+    let normal = hook.find("owner.role()").unwrap();
     assert!(inactive < normal);
     assert!(hook[inactive..normal].contains("return original;"));
 }
@@ -191,18 +191,58 @@ fn spawn_09_reach_is_cleared_before_primary_frame_lock() {
     let runtime = include_str!("../../runtime/features/edge_juggle.rs");
     let frame = runtime.split_once("pub unsafe fn frame(").unwrap().1.split_once("\n}\n").unwrap().0;
     let primary = frame.find("natives::module_accessor(0).filter(").unwrap();
-    let clear = frame.find("TRAP_REACH.store(0, Ordering::Release);").unwrap();
+    let clear = frame.find("TRAP_REACH.clear_for(origin);").unwrap();
     let lock = frame.find("ENGINE.try_lock()").unwrap();
     assert!(primary < clear && clear < lock);
-    let nonzero: Vec<_> = runtime.lines().filter(|line| line.contains("TRAP_REACH.store(") && !line.contains("store(0,")).collect();
+    let nonzero: Vec<_> = runtime.lines().filter(|line| line.contains("TRAP_REACH.post(")).collect();
     assert_eq!(nonzero.len(), 1);
     let executor = runtime.split_once("unsafe fn execute_placement_step(").unwrap().1.split_once("\n    }\n").unwrap().0;
     let reach = executor.split_once("PlacementAction::Reach => {").unwrap().1.split_once("\n            }").unwrap().0;
     assert!(reach.contains(nonzero[0].trim()));
+    assert!(reach.contains("TRAP_REACH.post(&scene::PRACTICE, origin, toward as u8);"));
+    assert!(runtime.contains("TRAP_REACH.peek_for(&scene::PRACTICE, origin)? as i8"));
+    assert!(runtime.contains("TRAP_LIVE.post(&scene::PRACTICE, origin, u8::from("));
+    assert!(runtime.contains("TRAP_LIVE.peek_for(&scene::PRACTICE, origin) == Some(1)"));
+    assert!(include_str!("../../runtime/features/recorder.rs").contains("edge_juggle::reach_pad(session, buttons)"));
     let wizard = frame.split_once("if let Some(wizard) = &mut run.wizard {").unwrap().1
-        .split_once("\n    if preview.take()").unwrap().0;
+        .split_once("\n    if pair_live() && preview.take()").unwrap().0;
     let round = frame.split_once("if run.rounds.phase == Phase::Place {").unwrap().1
         .split_once("\n    } else {").unwrap().0;
     assert_eq!(wizard.matches("execute_placement_step(").count(), 1);
+    assert!(wizard.contains("point, true, &pair_live, &sleep);"));
     assert_eq!(round.matches("execute_placement_step(").count(), 1);
+    assert!(round.contains("point, false, &pair_live, &sleep);"));
+}
+
+#[test]
+fn an_old_edge_pair_cannot_set_or_clear_the_next_practices_reach_or_live_phase() {
+    use crate::model::scene::{Scene, session::{PracticeClock, Request}};
+    let clock = PracticeClock::new();
+    let reach = Request::new();
+    let live = Request::new();
+    let open = || {
+        clock.sample(clock.observe(), Some(Scene::Training), true, true);
+        clock.current().unwrap()
+    };
+    let first = open();
+    let pair_was_live = clock.owns(first);
+    let end = clock.player_destroyed().unwrap();
+    reach.clear_for(first);
+    live.clear_for(first);
+    clock.finish(end);
+    let next = open();
+    assert!(pair_was_live);
+    reach.post(&clock, first, (-1_i8) as u8);
+    live.post(&clock, first, 1);
+    assert_eq!((reach.peek_for(&clock, next), live.peek_for(&clock, next)), (None, None));
+    reach.post(&clock, next, 1);
+    live.post(&clock, next, 1);
+    reach.post(&clock, first, (-1_i8) as u8);
+    live.post(&clock, first, 0);
+    reach.clear_for(first);
+    live.clear_for(first);
+    assert_eq!((reach.peek_for(&clock, first), live.peek_for(&clock, first)), (None, None));
+    assert_eq!((reach.peek_for(&clock, next), live.peek_for(&clock, next)), (Some(1), Some(1)));
+    reach.clear_for(next);
+    assert_eq!((reach.peek_for(&clock, next), live.peek_for(&clock, next)), (None, Some(1)));
 }

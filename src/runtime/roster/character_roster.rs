@@ -19,7 +19,7 @@ use crate::runtime::compat::common::{
     input::{Buttons, MappedInputs},
     menu,
 };
-use crate::runtime::lobby::training::{self, lobby};
+use crate::runtime::{lobby::training::{self, lobby}, scene};
 use crate::engine::swap::character_forms::{
     configured_forms, cycle_position, next_cycle, next_from_original, partner_preference,
     picked_forms, refresh_partner_forms, EntryState, Forms, PresentedReceipt, Rebuild,
@@ -272,7 +272,10 @@ fn resolve_form_palette(role: Role, look: FighterLook, inherited: u8) -> Option<
 const RECORDING_BUSY: &str = "Finish recording or playback before swapping";
 
 fn recording_blocks(owner: Requester) -> bool {
-    crate::model::state::costume_restore::recording_blocks_swap(owner.owns_reload(), crate::engine::rr_host::roster_occupied())
+    use crate::engine::rr_host;
+    let occupied = rr_host::roster_occupied();
+    let taking = rr_host::taking();
+    crate::model::state::costume_restore::recording_blocks_swap(owner.owns_reload(taking), occupied || taking)
 }
 
 fn state_blocks_roster(restores_costume: bool) -> bool {
@@ -965,10 +968,15 @@ fn request_cpu_kind_with(kind: u32, enqueue_fighter: impl FnOnce(TrioFighter) ->
 /// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied
 /// without the CPU Character receipt and never persisted as the user's choice.
 pub fn request_practice_cpu(look: FighterLook) -> bool {
+    crate::runtime::scene::receipt().is_some_and(|session| request_practice_cpu_in(session, look))
+}
+
+pub fn request_practice_cpu_in(session: crate::runtime::scene::Session, look: FighterLook) -> bool {
     if state_for(Role::Cpu).lock().pending.is_some() {
         return false;
     }
-    matches!(queue_owned(Role::Cpu, Selection::Direct(look), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)
+    matches!(queue_admitted_with(Role::Cpu, Selection::Direct(look), false, false, Requester::Practice,
+        || setting(&MENU), || scope(Role::Cpu).filter(|s| s.session == session)), Admission::Accepted | Admission::Superseded)
 }
 
 /// The caller supplies the live CPU kind and its checked accessor on the game thread.
@@ -982,10 +990,12 @@ pub(crate) unsafe fn observed_practice_cpu(kind: u32, accessor: usize) -> Option
 }
 
 /// Restore the checked palette from a state; either role can request a one-off load.
-pub(in crate::runtime) fn request_saved_costume(player: bool, kind: u32, costume: u8) -> bool {
+pub(in crate::runtime) fn request_saved_costume(origin: crate::runtime::scene::Session, player: bool, kind: u32, costume: u8) -> bool {
     let Some(pick) = FighterLook::exact(kind, costume) else { return false; };
     let role = if player { Role::Player } else { Role::Cpu };
-    matches!(queue_owned(role, Selection::Direct(pick), false, true, Requester::SavedCostume), Admission::Accepted | Admission::Superseded)
+    let admitted = queue_admitted_with(role, Selection::Direct(pick), false, true, Requester::SavedCostume,
+        || setting(&MENU), || scope(role).filter(|scope| scope.session == origin));
+    matches!(admitted, Admission::Accepted | Admission::Superseded)
 }
 
 pub(in crate::runtime) fn saved_costume_pending(player: bool) -> bool {
@@ -1200,48 +1210,139 @@ unsafe fn ready_kind(entry: *const u8, owner: u32) -> Option<u32> {
 
 /// Borrow the outgoing pose only within the qualified visible loader callback.
 /// All ordinary/exact-Mii reloads share this preflight; parked sources do not.
-unsafe fn capture_reload_pose(entry: *mut u8, owner: u32) -> Option<native_reload_pose::ReloadPose> {
+unsafe fn capture_reload_pose(origin: scene::Session, entry: *mut u8, owner: u32) -> Option<OwnedReloadPose> {
     use smash::app::{lua_bind::{PostureModule, StatusModule}, BattleObjectModuleAccessor};
     use smash::lib::lua_const::{FIGHTER_STATUS_KIND_DEAD, FIGHTER_STATUS_KIND_REBIRTH,
         FIGHTER_STATUS_KIND_ENTRY, FIGHTER_STATUS_KIND_STANDBY};
-    native_reload_pose::capture(BASE.load(Ordering::Acquire), entry as usize, owner, |module| {
+    let owned = ReloadOwner::capture(origin, entry, owner)?;
+    let pose = native_reload_pose::capture(BASE.load(Ordering::Acquire), entry as usize, owner, |module| {
+        if module != owned.accessor || !owned.live() { return None; }
         let module = module as *mut BattleObjectModuleAccessor;
         let status = StatusModule::status_kind(module);
-        if !crate::runtime::compat::common::is_ready_go()
-            || [*FIGHTER_STATUS_KIND_DEAD, *FIGHTER_STATUS_KIND_REBIRTH,
-                *FIGHTER_STATUS_KIND_ENTRY, *FIGHTER_STATUS_KIND_STANDBY].contains(&status)
+        if !owned.live() { return None; }
+        let ready = crate::runtime::compat::common::is_ready_go();
+        if !owned.live() { return None; }
+        if !ready || [*FIGHTER_STATUS_KIND_DEAD, *FIGHTER_STATUS_KIND_REBIRTH,
+            *FIGHTER_STATUS_KIND_ENTRY, *FIGHTER_STATUS_KIND_STANDBY].contains(&status)
         {
             return Some(native_reload_pose::SpawnPose::Native);
         }
         let position = PostureModule::pos(module);
-        if position.is_null() { return None; }
-        Some(native_reload_pose::SpawnPose::Current(
-            [(*position).x, (*position).y, (*position).z], PostureModule::lr(module)))
-    })
+        if !owned.live() || position.is_null() { return None; }
+        let position = [(*position).x, (*position).y, (*position).z];
+        let facing = PostureModule::lr(module);
+        owned.live().then_some(native_reload_pose::SpawnPose::Current(position, facing))
+    })?;
+    Some(OwnedReloadPose { owned, pose })
+}
+
+/// The visible callback and the outgoing active cell, carried until native dispatch.
+#[derive(Clone, Copy)]
+struct ReloadOwner {
+    origin: scene::Session,
+    mode: Option<game_mode::Mode>,
+    owner: u32,
+    entry: *mut u8,
+    index: usize,
+    actor: *const u8,
+    object_id: u32,
+    accessor: usize,
+    information: usize,
+}
+
+impl ReloadOwner {
+    #[inline(never)]
+    unsafe fn capture(origin: scene::Session, entry: *mut u8, owner: u32) -> Option<Self> {
+        let mode = game_mode::current();
+        if scene::receipt() != Some(origin) || native_source::entry(owner) != Some(entry.cast_const())
+            || !scene::PRACTICE.owns(origin)
+        { return None; }
+        let index = read::<u8>(entry, 0x5918) as usize;
+        if index >= 3 || index >= read::<u32>(entry, 0x14) as usize { return None; }
+        let actor = read::<*const u8>(entry, 0x4160 + index * 8);
+        if !aligned(actor) || read::<usize>(actor, 0) != BASE.load(Ordering::Acquire) + 0x4f80210 {
+            return None;
+        }
+        let object_id = read::<u32>(actor, 8);
+        let accessor = read::<usize>(actor, 0x20);
+        let information = read::<usize>(entry, 0xf8);
+        let owned = Self { origin, mode, owner, entry, index, actor, object_id, accessor, information };
+        (aligned(accessor as *const u8) && aligned(information as *const u8) && owned.bound()).then_some(owned)
+    }
+
+    /// Only raw fields, after the current entry has been proved by the manager or by the locked Mii map.
+    unsafe fn bound(self) -> bool {
+        scene::PRACTICE.owns(self.origin) && read::<u32>(self.entry, 0xe0) == self.owner
+            && read::<usize>(self.entry, 0xf8) == self.information
+            && read::<u8>(self.entry, 0x5918) as usize == self.index
+            && read::<*const u8>(self.entry, 0x4160 + self.index * 8) == self.actor
+            && read::<u32>(self.actor, 8) == self.object_id
+            && read::<usize>(self.actor, 0x20) == self.accessor
+    }
+
+    /// Native G may wait across a mode transition ahead of the practice clock.
+    /// Under G, prove the original raw mode and binding without another game call.
+    unsafe fn bound_in_mode(self, install: InstallToken) -> bool {
+        self.mode.is_some() && game_mode::current() == self.mode && INSTALL.owns(install) && self.bound()
+    }
+
+    #[inline(never)]
+    unsafe fn live(self) -> bool {
+        scene::receipt() == Some(self.origin) && native_source::entry(self.owner) == Some(self.entry.cast_const())
+            && scene::receipt() == Some(self.origin) && self.bound()
+    }
+
+    unsafe fn permits(self, install: InstallToken) -> bool {
+        INSTALL.owns(install) && self.live() && INSTALL.owns(install)
+    }
+}
+
+struct OwnedReloadPose {
+    owned: ReloadOwner,
+    pose: native_reload_pose::ReloadPose,
 }
 
 /// Same callback and entry as preflight, INSTALL owned, no intervening retirement.
 /// Stage before native teardown so its asynchronous constructor sees this pose.
 unsafe fn reload_at_pose(
     base: usize,
-    entry: *mut u8,
     descriptor: &native_fighter_install::Descriptor,
-    pose: native_reload_pose::ReloadPose,
+    pose: OwnedReloadPose,
     costume: Option<u8>,
-) {
-    // A Reload destroys only the native window: detached bank groups go first.
-    let owner = read(entry, 0xe0);
-    if costume.is_some() {
-        body_bank::before_costume_reload(entry);
+    install: InstallToken,
+) -> bool {
+    if !prepare_visible_reload(pose.owned, install, costume.is_some()) { return false; }
+    body_bank::retire_for_canonical(pose.owned.entry, descriptor.bytes());
+    issue_visible_reload(base, descriptor, pose, costume, install)
+}
+
+unsafe fn prepare_visible_reload(owned: ReloadOwner, install: InstallToken, costume: bool) -> bool {
+    let live = || owned.permits(install);
+    if !live() { return false; }
+    if costume {
+        body_bank::before_costume_reload(owned.entry, &live);
     } else {
-        body_bank::before_reload(entry);
+        body_bank::before_reload(owned.entry, &live);
     }
+    live()
+}
+
+/// After the final native re-resolution, the costume and pose stores have no callbacks before INSTALL.
+unsafe fn issue_visible_reload(
+    base: usize,
+    descriptor: &native_fighter_install::Descriptor,
+    pose: OwnedReloadPose,
+    costume: Option<u8>,
+    install: InstallToken,
+) -> bool {
+    let OwnedReloadPose { owned, pose } = pose;
+    if !owned.permits(install) { return false; }
     if let Some(costume) = costume {
-        crate::runtime::roster::presentation::publish_costume(base, owner, costume);
+        crate::runtime::roster::presentation::publish_costume(base, owned.owner, costume);
     }
-    body_bank::retire_for_canonical(entry, descriptor.bytes());
     pose.stage();
-    native_fighter_install::install(base, entry, descriptor, native_fighter_install::Flags::Reload);
+    native_fighter_install::install(base, owned.entry, descriptor, native_fighter_install::Flags::Reload);
+    true
 }
 
 unsafe fn ready_forms(entry: *const u8, owner: u32) -> Option<(Forms, u32)> {
@@ -1365,24 +1466,27 @@ unsafe fn service(ctx: &ServiceEntryContext, entry: *mut u8) {
         return;
     }
     let owner = read::<u32>(entry, 0xe0);
-    body_bank::service(entry, owner);
-    sources::service(ctx, entry, owner);
+    let origin = crate::runtime::scene::receipt();
+    body_bank::service(entry, owner, origin);
+    sources::service(origin, ctx, entry, owner);
     mii_hud_portrait::service(entry, owner);
     republish_after_rebuild(entry, owner);
-    service_body(entry,owner,ctx.caller_lr());
-}
-
-unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     if !matches!(owner, 0 | 1 | 4) {
         return;
     }
-    let role = if owner == 0 { Role::Player } else { Role::Cpu };
     mii_catalog_request::service();
     mii_auto_init::service(entry,owner);
     mii_replay::service(entry,owner);
-    if mii_ordinary_player::service(entry,owner){return;}
-    if mii_ordinary_cpu::service(entry,owner){return;}
-    if mii_saved_alpha::service(entry,owner){return;}
+    if mii_ordinary_player::service(origin,entry,owner){return;}
+    if mii_ordinary_cpu::service(origin,entry,owner){return;}
+    if mii_saved_alpha::service(origin,entry,owner){return;}
+    service_body(origin,entry,owner,ctx.caller_lr());
+}
+
+// The ordinary roster's local snapshots must not sit under the Mii install/service frames.
+#[inline(never)]
+unsafe fn service_body(origin:Option<scene::Session>,entry:*mut u8,owner:u32,_caller_lr:usize) {
+    let role = if owner == 0 { Role::Player } else { Role::Cpu };
     let active = state_for(role).lock().active;
     if let Some(mut active) = active {
         if active.entry != entry as usize || active.scope.owner != owner {
@@ -1593,13 +1697,15 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         }
         return;
     };
-    if request.scope.owner != owner || request.entry != entry as usize {
+    if request.scope.owner != owner || request.entry != entry as usize || origin != Some(request.scope.session) {
         return;
     }
+    let current_scope = scope(role);
     let mut state = state_for(role).lock();
+    if state.pending != Some(request) || !scene::PRACTICE.owns(request.scope.session) { return; }
     let refresh = matches!(request.selection, Selection::RefreshPartners);
     let user_request = !request.restoring && request.requester.user_choice();
-    if request.epoch != state.epoch || scope(role) != Some(request.scope) || !admitted(role.enabled(), request.once, refresh) {
+    if request.epoch != state.epoch || current_scope != Some(request.scope) || !admitted(role.enabled(), request.once, refresh) {
         state.pending = None;
         clip_dropped(role, request.selection, user_request);
         trace!("[CharacterRoster] dropped stale request at native boundary");
@@ -1707,7 +1813,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         );
         return;
     }
-    let Some(pose) = capture_reload_pose(entry, owner) else {
+    let Some(pose) = capture_reload_pose(request.scope.session, entry, owner) else {
         drop(state);
         notify(role, "Character swap unavailable: current position not ready".into());
         clip_dropped(role, request.selection, user_request);
@@ -1724,8 +1830,9 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     drop(state);
     let mut wait = request.reload_wait;
     let room = body_bank::reload_room(owner, descriptor.bytes(), outgoing.bytes(), &mut wait);
+    if !pose.owned.live() { return; }
     let mut state = state_for(role).lock();
-    if state.pending != Some(request) || state.epoch != request.epoch { return; }
+    if state.pending != Some(request) || state.epoch != request.epoch || !scene::PRACTICE.owns(request.scope.session) { return; }
     request.reload_wait = wait;
     let costume_write = match room {
         Ok((ReloadRoom::Fits, write)) => { state.pending = None; write }
@@ -1778,17 +1885,28 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     REBUILT[role as usize].store(false, Ordering::Release);
     state.active = Some(active);
     drop(state);
-    clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), saved_costume);
+    let owned = pose.owned;
+    if owned.permits(install_token) {
+        clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), saved_costume);
+    }
     trace!("[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}",
         owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);
     if owner == 0 {
-        mii_ordinary_player::begin_generic(entry, install_token, descriptor.bytes());
+        mii_ordinary_player::begin_generic(owned, install_token, descriptor.bytes());
     }
     if role == Role::Cpu {
-        mii_ordinary_cpu::begin_generic(entry, install_token, descriptor.bytes());
+        mii_ordinary_cpu::begin_generic(owned, install_token, descriptor.bytes());
     }
     let base = BASE.load(Ordering::Acquire);
-    reload_at_pose(base, entry, &descriptor, pose, costume_write);
+    if !reload_at_pose(base, &descriptor, pose, costume_write, install_token) {
+        let mut state = state_for(role).lock();
+        if state.active.is_some_and(|current| current.install == install_token) { state.active = None; }
+        drop(state);
+        mii_ordinary_player::cancel_generic(install_token);
+        mii_ordinary_cpu::cancel_generic(install_token);
+        if scene::PRACTICE.owns(owned.origin) { clip_dropped(role, request.selection, user_request); }
+        finish_install(install_token, "visible roster retired before native reload");
+    }
 }
 
 /// Called before native entry destruction, while that argument is still owned.
@@ -1797,8 +1915,11 @@ pub unsafe fn on_destroy(entry: *const u8) {
         return;
     }
     let owner = read::<u32>(entry, 0xe0);
-    if crate::runtime::scene::receipt().is_some() {
-        crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);
+    // The numeric role, entry lease and roster consumers below all belong to this destruction.
+    // A P1 on-init during native handback is retained and admitted after the full tail returns.
+    let _destructor = (owner == 0).then(|| crate::runtime::scene::PRACTICE.destructor_dispatch());
+    if let Some(origin) = crate::runtime::scene::receipt() {
+        crate::model::lra_reset::RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(owner);
     }
     // R3-1: revoke both body registrations before body-bank/nested destruction.
     training::practice::entry_departed(entry as usize, owner);
@@ -2071,8 +2192,33 @@ struct PortraitEvent {
 /// later portrait service are both the 650010 entry callback, so a deferred
 /// refresh uses that same callback and does not hop threads.
 unsafe fn refresh_hud(entry: *const u8, owner: u32, kind: u32) {
+    let Some(origin) = crate::runtime::scene::receipt() else { return; };
+    refresh_hud_in(origin, entry, owner, kind);
+}
+
+/// Resolve the dispatch table from the live singleton rather than reusing the saved dispatcher pointer.
+unsafe fn hud_dispatcher(symbol: usize) -> Option<*mut u8> {
+    let fighter_manager = std::ptr::read_volatile(symbol as *const *mut u8);
+    if !aligned(fighter_manager) { return None; }
+    let manager = read::<*mut u8>(fighter_manager, 0);
+    aligned(manager).then_some(manager)
+}
+
+unsafe fn return_hud_dispatch_depth(
+    origin: crate::runtime::scene::Session, symbol: usize, manager: *mut u8, depth: u32,
+) -> bool {
+    if !crate::runtime::scene::can_return_in_mode(origin) || hud_dispatcher(symbol) != Some(manager)
+        || read::<u32>(manager, 0x18) != depth + 1
+    {
+        return false;
+    }
+    crate::engine::seams::native_fields::write_unchecked(manager as usize, 0x18, depth);
+    true
+}
+
+unsafe fn refresh_hud_in(origin: crate::runtime::scene::Session, entry: *const u8, owner: u32, kind: u32) {
     let role = if owner == 0 { Role::Player } else { Role::Cpu };
-    let current_scope = scope(role);
+    let current_scope = scope(role).filter(|s| s.session == origin);
     let waiting_cpu = owner == 4 && current_scope.is_some_and(|s| s.owner == owner);
     let ordinary = owner <= 3 && current_scope.is_some_and(|s| s.mode == 0x04040000);
     if !ordinary && !waiting_cpu {
@@ -2095,25 +2241,9 @@ unsafe fn refresh_hud(entry: *const u8, owner: u32, kind: u32) {
         );
         return;
     }
-    let fighter_manager = std::ptr::read_volatile(symbol as *const *mut u8);
-    if !aligned(fighter_manager) {
-        trace!(
-            "[CharacterRoster] HUD skipped: fighter_manager=0x{:x}",
-            fighter_manager as usize
-        );
-        return;
-    }
-    // The exported singleton is the FighterManager, whose first field points
-    // to the event dispatcher. Native65617c/656194 perform these two loads.
-    // The dispatch count/lists/depth belong to that second object.
-    let manager = read::<*mut u8>(fighter_manager, 0);
-    if !aligned(manager) {
-        trace!(
-            "[CharacterRoster] HUD skipped: manager=0x{:x}",
-            manager as usize
-        );
-        return;
-    }
+    // Native65617c/656194 resolve the dispatcher through the FighterManager.
+    let Some(manager) = hud_dispatcher(symbol) else { return };
+    let live = || crate::runtime::scene::receipt() == Some(origin) && hud_dispatcher(symbol) == Some(manager);
     let list_count = read::<u32>(manager, 0);
     if list_count <= 0x1d {
         trace!(
@@ -2157,11 +2287,12 @@ unsafe fn refresh_hud(entry: *const u8, owner: u32, kind: u32) {
         trace!("[CharacterRoster] HUD skipped: invalid dispatch depth");
         return;
     }
+    if !live() { return; }
     crate::engine::seams::native_fields::write_unchecked(manager as usize, 0x18, depth + 1);
     let mut node = read::<*const u8>(sentinel, 0);
     let mut delivered = 0;
     let mut visited = 0;
-    while node != sentinel && aligned(node) && visited < 64 {
+    while node != sentinel && aligned(node) && visited < 64 && live() {
         visited += 1;
         let listener = read::<*mut u8>(node, 0x10);
         if aligned(listener) {
@@ -2180,23 +2311,24 @@ unsafe fn refresh_hud(entry: *const u8, owner: u32, kind: u32) {
             && read::<usize>((base + 0x5063320) as *const u8, 0x18) == base + 0x1378ad0
         {
             if waiting_cpu {
-                refresh_waiting_icon(listener, owner, kind, base);
+                refresh_waiting_icon(origin, listener, owner, kind, base);
             } else {
                 let invoke: unsafe extern "C" fn(*mut u8, *const PortraitEvent) =
                     std::mem::transmute(base + 0x1378ad0);
                 let hud = pointer_chain(base as *const u8, &[0x52c3420, 8, 0])
                     .map_or(0, |root| root as usize);
                 native_hud_refresh::without_roster_animation(hud, owner, || {
-                    invoke(listener, &event);
+                    if live() { invoke(listener, &event); }
                 });
             }
             delivered += 1;
         }
+        if !live() { break; }
         node = read::<*const u8>(node, 0);
     }
-    let remaining = read::<u32>(manager, 0x18) - 1;
-    crate::engine::seams::native_fields::write_unchecked(manager as usize, 0x18, remaining);
-    if remaining == 0 && read::<u32>(manager, 0x1c) != 0 {
+    if return_hud_dispatch_depth(origin, symbol, manager, depth)
+        && depth == 0 && live() && read::<u32>(manager, 0x1c) != 0
+    {
         let flush: unsafe extern "C" fn(*mut u8) = std::mem::transmute(base + 0x37ae770);
         flush(manager);
     }
@@ -2248,8 +2380,8 @@ pub(crate) unsafe fn trace_event_listeners(label: &str, event_type: u32) {
 /// Waiting HUD construction at 14ede24 uses the same eight-record presentation
 /// table as ordinary Training, with a distinct inner vtable. Check that fresh
 /// registry-owned object before admitting CPU4; never cache a pane or HUD pointer.
-unsafe fn refresh_waiting_icon(listener: *const u8, owner: u32, kind: u32, base: usize) {
-    match waiting_icon(listener, owner, kind, base) {
+unsafe fn refresh_waiting_icon(origin: crate::runtime::scene::Session, listener: *const u8, owner: u32, kind: u32, base: usize) {
+    match waiting_icon_in(listener, owner, kind, base, || crate::runtime::scene::receipt() == Some(origin)) {
         Ok(costume) => trace!(
             "[CharacterRoster] waiting icon owner={} kind=0x{:x} refreshed=true costume={}",
             owner,
@@ -2295,8 +2427,8 @@ pub(crate) unsafe fn waiting_cpu_card() -> Option<*mut skyline::nn::ui2d::Pane> 
 /// ordinary swaps. Resolve the registered listener and generation-checked pane
 /// now; never use a saved UI address during departure. Success retires its native
 /// texture override, allowing the portrait batch to be destroyed afterward.
-pub(super) unsafe fn restore_waiting_kind_icon(base: usize, kind: u32) -> bool {
-    waiting_icon_source(base).is_some_and(|(listener, _)| waiting_icon(listener, 4, kind, base).is_ok())
+pub(super) unsafe fn restore_waiting_kind_icon(origin: crate::runtime::scene::Session, base: usize, kind: u32) -> bool {
+    waiting_icon_source(base).is_some_and(|(listener, _)| waiting_icon_in(listener, 4, kind, base, || crate::runtime::scene::can_return_to(origin)).is_ok())
 }
 
 /// F-HUD-c readback for `[Hud] readback … icon=` (diag): CPU4's bound waiting icon against the icon its body's own
@@ -2407,7 +2539,11 @@ unsafe fn waiting_partner_icon(
     }
     let handle = [base + 0x5063bc0, context as usize, read::<u32>(root, 0xba0) as usize];
     let valid: unsafe extern "C" fn(*const usize) -> bool = std::mem::transmute(base + 0x138b6c0);
-    if !valid(handle.as_ptr()) {
+    if !valid(handle.as_ptr())
+        || pointer_chain(base as *const u8, &[0x52c3420, 8, 0]) != Some(root)
+        || read::<*const u8>(root, 0xb98) != context
+        || read::<u32>(root, 0xba0) as usize != handle[2]
+    {
         return None;
     }
     let view = pointer_chain(context, &[0])?;
@@ -2455,7 +2591,7 @@ unsafe fn waiting_partner_icon(
 /// then `0x3778b80`), at the costume the entry's bodies wear (F-HUD-c): the CPU row's colour `E[4]+0x19`, the byte the
 /// entry allocation hands the descriptor (`0x14ec1f8–0x14ec204` → `R+0x64`) and Training's portrait setter `0x13639d0`
 /// reads (`crate::engine::swap::swap_model::presentation`). Returns the costume bound.
-unsafe fn waiting_icon(listener: *const u8, owner: u32, kind: u32, base: usize) -> Result<u32, &'static str> {
+unsafe fn waiting_icon_in(listener: *const u8, owner: u32, kind: u32, base: usize, permitted: impl Fn() -> bool) -> Result<u32, &'static str> {
     use crate::engine::swap::swap_model::presentation as model;
     let (icon, ui) = waiting_partner_icon(listener, owner, base, true).ok_or("waiting card unavailable")?;
     let costume = model::waiting_icon_costume(kind, row_colour(base, owner));
@@ -2470,6 +2606,8 @@ unsafe fn waiting_icon(listener: *const u8, owner: u32, kind: u32, base: usize) 
     let assign: unsafe extern "C" fn(*const u8, *const u8) = std::mem::transmute(base + 0x3778b80);
     // Only the texture binding changes; partner descriptor, damage and CSS
     // stay native. Native setter retains/releases the texture reference.
+    // restriction: native-request-owner
+    if !permitted() { return Err("waiting card unavailable"); }
     assign(icon, image);
     Ok(costume)
 }
@@ -2504,31 +2642,66 @@ unsafe fn row_colour(base: usize, owner: u32) -> u32 {
 // These are the local/online waiting HUD's resource-registration callbacks,
 // before its native load barrier and pane construction. Append small stock icons
 // to that same owned loader so swaps need no asynchronous UI work or saved panes.
+static WAITING_ICON_CONSTRUCTOR: AtomicU64 = AtomicU64::new(0);
+
+struct WaitingIconLoader {
+    constructor: u64,
+    generation: u64,
+    mode: crate::runtime::lobby::game_mode::Mode,
+    context: *const u8,
+    loader: *const u8,
+}
+
+impl WaitingIconLoader {
+    unsafe fn capture(context: *const u8) -> Option<Self> {
+        use crate::runtime::lobby::game_mode;
+        // Either verified constructor supersedes an interrupted registration, even
+        // before P1 or when the next constructor reuses the same two addresses.
+        let constructor = WAITING_ICON_CONSTRUCTOR.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        let generation = scene::PRACTICE.observe().generation();
+        let mode = game_mode::current()?;
+        let loader = waiting_icon_loader(context)?;
+        Some(Self { constructor, generation, mode, context, loader })
+    }
+
+    unsafe fn live(&self) -> bool {
+        use crate::runtime::lobby::game_mode;
+        WAITING_ICON_CONSTRUCTOR.load(Ordering::Acquire) == self.constructor
+            && scene::PRACTICE.observe().generation() == self.generation
+            && game_mode::current() == Some(self.mode)
+            && waiting_icon_loader(self.context) == Some(self.loader)
+    }
+}
+
+unsafe fn waiting_icon_loader(context: *const u8) -> Option<*const u8> {
+    pointer_chain(context, &[0x50, 0, 8, 0, 0xcd0, 0x28])
+}
+
 #[skyline::hook(offset = 0x13cdc00)]
 unsafe fn load_local_waiting_icons(context: *const u8) {
+    let owner = WaitingIconLoader::capture(context);
     original!()(context);
-    preload_waiting_icons(context);
+    if let Some(owner) = owner { preload_waiting_icons(owner); }
 }
 
 #[skyline::hook(offset = 0x13d0360)]
 unsafe fn load_online_waiting_icons(context: *const u8) {
+    let owner = WaitingIconLoader::capture(context);
     original!()(context);
-    preload_waiting_icons(context);
+    if let Some(owner) = owner { preload_waiting_icons(owner); }
 }
 
-unsafe fn preload_waiting_icons(context: *const u8) {
+unsafe fn preload_waiting_icons(owner: WaitingIconLoader) {
     // Settings are loaded before waiting entry. The practice menu cannot open
     // while Lobby Practice is off; enabling it takes effect on the next entry.
-    // Check the persisted setting here, not scene/UI readiness: this callback
-    // runs before the waiting HUD's native loading barrier and pane creation.
+    // The persisted setting is available before P1, the waiting HUD's native
+    // load barrier and pane creation.
     if setting(&MENU).lobby_practice != OnOff::ON {
         trace!("[CharacterRoster] waiting icon preload skipped: Lobby Practice off");
         return;
     }
-    let Some(loader) = pointer_chain(context, &[0x50, 0, 8, 0, 0xcd0, 0x28]) else {
-        trace!("[CharacterRoster] waiting icon preload skipped: no native loader");
-        return;
-    };
+    if !owner.live() { return; }
+    let loader = owner.loader;
     let base = BASE.load(Ordering::Acquire);
     let request: unsafe extern "C" fn(*const u8, *const u64, i64, u32) =
         std::mem::transmute(base + 0x323c4e0);
@@ -2540,8 +2713,10 @@ unsafe fn preload_waiting_icons(context: *const u8) {
         let costume = model::waiting_icon_costume(fighter.kind(), cpu_costume);
         let colours = if TrioFighter::supports_form(fighter.kind()) { 0..=7 } else { costume..=costume };
         for colour in colours {
+            if !owner.live() { return; }
             let hash = fighter_picture_hash(base, fighter.kind(), colour, 0);
             if hash & 0xffffffffff != 0 {
+                if !owner.live() { return; }
                 request(loader, &hash, i64::from(read::<i32>(loader, 0x70)), read(loader, 0x68));
                 count += 1;
             }

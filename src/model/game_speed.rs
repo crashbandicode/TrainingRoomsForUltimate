@@ -570,23 +570,24 @@ pub fn fresh_table() -> [u8; table::SIZE] {
 
 /// Take the first slot not in use as `{1, divisor}` and set dirty, in the order the game's apply takes its own
 /// (`.155bba4` in_use, `.155bbb0` divisor, `.155bbb4` dirty). `None` when every slot is in use (nothing is written).
-pub fn take(table: &mut (impl Bytes + ?Sized), divisor: u8) -> Option<u8> {
+pub fn take(table: &mut (impl Bytes + ?Sized), divisor: u8) -> Option<(u8, u8)> {
     let slot = (0..table::SLOTS).find(|slot| table.get(table::SLOTS_AT + 2 * slot) == 0)?;
+    let original = table.get(table::SLOTS_AT + 2 * slot + 1);
     table.set(table::SLOTS_AT + 2 * slot, 1);
     table.set(table::SLOTS_AT + 2 * slot + 1, divisor);
     table.set(table::DIRTY_AT, 1);
-    Some(slot as u8)
+    Some((slot as u8, original))
 }
 
 /// Free `slot` as the game's apply frees its own (`{0, 1}` and dirty), only while it still holds `{1, divisor}`: a slot
 /// the game has since freed or reused is left alone. Returns whether it wrote.
-pub fn free(table: &mut (impl Bytes + ?Sized), slot: u8, divisor: u8) -> bool {
+pub fn free(table: &mut (impl Bytes + ?Sized), slot: u8, divisor: u8, original: u8) -> bool {
     let at = table::SLOTS_AT + 2 * usize::from(slot);
     if usize::from(slot) >= table::SLOTS || table.get(at) != 1 || table.get(at + 1) != divisor {
         return false;
     }
     table.set(at, 0);
-    table.set(at + 1, 1);
+    table.set(at + 1, original);
     table.set(table::DIRTY_AT, 1);
     true
 }
@@ -641,13 +642,26 @@ pub enum LobbyStep {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LobbySlot {
     held: Option<Held>,
+    original_divisor: u8,
+    owner: Option<super::scene::session::Session>,
     /// The held slot is 2/3's: `pace` rewrites its divisor, and `step` keeps it whatever divisor it holds.
     paced: bool,
 }
 
 impl LobbySlot {
     pub const fn new() -> Self {
-        Self { held: None, paced: false }
+        Self { held: None, original_divisor: 1, owner: None, paced: false }
+    }
+
+    pub fn owner(&self) -> Option<super::scene::session::Session> { self.owner }
+
+    /// Changing session invalidates the old native slot even when its address and divisor match.
+    pub fn bind(&mut self, owner: Option<super::scene::session::Session>) {
+        if self.owner != owner {
+            self.held = None;
+            self.paced = false;
+            self.owner = owner;
+        }
     }
 
     pub const fn held(&self) -> Option<Held> {
@@ -680,7 +694,8 @@ impl LobbySlot {
         }
         let (Some((divisor, paced)), Some(table)) = (slot, bytes) else { return LobbyStep::Nothing };
         match take(table, divisor) {
-            Some(slot) => {
+            Some((slot, original)) => {
+                self.original_divisor = original;
                 let held = Held { table: now.table, slot, divisor };
                 self.held = Some(held);
                 self.paced = paced;
@@ -718,7 +733,7 @@ impl LobbySlot {
     pub fn release(&mut self, table_now: usize, bytes: Option<&mut dyn Bytes>) -> LobbyStep {
         self.paced = false;
         let Some(held) = self.held.take() else { return LobbyStep::Nothing };
-        let freed = table_now != 0 && table_now == held.table && bytes.is_some_and(|table| free(table, held.slot, held.divisor));
+        let freed = table_now != 0 && table_now == held.table && bytes.is_some_and(|table| free(table, held.slot, held.divisor, self.original_divisor));
         if freed {
             LobbyStep::Freed(held)
         } else {
