@@ -3870,7 +3870,7 @@
    "dest": "src/model/macro_ui/macro_panel.rs",
    "crate": "tui",
    "src_sha256": "1b6e698f679029bc6fa83ff9cd43756302bd939debaad2d3eeeacd10fb166da1",
-   "dest_sha256": "f6cec89eeda304b545fab6f7a2a793c9f4a7966dccdb737ca63dd1df9f8d2793",
+   "dest_sha256": "8d628215e13bde63728ea25106488b57a30ed8ac3b9ae6c52b39ef982f0519ea",
    "edits": [
     {
      "old": "    /// Facing, status, and frames for one playback. Empty when the fighter is not ready.\n    pub fn copy_playback(",
@@ -5050,6 +5050,31 @@
      "reason": "Integrate editor fix with saved set-ups",
      "old": "use {crate::engine::compat::grid::NX_SUBMENU_COLUMNS, crate::engine::compat::grid::NX_SUBMENU_ROWS};\n\nmod fighter;\npub use fighter::{gate as fighter_gate, Choice as FighterChoice, Gate as FighterGate, Origin as FighterOrigin};\nuse crate::model::recording_menu::ViewRole;\n\nconst PAGE: usize = NX_SUBMENU_ROWS * NX_SUBMENU_COLUMNS;\n",
      "new": "use {crate::engine::compat::grid::NX_SUBMENU_COLUMNS, crate::engine::compat::grid::NX_SUBMENU_ROWS};\n\nmod fighter;\npub use fighter::{gate as fighter_gate, Choice as FighterChoice, ClipAsk, Gate as FighterGate, Origin as FighterOrigin, Roles as FighterRoles, Side as FighterSide};\nuse crate::model::recording_menu::ViewRole;\n\nconst PAGE: usize = NX_SUBMENU_ROWS * NX_SUBMENU_COLUMNS;\n"
+    },
+    {
+     "reason": "Check the file, library and clip question owners and keep naming with its keyboard",
+     "old": "        let mut ui = MacroUi::new();\n        assert!(ui.open_clip_fighter_prompt(8, ask.clone()));\n        assert_eq!(ui.fighter_prompt(), Some((FighterOrigin::Clip, 8)));\n        for _ in 0..3 { ui.on_pad(Pad::Down); }\n        assert!(matches!(ui.on_pad(Pad::Confirm), Effect::ClipFighter(Some(FighterRoles { player: true, cpu: true }))));\n        assert!(!ui.is_open());\n        assert!(ui.open_clip_fighter_prompt(9, ask));\n",
+     "new": "        let mut ui = MacroUi::new();\n        assert!(ui.open_clip_fighter_prompt(8, ask.clone()));\n        assert_eq!(ui.fighter_prompt(), Some((FighterOrigin::Clip, 8)));\n        for answer in [\"None\", \"Just P1\", \"Just CPU\"] {\n            assert_eq!(ui.bridge_question(), Some((\"fighter.clip\", answer)));\n            ui.on_pad(Pad::Down);\n        }\n        assert_eq!(ui.bridge_question(), Some((\"fighter.clip\", \"Both\")));\n        assert!(matches!(ui.on_pad(Pad::Confirm), Effect::ClipFighter(Some(FighterRoles { player: true, cpu: true }))));\n        assert!(!ui.is_open());\n        assert!(ui.open_clip_fighter_prompt(9, ask));\n"
+    },
+    {
+     "reason": "Check the file, library and clip question owners and keep naming with its keyboard",
+     "old": "        assert_eq!(id, \"id1\");\n    }\n\n    fn mismatch_prompts_and_keep_plays_the_same_inputs_on_the_current_cpu() {\n        let mut ui = MacroUi::new();\n        ui.commit_loaded(\"kept\".into(), sample(Placement::default()), Some(0x08)).unwrap();\n",
+     "new": "        assert_eq!(id, \"id1\");\n    }\n\n    #[test]\n    fn named_and_combo_questions_own_the_open_panel_without_a_clip() {\n        use crate::model::flow::{model_takes_presses, next, Phase, Seen, Step};\n\n        for origin in [FighterOrigin::Named, FighterOrigin::Combo] {\n            let mut ui = MacroUi::new();\n            let key = if origin == FighterOrigin::Named {\n                pick(&mut ui);\n                ui.offer_load(\"id1\".into(), sample(Placement::default()), context(0x12, false, true)).unwrap();\n                \"fighter.named\"\n            } else {\n                assert!(ui.open_fighter_prompt_for(origin, ViewRole::Player, 4, \"Mario\".into(), \"Luigi\".into()));\n                \"fighter.combo\"\n            };\n            let seen = Seen { menu_open: true, panel_visible: ui.is_open(), prompt_visible: ui.fighter_prompt().is_some(), ..Seen::default() };\n            let (phase, step) = next(Phase::Panel, seen);\n            assert_eq!((phase, step), (Phase::Panel, Step::Nothing));\n            assert!(!model_takes_presses(true, false, phase, false));\n            assert_eq!(ui.view().unwrap().title, \"Fighter Mismatch\");\n            assert_eq!(ui.bridge_question(), Some((key, \"keep\")));\n            ui.on_pad(Pad::Down);\n            assert_eq!(ui.bridge_question(), Some((key, \"switch\")));\n            ui.on_pad(Pad::Back);\n            assert!(ui.fighter_prompt().is_none());\n            assert_eq!(ui.bridge_question(), None);\n        }\n    }\n\n    fn mismatch_prompts_and_keep_plays_the_same_inputs_on_the_current_cpu() {\n        let mut ui = MacroUi::new();\n        ui.commit_loaded(\"kept\".into(), sample(Placement::default()), Some(0x08)).unwrap();\n"
+    },
+    {
+     "reason": "Check the file, library and clip question owners and keep naming with its keyboard",
+     "old": "        ui.offer_name(NameContext { token, title: \"Name chain\" }, \"\", \"\");\n        assert!(ui.is_open());\n        assert_eq!(ui.external_name_token(), Some(token));\n        assert_eq!(name_step(true, true, true), NameStep::Nothing);\n        ui.on_pad(Pad::Back);\n        assert!(!ui.is_open());\n",
+     "new": "        ui.offer_name(NameContext { token, title: \"Name chain\" }, \"\", \"\");\n        assert!(ui.is_open());\n        assert_eq!(ui.external_name_token(), Some(token));\n        let open_file = crate::model::flow::Seen { menu_open: true, panel_visible: ui.is_open(),\n            prompt_visible: ui.fighter_prompt().is_some(), ..Default::default() };\n        use crate::model::flow::{next, Phase, Step};\n        assert_eq!(next(Phase::Menu, open_file), (Phase::Menu, Step::Nothing));\n        assert_eq!(ui.bridge_question(), None, \"the page's keyboard owns its draft\");\n        assert_eq!(name_step(true, true, true), NameStep::Nothing);\n        ui.on_pad(Pad::Back);\n        assert!(!ui.is_open());\n"
+    },
+    {
+     "reason": "Expose the current shared question and its selected answer through tr.menu",
+     "old": "    pub fn fighter_prompt(&self) -> Option<(FighterOrigin, u64)> {\n        match &self.screen {\n            Screen::Fighter(screen) => Some((screen.prompt.origin(), screen.prompt.revision())),\n            _ => None,\n        }\n    }\n",
+     "new": "    pub fn fighter_prompt(&self) -> Option<(FighterOrigin, u64)> {\n        match &self.screen {\n            Screen::Fighter(screen) => Some((screen.prompt.origin(), screen.prompt.revision())),\n            _ => None,\n        }\n    }\n\n    /// Identity and highlighted answer of this layer's question, read together.\n    pub fn bridge_question(&self) -> Option<(&'static str, &'static str)> {\n        match &self.screen {\n            Screen::Fighter(screen) => Some(screen.prompt.bridge_question()),\n            _ => None,\n        }\n    }\n"
+    },
+    {
+     "reason": "Expose the current shared question and its selected answer through tr.menu",
+     "old": "        true\n    }\n\n    /// Prompt for a caller that keeps its own candidate, such as a chosen combo ([`Effect::ComboFighter`]).\n    /// `side` plays the inputs and `current_label` is its fighter. Refused while another panel is open.\n    pub fn open_fighter_prompt_for(\n",
+     "new": "        true\n    }\n\n    /// The recording worker owns macro, chain and file-drill answers.\n    pub fn open_recording_question(&mut self, side: ViewRole, recorded: String, current: String) -> bool {\n        self.open_fighter_prompt_for(FighterOrigin::Recording, side, 0, recorded, current)\n    }\n\n    /// Prompt for a caller that keeps its own candidate, such as a chosen combo ([`Effect::ComboFighter`]).\n    /// `side` plays the inputs and `current_label` is its fighter. Refused while another panel is open.\n    pub fn open_fighter_prompt_for(\n"
     }
    ]
   },
@@ -5058,7 +5083,7 @@
    "dest": "src/model/macro_ui/macro_panel/fighter.rs",
    "crate": "tui",
    "src_sha256": "1a4e2da3199c28c0d66ad424b2d6cbdb38b9e9ed283e529dfbc8e29e01b50f69",
-   "dest_sha256": "90b968cb07a4db19084917ce9c67f0c57f01ac2d73621115e9f19ae5c98cabbd",
+   "dest_sha256": "50fae221ec1abb919077b3d174d796784b1b13f947f97d4c332195c52a862b15",
    "edits": [
     {
      "old": "            Pad::Extra => {}",
@@ -5205,6 +5230,11 @@
      "reason": "Integrate editor fix with saved set-ups",
      "old": "    Switch,\n}\n\n/// Which selection owns the prompt. The runtime routes the result by origin.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Origin {\n",
      "new": "    Switch,\n}\n\n/// The roles the clip editor's question switches to the capture's fighters. Neither is \"None\".\n#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub struct Roles { pub player: bool, pub cpu: bool }\n\n/// One role of the clip editor's question: the capture's fighter for it, and the fighter it has now.\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Side { pub role: ViewRole, pub recorded: String, pub current: String }\n\n/// The clip editor's question. `plays`: the role the macro is made for (the role in view) and the selected track's\n/// fighter. `other`: the other role and the capture's other fighter, only when that role's fighter differs from it too.\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ClipAsk { pub plays: Side, pub other: Option<Side> }\n\n/// Which selection owns the prompt. The runtime routes the result by origin.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Origin {\n"
+    },
+    {
+     "reason": "Expose the current shared question and its selected answer through tr.menu",
+     "old": "        if cpu { rows.push((\"Just CPU\", Roles { player: false, cpu: true })); }\n        if player && cpu { rows.push((\"Both\", Roles { player: true, cpu: true })); }\n        rows\n    }\n\n    pub fn origin(&self) -> Origin {\n",
+     "new": "        if cpu { rows.push((\"Just CPU\", Roles { player: false, cpu: true })); }\n        if player && cpu { rows.push((\"Both\", Roles { player: true, cpu: true })); }\n        rows\n    }\n\n    /// The bridge reads the same highlighted answer as Confirm, including the role-specific clip rows.\n    pub fn bridge_question(&self) -> (&'static str, &'static str) {\n        let kind = match self.origin {\n            Origin::Named => \"fighter.named\",\n            Origin::Combo => \"fighter.combo\",\n            Origin::Recording => \"fighter.recording\",\n            Origin::Clip => return (\"fighter.clip\", self.clip_rows()[self.cursor].0),\n        };\n        (kind, match self.choice() { Choice::Keep => \"keep\", Choice::Switch => \"switch\" })\n    }\n\n    pub fn origin(&self) -> Origin {\n"
     }
    ]
   },
@@ -5380,7 +5410,7 @@
    "dest": "src/runtime/macros/named_macros.rs",
    "crate": "root",
    "src_sha256": "737474479d5f05b064ab645d850ceb189cad3943097ae4fdb5fc74d2fcda0809",
-   "dest_sha256": "f240082112c86b9940b62653024f21dbe9bf0e3280f61be9a753d789d5ef3b74",
+   "dest_sha256": "c73930b6238bd6ff8a0216612351a424ed52e08adc1f67ebdf4505e1ad2c2661",
    "edits": [
     {
      "old": "use training_mod_sync::*;",
@@ -6518,6 +6548,16 @@
      "old": "pub fn suspended() -> bool",
      "new": "static END_DUE: AtomicBool = AtomicBool::new(false);\n\npub(crate) fn end_practice() {\n    END_DUE.store(true, Ordering::Release);\n    SESSION_GENERATION.fetch_add(1, Ordering::AcqRel);\n    crate::runtime::ui::worker::wake();\n}\n\npub fn suspended() -> bool",
      "reason": "Practice-session ownership, decision 2026-12-06."
+    },
+    {
+     "reason": "Expose the current shared question and its selected answer through tr.menu",
+     "old": "/// The shared Fighter Mismatch question is up (any origin). With the menu closed the worker draws it alone (`flow::Phase::Prompt`).\npub fn fighter_prompt_up() -> bool {\n    !suspended() && (FRAME_QUESTION.load(Ordering::Acquire) || lock_read(&UI).fighter_prompt().is_some())\n}\n\npub fn panel_view() -> Option<View> {\n",
+     "new": "/// The shared Fighter Mismatch question is up (any origin). With the menu closed the worker draws it alone (`flow::Phase::Prompt`).\npub fn fighter_prompt_up() -> bool {\n    !suspended() && (FRAME_QUESTION.load(Ordering::Acquire) || lock_read(&UI).fighter_prompt().is_some())\n}\n\npub fn bridge_question() -> Option<(&'static str, &'static str)> {\n    if suspended() { return None; }\n    lock_read(&UI).bridge_question()\n}\n\npub fn panel_view() -> Option<View> {\n"
+    },
+    {
+     "reason": "Expose the current shared question and its selected answer through tr.menu",
+     "old": "}\n\n/// Open the shared Fighter Mismatch screen for a recording, a combo drill, or a chain's macro 1, played by `side`.\npub fn open_recording_fighter_prompt(origin: FighterOrigin, side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {\n    *lock_write(&RECORDING_FIGHTER) = None;\n    let opened = lock_write(&UI).open_fighter_prompt_for(origin, side, 0, recorded, current);\n    if opened { assign(&menu::MENU_RECEIVED_INPUT, true); }\n    opened\n}\n",
+     "new": "}\n\n/// Open the shared Fighter Mismatch screen for a recording, a combo drill, or a chain's macro 1, played by `side`.\npub fn open_recording_fighter_prompt(side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {\n    *lock_write(&RECORDING_FIGHTER) = None;\n    let opened = lock_write(&UI).open_recording_question(side, recorded, current);\n    if opened { assign(&menu::MENU_RECEIVED_INPUT, true); }\n    opened\n}\n"
     }
    ]
   },

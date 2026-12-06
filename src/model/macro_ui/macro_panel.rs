@@ -1448,6 +1448,11 @@ mod tests {
         ui.offer_name(NameContext { token, title: "Name chain" }, "", "");
         assert!(ui.is_open());
         assert_eq!(ui.external_name_token(), Some(token));
+        let open_file = crate::model::flow::Seen { menu_open: true, panel_visible: ui.is_open(),
+            prompt_visible: ui.fighter_prompt().is_some(), ..Default::default() };
+        use crate::model::flow::{next, Phase, Step};
+        assert_eq!(next(Phase::Menu, open_file), (Phase::Menu, Step::Nothing));
+        assert_eq!(ui.bridge_question(), None, "the page's keyboard owns its draft");
         assert_eq!(name_step(true, true, true), NameStep::Nothing);
         ui.on_pad(Pad::Back);
         assert!(!ui.is_open());
