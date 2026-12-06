@@ -464,6 +464,8 @@ fn character_resource_requests_check_the_producer_receipt_at_ordinary_exact_and_
         "scene::receipt() != Some(origin)", "Descriptor::copy_from", "scene::receipt() != Some(origin)", "native_fighter_install::install("]);
     in_order(include_str!("../src/runtime/mii/mii_managed_helper.rs"), "unsafe fn install(", &[
         "t.source == source && current(t)", "scene::receipt() != Some(origin)", "native_fighter_install::install("]);
+    in_order(include_str!("../src/runtime/mii/mii_managed_helper.rs"), "unsafe fn prequeue(", &[
+        "scene::receipt() != Some(track.origin)", "native::publication(", "final_registry_for(", "scene::receipt() == Some(t.origin)", "publication.write()"]);
     let capacity = include_str!("../src/runtime/roster/native_source_capacity.rs");
     in_order(capacity, "unsafe fn create_at(", &["compare_exchange(0", "scene::receipt() != Some(origin)", "summon(slot)"]);
     in_order(capacity, "unsafe fn create_reusing(", &["claim_state(index)", "scene::receipt() == Some(origin)", "summon(slot)"]);

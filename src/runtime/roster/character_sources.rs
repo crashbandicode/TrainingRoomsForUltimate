@@ -304,8 +304,8 @@ fn give_back_candidate(state: &State, slot: usize) -> Option<(crate::engine::pre
     if !state.capacities[index].origin.is_some_and(|s| scene::PRACTICE.owns(s)) || !state.book.is_current(epoch) || value.entry == 0 || value.entry_destroyed || value.owner_retired {
         return None;
     }
-    let source = state.sources[slot].filter(|source| state.book.is_current(source.token.epoch())
-        && source.token.entry() == NativeEntry(value.entry as u64))?;
+    let source = state.sources[slot].filter(|source| Some(source.origin) == state.capacities[index].origin
+        && state.book.is_current(source.token.epoch()) && source.token.entry() == NativeEntry(value.entry as u64))?;
     let ready = state.book.phase(slot) == Ok(Phase::Ready) && source.install.is_none();
     let leased = state.leases.iter().flatten().any(|live| live.source == source.token);
     let requested = state.wants.iter().flatten().any(|want| want.kind == source.kind);
@@ -2656,7 +2656,7 @@ unsafe fn service_load(origin: Session, ctx: &ServiceEntryContext, entry: *mut u
         drop(registry);
     }
     if let Some(prepared)=mii_prepared {
-        if let Err(reason)=super::mii_managed_helper::bind(prepared,load,install) {
+        if let Err(reason)=super::mii_managed_helper::bind(origin,prepared,load,install) {
             drop(state);
             crate::engine::compat::logging::diagnostic(format_args!("[MiiHelper] bind refused; INSTALL retained source={:?} reason={}",load.source(),reason));
             return;

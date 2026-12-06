@@ -17512,7 +17512,7 @@
    "dest": "src/runtime/roster/character_sources.rs",
    "crate": "root",
    "src_sha256": "6c3fe37031f02ee3c3891943600223546804839ee1ee6af103346710f4fb1514",
-   "dest_sha256": "83efba2548e3eff6f9e766d4be63c7f5195534acc8b429326ac34de058978658",
+   "dest_sha256": "f554064d8d6e78d2e31a009b67d2409d7afea20dc89c2685f5bab090823b8878",
    "edits": [
     {
      "delete_from": "/// Skip plugin automations for an owned helper body.",
@@ -20450,6 +20450,16 @@
      "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
      "old": "};\nuse crate::engine::swap::source_lifetime::{Phase, SourceKey};\nuse skyline::hooks::InlineCtx;\nuse super::native_service::ServiceEntryContext;\nuse smash::app::{self, lua_bind::*, sv_battle_object};\nuse smash::lib::lua_const::*;\n",
      "new": "};\nuse crate::engine::swap::source_lifetime::{Phase, SourceKey};\nuse skyline::hooks::InlineCtx;\nuse crate::runtime::scene::{self, Session};\nuse super::native_service::ServiceEntryContext;\nuse smash::app::{self, lua_bind::*, sv_battle_object};\nuse smash::lib::lua_const::*;\n"
+    },
+    {
+     "reason": "Bind deferred Mii helper publication to the originating source request.",
+     "old": "        drop(registry);\n    }\n    if let Some(prepared)=mii_prepared {\n        if let Err(reason)=super::mii_managed_helper::bind(prepared,load,install) {\n            drop(state);\n            crate::engine::compat::logging::diagnostic(format_args!(\"[MiiHelper] bind refused; INSTALL retained source={:?} reason={}\",load.source(),reason));\n            return;\n",
+     "new": "        drop(registry);\n    }\n    if let Some(prepared)=mii_prepared {\n        if let Err(reason)=super::mii_managed_helper::bind(origin,prepared,load,install) {\n            drop(state);\n            crate::engine::compat::logging::diagnostic(format_args!(\"[MiiHelper] bind refused; INSTALL retained source={:?} reason={}\",load.source(),reason));\n            return;\n"
+    },
+    {
+     "reason": "Bind deferred Mii helper publication to the originating source request.",
+     "old": "    if !state.capacities[index].origin.is_some_and(|s| scene::PRACTICE.owns(s)) || !state.book.is_current(epoch) || value.entry == 0 || value.entry_destroyed || value.owner_retired {\n        return None;\n    }\n    let source = state.sources[slot].filter(|source| state.book.is_current(source.token.epoch())\n        && source.token.entry() == NativeEntry(value.entry as u64))?;\n    let ready = state.book.phase(slot) == Ok(Phase::Ready) && source.install.is_none();\n    let leased = state.leases.iter().flatten().any(|live| live.source == source.token);\n    let requested = state.wants.iter().flatten().any(|want| want.kind == source.kind);\n",
+     "new": "    if !state.capacities[index].origin.is_some_and(|s| scene::PRACTICE.owns(s)) || !state.book.is_current(epoch) || value.entry == 0 || value.entry_destroyed || value.owner_retired {\n        return None;\n    }\n    let source = state.sources[slot].filter(|source| Some(source.origin) == state.capacities[index].origin\n        && state.book.is_current(source.token.epoch()) && source.token.entry() == NativeEntry(value.entry as u64))?;\n    let ready = state.book.phase(slot) == Ok(Phase::Ready) && source.install.is_none();\n    let leased = state.leases.iter().flatten().any(|live| live.source == source.token);\n    let requested = state.wants.iter().flatten().any(|want| want.kind == source.kind);\n"
     }
    ]
   },
@@ -26942,7 +26952,7 @@
    "dest": "src/runtime/mii/mii_managed_helper.rs",
    "crate": "root",
    "src_sha256": "74e3d167129750c664730eff4934668ebced97ef8a374e430c63fb1d46b8a9ed",
-   "dest_sha256": "f3744b970b8b89fe8cbe7ab7468fe652125d9b5ee2d5a4e1174c61c896f4c877",
+   "dest_sha256": "2d0db8674fb263b432547c38643da37ddfe84847c8001f286e302b2cff8f22b8",
    "edits": [
     {
      "old": "use std::sync::{Arc, Mutex};",
@@ -27198,6 +27208,41 @@
      "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
      "old": "        original_index: t.data.before.index,\n    }\n}\npub(super) unsafe fn install(source: SourceToken) -> bool {\n    let descriptor = {\n        let s = STATE.lock();\n        let Some(t) = s\n",
      "new": "        original_index: t.data.before.index,\n    }\n}\npub(super) unsafe fn install(origin: crate::runtime::scene::Session, source: SourceToken) -> Option<bool> {\n    let descriptor = {\n        let s = STATE.lock();\n        let Some(t) = s\n"
+    },
+    {
+     "reason": "Bind deferred Mii helper publication to the originating source request.",
+     "old": "            Some(t.install),\n            Some(t.source),\n        )?;\n        publication.write();\n        let published = t.gate.publish(t.ticket, 6);\n        debug_assert!(published);\n",
+     "new": "            Some(t.install),\n            Some(t.source),\n        )?;\n        check(crate::runtime::scene::receipt() == Some(t.origin), \"helper practice ended\")?;\n        publication.write();\n        let published = t.gate.publish(t.ticket, 6);\n        debug_assert!(published);\n"
+    },
+    {
+     "reason": "Bind deferred Mii helper publication to the originating source request.",
+     "old": "        };\n        t.clone()\n    };\n    let mut evidence = None;\n    let result = (|| {\n        // The gate's configure-skip writer (U5) runs for the ordinary CPU/Player tracks only.\n",
+     "new": "        };\n        t.clone()\n    };\n    if crate::runtime::scene::receipt() != Some(track.origin) { return false; }\n    let mut evidence = None;\n    let result = (|| {\n        // The gate's configure-skip writer (U5) runs for the ordinary CPU/Player tracks only.\n"
+    },
+    {
+     "reason": "Bind deferred Mii helper publication to the originating source request.",
+     "old": "        .as_mut()\n        .filter(|t| t.ticket.entry == entry as usize)\n    {\n        t.gate.leave(\n            t.ticket,\n            crate::runtime::mii::mii_native_access::rd(entry as usize, 0x591c),\n",
+     "new": "        .as_mut()\n        .filter(|t| t.ticket.entry == entry as usize)\n    {\n        if crate::runtime::scene::receipt() != Some(t.origin) { t.gate.depart(); return; }\n        t.gate.leave(\n            t.ticket,\n            crate::runtime::mii::mii_native_access::rd(entry as usize, 0x591c),\n"
+    },
+    {
+     "reason": "Bind deferred Mii helper publication to the originating source request.",
+     "old": "    else {\n        return true;\n    };\n    if !current(t) {\n        t.gate.refuse();\n        return false;\n    }\n",
+     "new": "    else {\n        return true;\n    };\n    if crate::runtime::scene::receipt() != Some(t.origin) || !current(t) {\n        t.gate.refuse();\n        return false;\n    }\n"
+    },
+    {
+     "reason": "Bind deferred Mii helper publication to the originating source request.",
+     "old": "    let data = s.storage.as_mut().ok_or(\"helper storage not initialized\")?\n        .publish(data).map_err(|_| \"helper snapshot reader still retained\")?;\n    s.track = Some(Track {\n        ticket,\n        gate,\n        source,\n",
+     "new": "    let data = s.storage.as_mut().ok_or(\"helper storage not initialized\")?\n        .publish(data).map_err(|_| \"helper snapshot reader still retained\")?;\n    s.track = Some(Track {\n        origin,\n        ticket,\n        gate,\n        source,\n"
+    },
+    {
+     "reason": "Bind deferred Mii helper publication to the originating source request.",
+     "old": "}\n/// Source STATE held, no G/registry lock. Failure retains the load and never calls native INSTALL.\npub(super) fn bind(\n    mut data: Prepared,\n    load: LoadToken,\n    install: InstallToken,\n",
+     "new": "}\n/// Source STATE held, no G/registry lock. Failure retains the load and never calls native INSTALL.\npub(super) fn bind(\n    origin: crate::runtime::scene::Session,\n    mut data: Prepared,\n    load: LoadToken,\n    install: InstallToken,\n"
+    },
+    {
+     "reason": "Bind deferred Mii helper publication to the originating source request.",
+     "old": "});\n#[derive(Clone)]\nstruct Track {\n    ticket: Ticket,\n    gate: Gate,\n    source: SourceToken,\n",
+     "new": "});\n#[derive(Clone)]\nstruct Track {\n    origin: crate::runtime::scene::Session,\n    ticket: Ticket,\n    gate: Gate,\n    source: SourceToken,\n"
     }
    ]
   },

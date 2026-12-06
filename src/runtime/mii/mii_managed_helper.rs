@@ -27,6 +27,7 @@ static STATE: Mutex<State> = Mutex::new(State {
 });
 #[derive(Clone)]
 struct Track {
+    origin: crate::runtime::scene::Session,
     ticket: Ticket,
     gate: Gate,
     source: SourceToken,
@@ -193,6 +194,7 @@ unsafe fn prepare_in(entry:usize,slot:u32,c:Configuration,created_epoch:Option<S
 }
 /// Source STATE held, no G/registry lock. Failure retains the load and never calls native INSTALL.
 pub(super) fn bind(
+    origin: crate::runtime::scene::Session,
     mut data: Prepared,
     load: LoadToken,
     install: InstallToken,
@@ -242,6 +244,7 @@ pub(super) fn bind(
     let data = s.storage.as_mut().ok_or("helper storage not initialized")?
         .publish(data).map_err(|_| "helper snapshot reader still retained")?;
     s.track = Some(Track {
+        origin,
         ticket,
         gate,
         source,
@@ -310,7 +313,7 @@ pub(super) unsafe fn enter_native(entry: *mut u8) -> bool {
     else {
         return true;
     };
-    if !current(t) {
+    if crate::runtime::scene::receipt() != Some(t.origin) || !current(t) {
         t.gate.refuse();
         return false;
     }
@@ -326,6 +329,7 @@ pub(super) unsafe fn leave_native(entry: *mut u8) {
         .as_mut()
         .filter(|t| t.ticket.entry == entry as usize)
     {
+        if crate::runtime::scene::receipt() != Some(t.origin) { t.gate.depart(); return; }
         t.gate.leave(
             t.ticket,
             crate::runtime::mii::mii_native_access::rd(entry as usize, 0x591c),
@@ -351,6 +355,7 @@ pub(super) unsafe fn prequeue(entry: usize, selected: usize) -> bool {
         };
         t.clone()
     };
+    if crate::runtime::scene::receipt() != Some(track.origin) { return false; }
     let mut evidence = None;
     let result = (|| {
         // The gate's configure-skip writer (U5) runs for the ordinary CPU/Player tracks only.
@@ -370,6 +375,7 @@ pub(super) unsafe fn prequeue(entry: usize, selected: usize) -> bool {
             Some(t.install),
             Some(t.source),
         )?;
+        check(crate::runtime::scene::receipt() == Some(t.origin), "helper practice ended")?;
         publication.write();
         let published = t.gate.publish(t.ticket, 6);
         debug_assert!(published);
