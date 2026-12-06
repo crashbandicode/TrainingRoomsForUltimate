@@ -162,6 +162,27 @@ fn each_knockback_hit_draws_once_across_repeated_corrections() {
     assert!(equal && different, "exercise equal consecutive picks and a direction change");
 }
 
+#[test]
+fn a_knockback_hit_preserves_other_defensive_inputs() {
+    let settings = settings(&[
+        ("di_state", &dirs(&[direction::UP])),
+        ("sdi_state", &dirs(&[direction::LEFT])),
+        ("sdi_strength", &[0, 0, 0, 1]),
+        ("air_dodge_dir", &dirs(&[direction::RIGHT])),
+    ]);
+    let mut body = Defence::new();
+    let mut rng = rng();
+    body.sdi_roll(&settings, &mut rng);
+    body.sdi_query(&settings, 1.0, 0.0);
+    body.air_dodge_stick(&settings, &mut rng, true, 1.0, 0.0);
+    body.di_correction(&settings, &mut rng, 1.0, 0.0);
+    let before = (body.sdi_dir, body.sdi_counter, body.air_dodge_case);
+    assert_eq!(before, (Some(direction::LEFT), 1, Some(direction::RIGHT)));
+    body.knockback_hit();
+    assert_eq!(body.di_case, None);
+    assert_eq!((body.sdi_dir, body.sdi_counter, body.air_dodge_case), before);
+}
+
 fn cpu02_sdi_period() {
     assert_eq!(sdi_period(Strength::None), None);
     assert_eq!(sdi_period(Strength::Normal), Some(8));
