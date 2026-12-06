@@ -442,8 +442,8 @@ fn the_save_states_take_the_workers_posts_without_its_locks() {
     }
     ordered(body(states, "request_named_load"), &["if origin.live()", "NAMED_LOAD.post(Some(Box::new((origin, make_pass, pair)))"]);
     ordered(body(states, "post_bound"), &["BOUND_POST.post(Some(Box::new("]);
-    ordered(body(states, "on_fighter_frame"), &["take_named_load()", "preview::take_home()", "refuse_pending(!nana", "apply_bound_post();"]);
-    ordered(body(states, "take_named_load"), &["NAMED_TAKE.lock()", "NAMED_LOAD.take(|(origin, make_pass, pair)|", "origin.live()", "take_pair(pair)", "begin_temporary(pair)"]);
+    ordered(body(states, "on_fighter_frame"), &["take_named_load(origin)", "preview::take_home(origin)", "refuse_pending(origin, !nana", "apply_bound_post();"]);
+    ordered(body(states, "take_named_load"), &["NAMED_TAKE.lock()", "NAMED_LOAD.take(|(origin, make_pass, pair)|", "origin.live()", "take_pair(pair)", "begin_temporary(origin.session, pair)"]);
     ordered(body(states, "apply_bound_post"), &["BOUND_POST.pending()", "with(|state|", "setup_busy()", "BOUND_POST.take("]);
     ordered(body(states, "clear_session"), &["NAMED_TAKE.lock()", "NAMED_LOAD.discard()"]);
     ordered(body(states, "take_pair"), &["core::mem::replace(pair, [SavedState::never_saved(), SavedState::never_saved()])"]);
@@ -485,7 +485,7 @@ fn the_setups_facts_are_a_buffer_the_worker_reads() {
     ordered(body(setups, "write_facts"), &["FACTS_WRITER.lock()", "FACTS.write(facts)"]);
     ordered(body(setups, "facts"), &["FACTS.read().0"]);
     ordered(body(setups, "clear_facts"), &["write_facts(None)"]);
-    ordered(body(setups, "service"), &["write_facts(current)", "JOBS.take_game()"]);
+    ordered(body(setups, "service"), &["FACTS.write(current)", "JOBS.take_game()"]);
     assert!(!setups.contains("FACTS.lock()"), "a lock on the facts again");
 }
 /// Step 3: the heartbeat (`tr-heartbeat`: the drain, and the steps registered in `diag_log::TICKS`) takes no lock a game entry

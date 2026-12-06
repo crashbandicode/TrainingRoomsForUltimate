@@ -635,9 +635,9 @@ fn hook_settings() -> StateSettings {
 
 /// A temporary restore of `pair` (a named save, the quick reset, the preview checkpoint): when the machine takes it, the
 /// load, kill and temporary flags go up. Whether it was taken.
-fn begin_temporary(pair: [SavedState; 2]) -> bool {
+fn begin_temporary(origin: scene::Session, pair: [SavedState; 2]) -> bool {
     if costume_restore::pending() { return false; }
-    with(|state| {
+    with_origin(origin, |state| {
         let accepted = state.machine.begin_temporary(pair);
         if accepted {
             cover_buff_requests(state);
@@ -652,13 +652,16 @@ fn begin_temporary(pair: [SavedState; 2]) -> bool {
 
 /// # Safety
 /// A fighter's frame on the game thread, as `on_fighter_frame`.
-unsafe fn take_named_load() -> bool {
+unsafe fn take_named_load(frame_origin: scene::Session) -> bool {
     let named = {
         let _take = NAMED_TAKE.lock();
-        NAMED_LOAD.take(|(origin, make_pass, pair)| origin.live().then(|| (*make_pass, take_pair(pair)))).flatten()
+        if !PRACTICE.owns(frame_origin) { return false; }
+        NAMED_LOAD.take(|(origin, make_pass, pair)| {
+            (origin.session == frame_origin && origin.live()).then(|| (*origin, *make_pass, take_pair(pair)))
+        }).flatten()
     };
-    let Some((make_pass, pair)) = named else { return false };
-    announce_load(begin_temporary(pair), || recorder::on_owned_load(make_pass))
+    let Some((origin, make_pass, pair)) = named.filter(|(origin, _, _)| origin.live()) else { return false };
+    announce_load(frame_origin, begin_temporary(origin.session, pair), || recorder::on_owned_load(make_pass))
 }
 
 /// The placement picker's pair, started as a named save's is. The picker took it from its own hand-off on Player 1's
@@ -667,12 +670,12 @@ unsafe fn take_named_load() -> bool {
 ///
 /// # Safety
 /// Player 1's frame on the game thread, as `take_named_load`.
-pub(super) unsafe fn begin_placed(pair: [SavedState; 2]) -> bool {
-    announce_load(begin_temporary(pair), || recorder::on_owned_load(None))
+pub(super) unsafe fn begin_placed(origin: scene::Session, pair: [SavedState; 2]) -> bool {
+    announce_load(origin, begin_temporary(origin, pair), || recorder::on_owned_load(None))
 }
 
-unsafe fn begin_numbered_costume_load(slot: usize, course: u32) {
-    let Some((saved, mirroring)) = with(|state| {
+unsafe fn begin_numbered_costume_load(origin: scene::Session, slot: usize, course: u32) {
+    let Some((saved, mirroring)) = with_origin(origin, |state| {
         let saved = [Role::Player, Role::Cpu].map(|role| {
             let record = state.machine.record(role, slot);
             (record.fighter_kind, record.costume)
@@ -680,15 +683,15 @@ unsafe fn begin_numbered_costume_load(slot: usize, course: u32) {
         (saved, state.settings.mirroring)
     }) else { return; };
     let load = costume_restore::Load::Numbered { slot, mirroring, course };
-    let progress = costume_restore::begin(load, saved);
-    finish_numbered_costume_load(load, progress);
+    let progress = costume_restore::begin(origin, load, saved);
+    finish_numbered_costume_load(origin, load, progress);
 }
 
-unsafe fn finish_numbered_costume_load(load: costume_restore::Load, progress: costume_restore::Progress) -> bool {
+unsafe fn finish_numbered_costume_load(origin: scene::Session, load: costume_restore::Load, progress: costume_restore::Progress) -> bool {
     use costume_restore::{Load, Progress};
     let Load::Numbered { slot, mirroring, course } = load else { return false; };
-    if progress == Progress::Waiting { return false; }
-    let accepted = progress == Progress::Ready && with(|state| {
+    if !origin_live(origin) || progress == Progress::Waiting { return false; }
+    let accepted = progress == Progress::Ready && with_origin(origin, |state| {
         let settings = StateSettings { mirroring, ..state.settings };
         if !settings.enable || !state.machine.start_checked_load(slot, &settings, &mut state.rng) { return false; }
         cover_buff_requests(state);
@@ -696,8 +699,8 @@ unsafe fn finish_numbered_costume_load(load: costume_restore::Load, progress: co
         KILLING.store(true, Ordering::Release);
         true
     }).unwrap_or(false);
-    costume_restore::cancel(load);
-    if !announce_load(accepted, recorder::on_load_request) {
+    costume_restore::cancel(Some(origin), load);
+    if origin_live(origin) && !announce_load(origin, accepted, recorder::on_load_request) {
         if course & CourseStart::MASK == CourseStart::RESTORING { super::btt::COURSE.finish(course); }
         crate::runtime::features::notices::refuse(crate::model::state::setup_transaction::Refusal::Ownership.message());
     }
@@ -705,13 +708,15 @@ unsafe fn finish_numbered_costume_load(load: costume_restore::Load, progress: co
 }
 
 /// A temporary load that was taken is told to the recorder and the HUD.
-unsafe fn announce_load(accepted: bool, notify: impl FnOnce()) -> bool {
-    if accepted {
+unsafe fn announce_load(origin: scene::Session, accepted: bool, notify: impl FnOnce()) -> bool {
+    if accepted && origin_live(origin) {
         notify();
-        hud_load(Role::Player.index(), true);
-        hud_load(Role::Cpu.index(), true);
+        if origin_live(origin) { hud_load(Role::Player.index(), true); }
+        if origin_live(origin) { hud_load(Role::Cpu.index(), true); }
+        true
+    } else {
+        false
     }
-    accepted
 }
 
 /// Ask the game's table for every constant, once. Called from the frame step outside its `HookScope`.
@@ -830,18 +835,18 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
     if !nana {
         unwind_buff_actor(&raw);
     }
-    quick_reset::observe(&raw, nana);
+    quick_reset::observe(origin, &raw, nana);
     if role == Role::Player && !nana {
-        setups::service();
-        if let Some(load @ costume_restore::Load::Numbered { course, .. }) = costume_restore::numbered() {
+        setups::service(origin);
+        if let Some(load @ costume_restore::Load::Numbered { course, .. }) = costume_restore::numbered(origin) {
             let current_course = course == 0 || super::btt::COURSE.state() == course;
             let result = if ENABLE.load(Ordering::Acquire) && current_course {
-                costume_restore::service(load, true)
+                costume_restore::service(origin, load, true)
             } else {
-                costume_restore::cancel(load);
+                costume_restore::cancel(Some(origin), load);
                 costume_restore::Progress::Refused
             };
-            if finish_numbered_costume_load(load, result) { return; }
+            if finish_numbered_costume_load(origin, load, result) { return; }
         }
     }
     // The role's live pose is published before the Save States gate: the recording worker reads it whatever Save
@@ -871,7 +876,7 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
     if !origin_live(origin) { return; }
     let save_state_step = crate::engine::rr_host::fighter_frame(live, crate::engine::rr_host::save_state_step(
         ENABLE.load(Ordering::Acquire), TEMPORARY.load(Ordering::Acquire),
-        || !costume_pending() && !nana && !reset_hub::cpu_operated(fighter) && (take_named_load() || preview::take_home()),
+        || !costume_pending() && !nana && !reset_hub::cpu_operated(fighter) && (take_named_load(origin) || preview::take_home(origin)),
     ));
     if !origin_live(origin) { return; }
     if !save_state_step {
@@ -1119,7 +1124,7 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
     });
     if let Some((out, capture)) = out {
         if let Some(slot) = out.costume_slot {
-            begin_numbered_costume_load(slot, if course_load { ticket + 1 } else { 0 });
+            begin_numbered_costume_load(origin, slot, if course_load { ticket + 1 } else { 0 });
         }
         let finish = out.restored.is_some() || course_load && out.refused.is_some();
         apply(origin, &raw, nana, out, capture);

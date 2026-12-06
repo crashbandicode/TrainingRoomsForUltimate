@@ -201,7 +201,7 @@ fn native_state_writes_are_reachable_only_after_the_state_frame_practice_guard()
     assert_eq!(state.body[rejected_block], Tok::Punct('{'));
     let capture = occurrence(state, "SAVE_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))");
     let restore = occurrence(state, "LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))");
-    let named = occurrence(state, "take_named_load()");
+    let named = occurrence(state, "take_named_load(origin)");
     let machine = occurrence(state, "state.machine.frame");
     let apply = occurrence(state, "apply(origin, &raw, nana, out, capture)");
     assert!(facts < guard && guard < named && guard < capture && guard < restore);
@@ -238,7 +238,7 @@ fn native_state_writes_are_reachable_only_after_the_state_frame_practice_guard()
     let named_consumer = lookup(&graph, "states::take_named_load");
     assert!(
         occurrence(named_consumer, "origin.live()")
-            < occurrence(named_consumer, "begin_temporary(pair)")
+            < occurrence(named_consumer, "begin_temporary(origin.session, pair)")
     );
 
     for key in [

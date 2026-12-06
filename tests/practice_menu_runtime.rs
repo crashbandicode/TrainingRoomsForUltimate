@@ -295,7 +295,7 @@ fn the_drills_run_in_a_waiting_room_against_the_first_training_partner() {
     assert!(item(&level, "pub(crate) unsafe fn frame(").contains("rules::drill_target("));
 
     let reset = src("src/runtime/features/states/quick_reset.rs");
-    let request = item(&reset, "fn request(");
+    let request = item(&reset, "fn request_for(");
     let load = request.find("begin_temporary(").unwrap();
     let refused = request.find("if !accepted {\n        return Err(").unwrap();
     let restart = request.find("session::reset(crate::runtime::features::session::Reset::Waiting)").unwrap();

@@ -690,8 +690,9 @@ unsafe fn scrub(fighter: usize) {
     super::scrub_hold::frame(slot, accessor);
 }
 
-pub unsafe fn frame(fighter: usize) {
+pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     if !INSTALLED.load(Ordering::Acquire) { return; }
+    let Some(origin) = origin.filter(|&owner| states::origin_live(owner)) else { return; };
     scrub(fighter);
     if fighter == 0 || OPEN.load(Ordering::Acquire) == 0 && !ACTIVE.load(Ordering::Acquire)
         && !CANCEL_LOAD.load(Ordering::Acquire) && !WATCHING.load(Ordering::Acquire)
@@ -829,7 +830,7 @@ pub unsafe fn frame(fighter: usize) {
                                 // Written: the picker lets go and its pair loads once, as a named save's does.
                                 leave(&mut engine, Leave::Other);
                                 drop(engine);
-                                states::begin_placed(pair);
+                                states::begin_placed(origin, pair);
                             }
                             Some(None) => {
                                 // Not written: both fighters go back, as for B, and the notice says so.

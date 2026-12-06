@@ -25,15 +25,15 @@ unsafe fn entries() -> Option<[usize; 2]> {
     Some([practice::entry(0)?, practice::entry(1)?])
 }
 
-pub(super) unsafe fn observe(raw: &Raw, nana: bool) {
-    if nana || LOADING.load(Ordering::Acquire) {
+pub(super) unsafe fn observe(origin: crate::runtime::scene::Session, raw: &Raw, nana: bool) {
+    if !super::origin_live(origin) || nana || LOADING.load(Ordering::Acquire) {
         return;
     }
     let Some(entries) = entries() else { return };
     if !QUICK.lock().needs_pose(entries, raw.role.index()) {
         return;
     }
-    let waiting = super::with(|s| {
+    let waiting = super::with_origin(origin, |s| {
         s.ids
             .is(crate::model::state::ids::C::StatusWait, raw.status)
     })
@@ -50,24 +50,31 @@ pub(super) unsafe fn observe(raw: &Raw, nana: bool) {
         situation: raw.situation,
         stage: natives::stage_id(),
     };
-    QUICK.lock().observe(entries, raw.role.index(), true, pose);
+    let mut quick = QUICK.lock();
+    if super::PRACTICE.owns(origin) { quick.observe(entries, raw.role.index(), true, pose); }
 }
 
 /// On the game thread only. A temporary pair never reaches the slot writer.
 pub(crate) unsafe fn request() -> Result<(), &'static str> {
-    if !ACTIVE.load(Ordering::Acquire) || !practice::owned() {
+    let origin = crate::runtime::scene::receipt().ok_or(NOT_READY)?;
+    request_for(origin)
+}
+
+unsafe fn request_for(origin: crate::runtime::scene::Session) -> Result<(), &'static str> {
+    if !super::origin_live(origin) || !ACTIVE.load(Ordering::Acquire) || !practice::owned() {
         return Err(NOT_READY);
     }
     let entries = entries().ok_or(NOT_READY)?;
     let pair = QUICK.lock().pair(entries).ok_or(NOT_READY)?;
-    let accepted = super::begin_temporary(pair.map(Pose::record));
+    let accepted = super::begin_temporary(origin, pair.map(Pose::record));
     if !accepted {
         return Err("A restore is already in progress");
     }
     // The waiting room's L + R + A restarts a drill's set as Training's reset hub does.
+    if !super::origin_live(origin) { return Err(NOT_READY); }
     crate::runtime::features::session::reset(crate::runtime::features::session::Reset::Waiting);
-    super::hud_load(Role::Player.index(), true);
-    super::hud_load(Role::Cpu.index(), true);
+    if super::origin_live(origin) { super::hud_load(Role::Player.index(), true); }
+    if super::origin_live(origin) { super::hud_load(Role::Cpu.index(), true); }
     Ok(())
 }
 
@@ -78,6 +85,7 @@ pub(crate) unsafe fn on_input(controller: usize, out: *mut MappedInputs) -> bool
     if controller == 0 {
         return false;
     }
+    let Some(origin) = crate::runtime::scene::receipt().filter(|&owner| super::origin_live(owner)) else { return false; };
     let raw = crate::runtime::macros::port::input::Controller::read(controller)
         .current_buttons
         .0;
@@ -96,19 +104,24 @@ pub(crate) unsafe fn on_input(controller: usize, out: *mut MappedInputs) -> bool
             crate::runtime::p1::cpu_pilot::emitting(),
             crate::runtime::ui::pilot_export(),
         );
-    let quick = QUICK.lock().input(raw, eligible, || p1_ai);
+    let quick = {
+        let mut state = QUICK.lock();
+        if !super::PRACTICE.owns(origin) { return false; }
+        state.input(raw, eligible, || p1_ai)
+    };
     if quick.refused {
         notices::refuse(crate::model::state::quick_reset::AI_REFUSAL);
         #[cfg(feature = "diag")]
         crate::runtime::diag_log::diagnostic(format_args!("[QuickReset] refused ai=true"));
     }
     let (consume, request_now) = (quick.consume, quick.request);
-    if !consume {
+    if !consume || !super::origin_live(origin) {
         return false;
     }
     input_delay::clear(crate::model::input_delay::Clear::TrainingReset);
+    if !super::origin_live(origin) { return false; }
     *out = MappedInputs::NEUTRAL;
-    if request_now && super::request_quick_reset() == Err(NOT_READY) {
+    if request_now && request_for(origin) == Err(NOT_READY) {
         notices::upsert(
             0x28,
             "Quick Reset",
