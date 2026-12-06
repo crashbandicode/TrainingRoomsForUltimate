@@ -985,10 +985,12 @@ pub(crate) unsafe fn observed_practice_cpu(kind: u32, accessor: usize) -> Option
 }
 
 /// Restore the checked palette from a state; either role can request a one-off load.
-pub(in crate::runtime) fn request_saved_costume(player: bool, kind: u32, costume: u8) -> bool {
+pub(in crate::runtime) fn request_saved_costume(origin: crate::runtime::scene::Session, player: bool, kind: u32, costume: u8) -> bool {
     let Some(pick) = FighterLook::exact(kind, costume) else { return false; };
     let role = if player { Role::Player } else { Role::Cpu };
-    matches!(queue_owned(role, Selection::Direct(pick), false, true, Requester::SavedCostume), Admission::Accepted | Admission::Superseded)
+    let admitted = queue_admitted_with(role, Selection::Direct(pick), false, true, Requester::SavedCostume,
+        || setting(&MENU), || scope(role).filter(|scope| scope.session == origin));
+    matches!(admitted, Admission::Accepted | Admission::Superseded)
 }
 
 pub(in crate::runtime) fn saved_costume_pending(player: bool) -> bool {

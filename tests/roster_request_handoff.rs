@@ -601,6 +601,9 @@ fn saved_costume_and_drill_borrow_use_owned_look_requests() {
     let drill = block(roster, "fn request_practice_cpu(");
     assert!(save.contains("FighterLook::exact(kind, costume)"));
     assert!(save.contains("Requester::SavedCostume"));
+    assert!(save.contains("scope(role).filter(|scope| scope.session == origin)"));
+    let costume = include_str!("../src/runtime/features/states/costume_restore.rs");
+    assert!(costume.contains("roster::request_saved_costume(pending.origin,"));
     assert!(drill.contains("Requester::Practice"));
     assert!(block(roster, "enum Selection").contains("Direct(FighterLook)"));
     for adapter in [

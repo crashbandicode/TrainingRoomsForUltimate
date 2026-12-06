@@ -120,7 +120,7 @@ fn advance(mut pending: Pending, live: [Fighter; 2]) -> Progress {
                 IN_PROGRESS.store(true, Ordering::Release);
             }
             if crate::model::state::costume_restore::admit_load_swap(
-                || super::origin_live(pending.origin) && roster::request_saved_costume(role == Role::Player.index(), kind, costume),
+                || super::origin_live(pending.origin) && roster::request_saved_costume(pending.origin, role == Role::Player.index(), kind, costume),
                 || { if super::origin_live(pending.origin) { super::recorder::on_load_request(); } },
             ) {
                 Progress::Waiting

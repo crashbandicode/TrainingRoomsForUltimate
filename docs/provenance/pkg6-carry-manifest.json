@@ -14202,7 +14202,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "43d4a777642e3aa3bc4e843c1b5b743bac852a9676608792dc189186d58c13f7",
+   "dest_sha256": "0349109289364426f32cfa3dc895af4fba2f1a15cf84d0dd707ea0baf3cf129a",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -16600,6 +16600,16 @@
      "reason": "Keep only save-state palette restore eligible to interrupt a live take, including a pending Record edge. Recording and clip owners retain their own playback continuation.",
      "old": "const RECORDING_BUSY: &str = \"Finish recording or playback before swapping\";\n\nfn recording_blocks(owner: Requester) -> bool {\n    crate::model::state::costume_restore::recording_blocks_swap(owner.owns_reload(), crate::engine::rr_host::roster_occupied())\n}\n\nfn state_blocks_roster(restores_costume: bool) -> bool {\n",
      "new": "const RECORDING_BUSY: &str = \"Finish recording or playback before swapping\";\n\nfn recording_blocks(owner: Requester) -> bool {\n    use crate::engine::rr_host;\n    let occupied = rr_host::roster_occupied();\n    let taking = rr_host::taking();\n    crate::model::state::costume_restore::recording_blocks_swap(owner.owns_reload(taking), occupied || taking)\n}\n\nfn state_blocks_roster(restores_costume: bool) -> bool {\n"
+    },
+    {
+     "reason": "Carry the issuing practice through reset and stored costume admission.",
+     "old": "        return;\n    }\n    let owner = read::<u32>(entry, 0xe0);\n    if crate::runtime::scene::receipt().is_some() {\n        crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);\n    }\n    // R3-1: revoke both body registrations before body-bank/nested destruction.\n    training::practice::entry_departed(entry as usize, owner);\n",
+     "new": "        return;\n    }\n    let owner = read::<u32>(entry, 0xe0);\n    if let Some(origin) = crate::runtime::scene::receipt() {\n        crate::model::lra_reset::RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(owner);\n    }\n    // R3-1: revoke both body registrations before body-bank/nested destruction.\n    training::practice::entry_departed(entry as usize, owner);\n"
+    },
+    {
+     "reason": "Carry the issuing practice through reset and stored costume admission.",
+     "old": "}\n\n/// Restore the checked palette from a state; either role can request a one-off load.\npub(in crate::runtime) fn request_saved_costume(player: bool, kind: u32, costume: u8) -> bool {\n    let Some(pick) = FighterLook::exact(kind, costume) else { return false; };\n    let role = if player { Role::Player } else { Role::Cpu };\n    matches!(queue_owned(role, Selection::Direct(pick), false, true, Requester::SavedCostume), Admission::Accepted | Admission::Superseded)\n}\n\npub(in crate::runtime) fn saved_costume_pending(player: bool) -> bool {\n",
+     "new": "}\n\n/// Restore the checked palette from a state; either role can request a one-off load.\npub(in crate::runtime) fn request_saved_costume(origin: crate::runtime::scene::Session, player: bool, kind: u32, costume: u8) -> bool {\n    let Some(pick) = FighterLook::exact(kind, costume) else { return false; };\n    let role = if player { Role::Player } else { Role::Cpu };\n    let admitted = queue_admitted_with(role, Selection::Direct(pick), false, true, Requester::SavedCostume,\n        || setting(&MENU), || scope(role).filter(|scope| scope.session == origin));\n    matches!(admitted, Admission::Accepted | Admission::Superseded)\n}\n\npub(in crate::runtime) fn saved_costume_pending(player: bool) -> bool {\n"
     }
    ]
   },
