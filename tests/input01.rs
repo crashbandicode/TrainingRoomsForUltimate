@@ -400,18 +400,18 @@ fn the_runtime_tints_each_recorded_fighter() {
         let start = source.find(name).unwrap_or_else(|| panic!("missing {name}"));
         &source[start..start + source[start..].find("\n}\n").expect("end of function")]
     };
-    let writer = body(recorder, "unsafe fn tint(accessor: usize");
+    let writer = body(recorder, "unsafe fn tint(session: scene::Session");
     assert!(writer.contains("MODEL_COLOR_BLEND") && writer.contains("natives::set_color_rgb(accessor, r, g, b, blend)"));
     assert_eq!(recorder.matches("natives::set_color_rgb(").count(), 1, "one writer");
-    assert!(body(recorder, "unsafe fn apply_cpu_frame(").contains("tint(body.accessor, rgb)"), "the CPU's phase tint");
+    assert!(body(recorder, "unsafe fn apply_cpu_frame(").contains("tint(session, body.accessor, rgb)"), "the CPU's phase tint");
     let player = body(recorder, "pub(crate) unsafe fn tint_player(");
     assert!(player.contains("recording_host::player_tint()"), "only during Player 1's take");
     assert!(player.contains("ENABLED.load(") && player.contains("load_consts()"), "behind the recorder's guards");
     assert!(player.contains("natives::module_accessor(0) == Some(accessor)"), "entry 0's active body, never Nana");
-    assert!(player.contains("tint(accessor, rgb)"));
+    assert!(player.contains("tint(session, accessor, rgb)"));
     let frame = body(include_str!("../src/runtime/features/cpu.rs"), "unsafe fn fighter_frame(");
     let scene = frame.find("if training && current_frame {").expect("Player 1's practice-scene frame");
-    let call = frame.find("recorder::tint_player(accessor);").expect("Player 1's tint");
+    let call = frame.find("recorder::tint_player(origin, accessor);").expect("Player 1's tint");
     assert!(scene < call && call < frame.find("if !training {").expect("the CPU's part"), "in Player 1's block");
 }
 

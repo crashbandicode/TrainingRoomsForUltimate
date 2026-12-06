@@ -231,23 +231,25 @@ pub(super) fn facing_of(lr: f32) -> i8 {
 ///
 /// # Safety
 /// `out` is the record the game just mapped.
-pub unsafe fn on_p1_poll(out: *mut MappedInputs) {
-    if !ENABLED.load(Ordering::Acquire) || scene::current().is_none() {
+pub unsafe fn on_p1_poll(session: scene::Session, out: *mut MappedInputs) {
+    if !ENABLED.load(Ordering::Acquire) || out.is_null() || scene::receipt() != Some(session) {
         return;
     }
     // Nested in the input hook that calls it, so an allocation of the poll stage is charged here (R5 attribution).
     let _scope = HookScope::enter_hook(HookId::RecorderPoll);
     bump(COUNT_POLL);
+    let before = *out;
+    let mut next = before;
     if SWALLOW.load(Ordering::Relaxed) > 0 {
         SWALLOW.fetch_sub(1, Ordering::Relaxed);
-        *out = MappedInputs::NEUTRAL;
+        next = MappedInputs::NEUTRAL;
     }
     // CPU-role menu record owns this poll: lockout, standby, then the player's frame.
-    if recording_host::cpu_role_poll(out) {
-        return;
+    if !recording_host::cpu_role_poll(&mut next) && !rr_host::slot_running() {
+        recording_host::on_player_poll(session, &mut next);
     }
-    if !rr_host::slot_running() {
-        recording_host::on_player_poll(out);
+    if next != before && scene::receipt() == Some(session) {
+        *out = next;
     }
 }
 
@@ -406,8 +408,8 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
     } else {
         rr_host::slot_phase()
     };
-    if let Some(rgb) = phase.tint().filter(|_| scene::receipt() == Some(session)) {
-        tint(body.accessor, rgb);
+    if let Some(rgb) = phase.tint() {
+        tint(session, body.accessor, rgb);
     }
     if LAST_PHASE.swap(phase as u8, Ordering::AcqRel) != phase as u8 {
         notices::post_phase(phase, length);
@@ -423,9 +425,9 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
 }
 
 /// One frame of a recorded fighter's colour-blend tint: written on every frame it lasts, as the phase tint always was.
-unsafe fn tint(accessor: usize, [r, g, b]: [f32; 3]) {
+unsafe fn tint(session: scene::Session, accessor: usize, [r, g, b]: [f32; 3]) {
     let blend = MODEL_COLOR_BLEND.load(Ordering::Acquire);
-    if blend != UNRESOLVED {
+    if blend != UNRESOLVED && scene::receipt() == Some(session) {
         natives::set_color_rgb(accessor, r, g, b, blend);
     }
 }
@@ -436,7 +438,7 @@ unsafe fn tint(accessor: usize, [r, g, b]: [f32; 3]) {
 ///
 /// # Safety
 /// `accessor` is the live accessor of the entry-0 fighter whose frame just ran.
-pub(crate) unsafe fn tint_player(accessor: usize) {
+pub(crate) unsafe fn tint_player(session: scene::Session, accessor: usize) {
     if !ENABLED.load(Ordering::Acquire) {
         return;
     }
@@ -449,7 +451,7 @@ pub(crate) unsafe fn tint_player(accessor: usize) {
     }
     let Some(rgb) = recording_host::player_tint() else { return };
     if load_consts() && natives::module_accessor(0) == Some(accessor) {
-        tint(accessor, rgb);
+        tint(session, accessor, rgb);
     }
 }
 
@@ -461,7 +463,7 @@ unsafe fn write_controller(session: scene::Session, controller: &mut CpuPad, wri
 unsafe fn host_cpu(session: scene::Session, controller: &mut CpuPad) -> bool {
     // CPU-role recording captures the player poll; this controller receives CPU playback.
     // The macro owns the pad through the start restore, including before its first queued frame.
-    if let Some(write) = crate::engine::rr_host::cpu_controller(recording_host::take_cpu_frame) {
+    if let Some(write) = crate::engine::rr_host::cpu_controller(|| recording_host::take_cpu_frame(session)) {
         write_controller(session, controller, write);
         true
     } else { false }

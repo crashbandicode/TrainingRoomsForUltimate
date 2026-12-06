@@ -125,7 +125,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("worker::menu_session", &["OPENED_IN.load", "PRACTICE.current().filter(|s| s.serial() == stamp)"][..]),
         ("recorder::on_ai_frame", &["let Some(session) = scene::receipt()", "reaction_pad(session"][..]),
         ("recorder::reaction_pad", &["PRACTICE.owns(session)", "reaction_contribution(session", "scene::receipt() == Some(session)", "write_controller(session, controller, pad)"][..]),
-        ("recorder::host_cpu", &["rr_host::cpu_controller(recording_host::take_cpu_frame)", "write_controller(session, controller, write)"][..]),
+        ("recorder::host_cpu", &["rr_host::cpu_controller(|| recording_host::take_cpu_frame(session))", "write_controller(session, controller, write)"][..]),
         ("recorder::write_controller", &["if scene::receipt() != Some(session) { return; }", "controller.replace(write)"][..]),
         ("recording_host::service", &["let Some(origin) = rr_host::Work::current()", "worker_tick", "if origin.live() { apply(&tick, origin); }"][..]),
         ("states::request_save", &["scene::receipt()", "SAVE_REQUEST.post(&PRACTICE, origin, 1)"][..]),
@@ -208,6 +208,26 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
     ordered(early, &["scene::stage_eligible()", "observe_mode(scene)", "rule_byte(published::stage_hazards(), scene.is_some())",
         "RULE_ACCESS.enter(release_rule)", "RULE_LOAN.store", "scene::stage_eligible() != scene", ".write_volatile(byte)"]);
     assert!(find(&early.body, "scene::receipt()").is_none(), "StageLoad is admitted before P1");
+}
+
+#[test]
+fn recorder_pad_tint_and_kinetic_writes_recheck_the_issuing_receipt() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    for (function, expressions) in [
+        ("recorder::on_p1_poll", &["let mut next = before", "recording_host::on_player_poll(session, &mut next)",
+            "next != before && scene::receipt() == Some(session)", "*out = next"][..]),
+        ("recording_host::on_player_poll", &["on_player_poll_seeded", "apply_start_speed(session,"][..]),
+        ("recording_host::take_cpu_frame", &["take_cpu_frame_seeded", "apply_start_speed(session,"][..]),
+        ("recording_host::apply_start_speed", &["set_normal_speed(session, module, *FIGHTER_KINETIC_ENERGY_ID_CONTROL",
+            "let gravity = KineticModule::get_energy", "!gravity.is_null() && scene::receipt() == Some(session)",
+            "FighterKineticEnergyGravity::set_speed", "set_normal_speed(session, module, *FIGHTER_KINETIC_ENERGY_ID_MOTION"][..]),
+        ("recording_host::set_normal_speed", &["KineticModule::get_energy", "!energy.is_null() && scene::receipt() == Some(session)",
+            "KineticEnergyNormal::set_speed"][..]),
+        ("recorder::tint_player", &["natives::module_accessor(0) == Some(accessor)", "tint(session, accessor, rgb)"][..]),
+        ("recorder::tint", &["MODEL_COLOR_BLEND.load", "scene::receipt() == Some(session)", "natives::set_color_rgb"][..]),
+    ] {
+        ordered(fun(&graph, function), expressions);
+    }
 }
 
 #[test]

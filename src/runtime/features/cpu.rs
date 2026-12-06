@@ -635,7 +635,8 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
         with(|cpu| role_adapter::current_frame(cpu, scene_now, receipt)).unwrap_or(false));
     if entry == 0 {
         // A disabled override returns the borrowed parameter within practice.
-        if let Some(origin) = origin { damage_multiplier_frame(origin, training); }
+        let Some(origin) = origin else { return };
+        damage_multiplier_frame(origin, training);
         // rc.13 Taunts: also outside Training, where it publishes "deny nothing".
         taunt_frame(fighter, accessor, training && current_frame);
         // The player entry: remember where it stands (a body's In / Out is relative to it).
@@ -646,7 +647,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
             PLAYER_X.store(natives::pos_x(accessor).to_bits(), Ordering::Relaxed);
             mash_player_position(accessor);
             // Fix round 2026-11-23, F3: Player 1's fighter is red while its own take is open.
-            recorder::tint_player(accessor);
+            recorder::tint_player(origin, accessor);
         }
         return;
     }

@@ -9,6 +9,7 @@ use crate::engine::rr_host::{self, Tick};
 use crate::model::flow::{self, NameStep};
 use crate::model::input_delay::MappedInputs;
 use crate::runtime::macros::named_macros::fighter_label;
+use crate::runtime::scene;
 
 pub(crate) const NAME_TOKEN: u64 = 1 << 62;
 static NAME_ASKED: AtomicBool = AtomicBool::new(false);
@@ -133,9 +134,10 @@ pub(super) unsafe fn fighter_speed(accessor: usize) -> Option<(f32, f32)> {
 ///
 /// # Safety
 /// Game thread.
-unsafe fn apply_start_speed(role: crate::engine::library::Role) {
+unsafe fn apply_start_speed(session: scene::Session, role: crate::engine::library::Role) {
     use smash::app::{lua_bind::*, BattleObjectModuleAccessor};
     use smash::lib::lua_const::*;
+    if scene::receipt() != Some(session) { return; }
     let Some(start) = rr_host::take_start_speed(role) else { return };
     // The kinetic rows (kinetic_get_energy and the two set_speed thunks) are the named-macro unit's (R2-1).
     if !crate::runtime::macros::ready() {
@@ -153,14 +155,15 @@ unsafe fn apply_start_speed(role: crate::engine::library::Role) {
     let x = start.speed.0 * start.facing * PostureModule::lr(module);
     let air = StatusModule::situation_kind(module) == *SITUATION_KIND_AIR;
     if air {
-        set_normal_speed(module, *FIGHTER_KINETIC_ENERGY_ID_CONTROL, x);
+        set_normal_speed(session, module, *FIGHTER_KINETIC_ENERGY_ID_CONTROL, x);
+        if scene::receipt() != Some(session) { return; }
         let gravity = KineticModule::get_energy(module, *FIGHTER_KINETIC_ENERGY_ID_GRAVITY)
             as *mut smash::app::FighterKineticEnergyGravity;
-        if !gravity.is_null() {
+        if !gravity.is_null() && scene::receipt() == Some(session) {
             FighterKineticEnergyGravity::set_speed(gravity, start.speed.1);
         }
     } else {
-        set_normal_speed(module, *FIGHTER_KINETIC_ENERGY_ID_MOTION, x);
+        set_normal_speed(session, module, *FIGHTER_KINETIC_ENERGY_ID_MOTION, x);
     }
     #[cfg(feature = "diag")]
     {
@@ -213,10 +216,10 @@ unsafe fn observe_start(_role: crate::engine::library::Role) {}
 
 /// # Safety
 /// Game thread; `module` is a live fighter's accessor.
-unsafe fn set_normal_speed(module: *mut smash::app::BattleObjectModuleAccessor, energy_id: i32, x: f32) {
+unsafe fn set_normal_speed(session: scene::Session, module: *mut smash::app::BattleObjectModuleAccessor, energy_id: i32, x: f32) {
     use smash::app::lua_bind::{KineticEnergyNormal, KineticModule};
     let energy = KineticModule::get_energy(module, energy_id) as *mut smash::app::KineticEnergyNormal;
-    if !energy.is_null() {
+    if !energy.is_null() && scene::receipt() == Some(session) {
         KineticEnergyNormal::set_speed(energy, &smash::phx::Vector2f { x, y: 0.0 });
     }
 }
@@ -234,13 +237,13 @@ pub unsafe fn cpu_role_poll(out: *mut MappedInputs) -> bool {
 }
 
 /// The CPU run's frame for this game frame (the AI epilogue, game thread); its first one after a warp gets the start speed.
-pub(crate) fn take_cpu_frame() -> Option<InputFrame> {
+pub(crate) fn take_cpu_frame(session: scene::Session) -> Option<InputFrame> {
     let frame = rr_host::take_cpu_frame_seeded(|| unsafe { seed_both(super::recorder::cpu_body(), rr_host::play_seed); });
     if frame.is_some() {
         // SAFETY: called from the AI epilogue on the game thread (`recorder::host_cpu`).
         unsafe {
             observe_start(crate::engine::library::Role::Cpu);
-            apply_start_speed(crate::engine::library::Role::Cpu);
+            apply_start_speed(session, crate::engine::library::Role::Cpu);
         }
     }
     frame
@@ -248,10 +251,10 @@ pub(crate) fn take_cpu_frame() -> Option<InputFrame> {
 
 /// # Safety
 /// `out` is null or a live mapped-input record for this poll.
-pub unsafe fn on_player_poll(out: *mut MappedInputs) {
+pub unsafe fn on_player_poll(session: scene::Session, out: *mut MappedInputs) {
     if rr_host::on_player_poll_seeded(out, || seed_both(super::recorder::cpu_body(), rr_host::play_seed)) {
         observe_start(crate::engine::library::Role::Player);
-        apply_start_speed(crate::engine::library::Role::Player);
+        apply_start_speed(session, crate::engine::library::Role::Player);
     }
 }
 
