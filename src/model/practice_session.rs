@@ -162,6 +162,15 @@ impl Request {
         (origin.0 == word & !DATA).then_some(((word & DATA) >> 3) as u8)
     }
 
+    /// Change an existing request only while the same origin still owns it; return the preceding data.
+    pub fn update(&self, clock: &PracticeClock, origin: Session, edit: impl Fn(u8) -> u8) -> Option<u8> {
+        let previous = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            if word & !DATA != origin.0 || !clock.owns(origin) { return None; }
+            Some(origin.0 | (u64::from(edit(((word & DATA) >> 3) as u8)) << 3))
+        }).ok()?;
+        Some(((previous & DATA) >> 3) as u8)
+    }
+
     pub fn take_if(&self, clock: &PracticeClock, accept: impl FnOnce(u8) -> bool) -> Option<u8> {
         let word = self.0.load(Ordering::Acquire);
         let origin = clock.current()?;

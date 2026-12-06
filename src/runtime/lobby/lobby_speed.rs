@@ -8,7 +8,7 @@
 //! rate words (`[main+0x593b444]`, `[main+0x523d004]`), and takes locks only with `try_lock`: `game_speed`'s, and the
 //! pass's own task buffer.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use skyline::hooks::InlineCtx;
 use crate::runtime::scene;
@@ -135,14 +135,14 @@ pub(crate) unsafe fn phase_word(s: usize) -> u32 {
 /// The waiting area's update on the main thread after this update's scheduler pass (`class_update`), with
 /// `lobby_speed::pass_allowed` true (not paused, no slow, the scheduler between passes); `base` is main's base with every
 /// `lobby_speed` row guarded.
-pub(crate) unsafe fn extra_pass(base: usize, s: usize, origin: scene::Session, live: &AtomicBool) -> Option<Pass> {
+pub(crate) unsafe fn extra_pass(base: usize, s: usize, origin: scene::Session, live: &AtomicU64) -> Option<Pass> {
     let mut tasks = TASKS.try_lock()?;
     let pass = rules::run_pass(
         &GameMem,
         s,
         base + native::WALKER_TICK,
         &mut *tasks,
-        || live.load(Ordering::Acquire) && scene::receipt() == Some(origin),
+        || live.load(Ordering::Acquire) == origin.serial() && scene::receipt() == Some(origin),
         |task| {
             (s as *mut u32).write_volatile(rules::phase_word(usize::from(task.phase)));
             // SAFETY: the tick the scheduler itself calls for this task (`lobby_speed.sched_task`: `ldr x0,[entry,#0x40];

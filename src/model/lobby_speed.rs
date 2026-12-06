@@ -187,7 +187,7 @@ impl FrameStep {
             self.held_for = 0;
             self.due = true;
         } else if held {
-            self.held_for = self.held_for.saturating_add(1);
+            self.held_for = self.held_for.saturating_add(1).min(HOLD_RUN);
             if self.held_for >= HOLD_RUN {
                 self.due = true;
             }
@@ -202,15 +202,15 @@ impl FrameStep {
     }
 
     /// The due bit of `bits`.
-    pub const DUE: u32 = 1 << 8;
+    pub const DUE: u8 = 1 << 7;
 
     /// The step state as one word (the runtime keeps it in an atomic) and back.
-    pub const fn bits(self) -> u32 {
-        self.held_for as u32 | if self.due { Self::DUE } else { 0 }
+    pub const fn bits(self) -> u8 {
+        self.held_for | if self.due { Self::DUE } else { 0 }
     }
 
-    pub const fn from_bits(bits: u32) -> Self {
-        Self { held_for: bits as u8, due: bits & Self::DUE != 0 }
+    pub const fn from_bits(bits: u8) -> Self {
+        Self { held_for: bits & !Self::DUE, due: bits & Self::DUE != 0 }
     }
 }
 
