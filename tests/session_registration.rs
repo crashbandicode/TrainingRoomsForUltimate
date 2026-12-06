@@ -458,3 +458,15 @@ fn an_interrupted_wing_returns_only_flags_raised_on_its_own_body() {
         "natives::fighter_kind(accessor)", "permission(owner, returning)"]);
     ordered(fun(&graph, "wing::end"), &["wing.access.return_loan", "wing.restore(owner)"]);
 }
+
+#[test]
+fn buff_native_reads_cannot_carry_an_old_body_to_the_next_actuator() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    let buff = fun(&graph, "state_effects::run_buff");
+    ordered(buff, &["let duration = n::get_param_int", "if !super::states::origin_live(origin)",
+        "n::min_min_dragon_on(accessor, duration)"]);
+    ordered(buff, &["natives::set_int(accessor, count, remain)", "if !super::states::origin_live(origin)",
+        "let old = natives::get_int(accessor, handle)", "natives::set_int(accessor, 0, handle)",
+        "if !super::states::origin_live(origin)", "let shown = n::get_param_int", "if !super::states::origin_live(origin)",
+        "natives::set_int(accessor, shown, frame)"]);
+}

@@ -228,6 +228,7 @@ pub unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, 
             Waft::Half => ("gass_large_time", C::WarioGassLevelL),
             _ => ("gass_max_time", C::WarioGassLevelFly),
         };
+        if !super::states::origin_live(origin) { return; }
         let seconds = natives::get_param_float(accessor, hash40("param_special_lw"), hash40(param));
         if let (Some(count_id), Some(level_id), Some(level_value)) = (id(ids, C::WarioGassCount), id(ids, C::WarioGassLevel), id(ids, level_c)) {
             if !super::states::origin_live(origin) { return; }
@@ -273,7 +274,11 @@ pub unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, 
     }
     if !super::states::origin_live(origin) { return; }
     match out.minmin {
-        Some(true) => n::min_min_dragon_on(accessor, n::get_param_int(accessor, 0xdf05c072b, 0xf4fd45d48)),
+        Some(true) => {
+            let duration = n::get_param_int(accessor, 0xdf05c072b, 0xf4fd45d48);
+            if !super::states::origin_live(origin) { return; }
+            n::min_min_dragon_on(accessor, duration);
+        }
         Some(false) => n::min_min_dragon_off(fighter),
         None => {}
     }
@@ -299,6 +304,7 @@ pub unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, 
         // while its frame count runs (`param_special_s`, 90), as at his spawn.
         if !super::states::origin_live(origin) { return; }
         natives::set_int(accessor, count, remain);
+        if !super::states::origin_live(origin) { return; }
         let old = natives::get_int(accessor, handle);
         if old != 0 {
             if !super::states::origin_live(origin) { return; }
@@ -306,6 +312,7 @@ pub unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, 
             if !super::states::origin_live(origin) { return; }
             natives::set_int(accessor, 0, handle);
         }
+        if !super::states::origin_live(origin) { return; }
         let shown = n::get_param_int(accessor, hash40("param_special_s"), 0x11f8ea9ff1);
         if !super::states::origin_live(origin) { return; }
         natives::set_int(accessor, shown, frame);
