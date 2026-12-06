@@ -563,12 +563,20 @@ fn a_damage_preset_substitutes_at_the_load_write_without_a_second_buff_step() {
     let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
     assert!(frame.contains("damage_preset_cells(raw.kind).is_none()"),
         "the load's final damage writer owns Terry or Lucario, even if both roles have a preset");
+    let origin = body(STATES, "fn origin_live(", "\n}\n");
+    assert!(origin.contains("scene::receipt() == Some(origin)"),
+        "the owner still has to be the site's live practice receipt");
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\n}\n");
-    assert!(at(frame, "let session = PRACTICE.current()") < at(frame, "let scene_facts = scene::facts()"));
-    assert!(frame.contains("apply(&raw, nana, out, session)"));
+    assert!(frame.starts_with("fighter: usize, origin: scene::Session)"));
+    let gate = "if fighter == 0 || !origin_live(origin) {";
+    assert!(at(frame, gate) < at(frame, "let scene_facts = scene::facts()"));
+    assert!(at(frame, gate) < at(frame, "apply(origin, &raw, nana, out, capture)"));
     let apply = body(STATES, "unsafe fn apply(", "\n}\n");
-    assert!(at(apply, "out.done.filter(|_| session.is_some_and(|session| scene::receipt() == Some(session)))") < at(apply, "finish(raw, &done);"));
+    let finish_call = at(apply, "finish(origin, raw, &done);");
+    assert!(at(apply, "if !origin_live(origin) { return; }") < finish_call);
+    assert!(at(apply, "if let Some(done) = out.done {") < finish_call);
     let finish = body(STATES, "unsafe fn finish(", "\n}\n");
+    assert!(at(finish, "if !origin_live(origin) { return; }") < at(finish, "apply_damage_preset("));
     assert!(finish.contains("apply_damage_preset(origin, raw.accessor, raw.kind, raw.role, done.damage)"),
         "Default, saved percent and randomized percent all use the same adjustment");
     assert!(!finish.contains("state_effects::set_damage("), "saved/random damage must not be written twice");
@@ -581,7 +589,9 @@ fn damage_presets_have_one_writer_and_one_notice_producer() {
     assert_eq!(STATES.matches("notices::damage_preset(").count(), 1);
     let write = body(STATES, "unsafe fn apply_damage_preset(", "\n}\n");
     assert!(at(write, "state_effects::set_damage(") < at(write, "notices::damage_preset("));
-    assert!(write.contains("write.apply(|| n::second_damage_lock(accessor), |target| state_effects::set_damage(accessor, target))"));
+    let restore = body(write, "if let Some(write) = outcome.damage_write(base) {", "\n    }");
+    assert!(at(restore, "if !origin_live(origin) { return; }") <
+        at(restore, "write.apply(|| n::second_damage_lock(accessor), |target| state_effects::set_damage(origin, accessor, target))"));
     let natives = include_str!("../src/runtime/state_natives.rs");
     let lock = body(natives, "pub unsafe fn second_damage_lock(", "\n}\n");
     let module = at(lock, "accessor + 0xa8");
