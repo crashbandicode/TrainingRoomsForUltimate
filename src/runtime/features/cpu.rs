@@ -210,9 +210,10 @@ mod ev {
     pub const OOS_CALL: usize = 15;
     pub const TAUNT: usize = 16;
     pub const HIDE: usize = 17;
+    const RELEASE_COUNT: usize = HIDE + 1;
     #[cfg(feature = "diag")]
-    pub const TAG: usize = 18;
-    pub const COUNT: usize = 18 + cfg!(feature = "diag") as usize;
+    pub const TAG: usize = RELEASE_COUNT;
+    pub const COUNT: usize = RELEASE_COUNT + cfg!(feature = "diag") as usize;
 }
 
 static LAST_SEEN: [[AtomicU64; 16]; ev::COUNT] = [const { [const { AtomicU64::new(u64::MAX) }; 16] }; ev::COUNT];
