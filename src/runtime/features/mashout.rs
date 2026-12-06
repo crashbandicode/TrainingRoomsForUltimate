@@ -279,14 +279,12 @@ pub fn publish(rows: &Snapshot) {
 pub fn start(origin: scene::Session) {
     START.post(&scene::PRACTICE, origin, START_FRESH);
 }
-pub fn reset(passed: bool) {
+pub fn reset(origin: scene::Session, passed: bool) {
     clatter_set::release();
     ARMED.store(0, Ordering::Release);
     OWN_CPU.store(0, Ordering::Release);
     // The drill's own attacker reload can owe an entry init. It must preserve the current buff binding.
-    if let Some(origin) = scene::receipt() {
-        START.post_max(&scene::PRACTICE, origin, if passed { START_FRESH } else { START_REBIND });
-    }
+    START.post_max(&scene::PRACTICE, origin, if passed { START_FRESH } else { START_REBIND });
 }
 pub fn service() {
     interposer::service();

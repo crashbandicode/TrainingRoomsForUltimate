@@ -1257,7 +1257,7 @@ unsafe fn apply(origin: scene::Session, raw: &Raw, nana: bool, out: Out, capture
         place(origin, accessor, &placing);
         if out.run_hub {
             if !origin_live(origin) { return; }
-            hub::run(Clear::SaveStateLoad);
+            hub::run(origin, Clear::SaveStateLoad);
         }
         if placing.request.is_none() {
             state_diag!("[TrainingRooms] state placed entry={} x={} y={} lr={}", raw.entry, placing.x, placing.y, placing.lr);

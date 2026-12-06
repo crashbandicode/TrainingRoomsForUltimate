@@ -49,24 +49,33 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
     }
 }
 
-pub(crate) fn reset(reason: Reset) {
+pub(crate) fn reset(origin: crate::runtime::scene::Session, reason: Reset) {
+    use crate::runtime::scene;
+    let Some(_reset) = scene::PRACTICE.reset_dispatch(origin) else { return };
+    let live = || scene::receipt() == Some(origin);
+    if !live() { return; }
     let passed = !matches!(reason, Reset::Destroyed);
     btt_camera::interrupt_placement();
     if matches!(reason, Reset::Waiting) {
         // The temporary load dispatches the position and CPU hub when it lands.
         recorder::on_reset(Clear::TrainingReset);
     } else {
-        crate::runtime::hub::run(Clear::TrainingReset);
+        crate::runtime::hub::run(origin, Clear::TrainingReset);
     }
+    if !live() { return; }
     hitbox::eggs_reset();
-    mashout::reset(passed);
+    if !live() { return; }
+    mashout::reset(origin, passed);
+    if !live() { return; }
     btt::reset();
-    tech::reset();
+    if !live() { return; }
+    tech::reset(origin);
     parry::reset();
-    edge_juggle::restart(match reason {
+    if !live() { return; }
+    edge_juggle::restart(origin, match reason {
         Reset::Passed => edge_juggle::Restart::Passed,
         Reset::Destroyed => edge_juggle::Restart::Destroyed,
         Reset::Waiting => edge_juggle::Restart::Loaded,
     });
-    egg_zone::reset();
+    if live() { egg_zone::reset(); }
 }

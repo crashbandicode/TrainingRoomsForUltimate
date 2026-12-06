@@ -16,7 +16,7 @@ mod scene {
     pub use practice::{PRACTICE, Session};
     pub fn receipt() -> Option<Session> { PRACTICE.current() }
     pub fn can_return_to(owner: Session) -> bool {
-        PRACTICE.owns(owner) || PRACTICE.retiring(owner) || PRACTICE.closed_without_destruction(owner)
+        PRACTICE.owns(owner) || PRACTICE.retiring_before_replacement(owner) || PRACTICE.closed_without_destruction(owner)
     }
 }
 

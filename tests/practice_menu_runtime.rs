@@ -298,11 +298,11 @@ fn the_drills_run_in_a_waiting_room_against_the_first_training_partner() {
     let request = item(&reset, "fn request_for(");
     let load = request.find("begin_temporary(").unwrap();
     let refused = request.find("if !accepted {\n        return Err(").unwrap();
-    let restart = request.find("session::reset(crate::runtime::features::session::Reset::Waiting)").unwrap();
+    let restart = request.find("session::reset(origin, crate::runtime::features::session::Reset::Waiting)").unwrap();
     assert!(load < refused && refused < restart);
     let session = src("src/runtime/features/session.rs");
     let reset = item(&session, "pub(crate) fn reset(");
-    let edge = reset.find("edge_juggle::restart(match reason {").unwrap();
+    let edge = reset.find("edge_juggle::restart(origin, match reason {").unwrap();
     assert!(reset[edge..].contains("Reset::Waiting => edge_juggle::Restart::Loaded"));
     let cpu = src("src/runtime/features/cpu.rs");
     assert!(item(&cpu, "pub fn entry_departed(").contains("owner == LOBBY_CPU_ENTRY as u32"));
@@ -1176,7 +1176,7 @@ fn location_editors_use_one_camera_and_cpu_session() {
     let placement = main_cpu.find("btt_camera::placement_pad").expect("the shared Place hold");
     assert!(placement < main_cpu.find("drill_owns_pad").unwrap());
     let reset_hub = src("src/runtime/features/reset_hub.rs");
-    assert!(reset_hub.contains("super::session::reset(if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed });"));
+    assert!(reset_hub.contains("super::session::reset(origin, if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed });"));
     let lifecycle = src("src/runtime/features/session.rs");
     assert!(item(&lifecycle, "pub(crate) fn reset(").contains("btt_camera::interrupt_placement()"));
     assert!(src("src/runtime/ui/worker.rs").contains("btt_camera::interrupt_placement()"));

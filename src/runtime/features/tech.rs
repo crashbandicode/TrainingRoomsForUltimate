@@ -32,7 +32,7 @@ use crate::runtime::game::natives;
 use crate::runtime::{published, scene};
 use hos_lock::{Mailbox, Mutex, Published};
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 const NOTICE: u8 = 0x32;
@@ -46,7 +46,7 @@ const OPEN_EDITOR: u8 = 2;
 static EDITOR_PENDING: scene::Request = scene::Request::new();
 /// Training resets not answered yet, as two bits of one byte: `RESET_RUN` for the running Tech session, and
 /// `RESET_OUTLINE` since the outline in `VIEW` was traced (the game may have rebuilt its collision).
-static RESET: AtomicU8 = AtomicU8::new(0);
+static RESET: scene::Request = scene::Request::new();
 const RESET_RUN: u8 = 1;
 const RESET_OUTLINE: u8 = 2;
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -165,8 +165,8 @@ pub(super) fn start(origin: scene::Session, edit: bool, wizard: bool, confirm_po
 pub fn starting() -> bool {
     START.peek(&scene::PRACTICE).is_some()
 }
-pub fn reset() {
-    RESET.store(RESET_RUN | RESET_OUTLINE, Ordering::Release);
+pub fn reset(origin: scene::Session) {
+    RESET.post(&scene::PRACTICE, origin, RESET_RUN | RESET_OUTLINE);
 }
 pub fn running() -> bool {
     RUNNING.load(Ordering::Acquire)
@@ -425,7 +425,7 @@ pub fn look(active: bool) -> [Option<([f32; 2], EggLook)>; LOOKS] {
 }
 /// Bind the one Tech walk to the native stage/form, owned fighter and scan rectangle.
 fn bind_surface_walk(view: &mut ViewState, epoch: StageEpoch, range: [f32; 4]) -> bool {
-    let stale = RESET.fetch_and(!RESET_OUTLINE, Ordering::AcqRel) & RESET_OUTLINE != 0;
+    let stale = scene::receipt().and_then(|owner| RESET.update(&scene::PRACTICE, owner, |v| v & !RESET_OUTLINE)).unwrap_or(0) & RESET_OUTLINE != 0;
     let changed = Surfaces::bind(&mut view.surfaces, epoch);
     if !changed && !stale && view.range == Some(range) {
         return false;
@@ -508,14 +508,14 @@ pub(super) unsafe fn snap_scan(p1: usize, stage: i32, session: u32) {
 /// The controller poll sees copied geometry and the current cached receipt only.
 pub(super) fn snap_hover(session: u32, free: [f32; 2], delta: [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)> {
     let view = VIEW.try_lock()?;
-    if session == 0 || view.snap_session != session || RESET.load(Ordering::Acquire) & RESET_OUTLINE != 0
+    if session == 0 || view.snap_session != session || RESET.peek(&scene::PRACTICE).unwrap_or(0) & RESET_OUTLINE != 0
         || !view.discovery.walked(&view.surfaces)
     {
         return None;
     }
     let epoch = view.surfaces.epoch()?;
     let snapped = crate::model::btt_terrain::snap_surface(&view.surfaces, free, delta, view.range?);
-    if RESET.load(Ordering::Acquire) & RESET_OUTLINE != 0 || !super::cpu::cached_tech_player_matches(epoch.training) {
+    if RESET.peek(&scene::PRACTICE).unwrap_or(0) & RESET_OUTLINE != 0 || !super::cpu::cached_tech_player_matches(epoch.training) {
         return None;
     }
     Some(snapped)
@@ -732,7 +732,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Sessio
         if crate::runtime::scene::receipt() != Some(origin) { return; }
         if slot.as_ref().is_some_and(|run| run.adapter.session != origin) { *slot = None; }
         if stop {
-            RESET.fetch_and(!RESET_RUN, Ordering::Release);
+            let _ = RESET.update(&scene::PRACTICE, origin, |v| v & !RESET_RUN);
             view.start = false;
             if let Some(run) = slot.as_mut() {
                 run.controller.stop(&mut run.adapter);
@@ -810,7 +810,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Sessio
             form,
             training: identity,
         };
-        let reset = RESET.fetch_and(!RESET_RUN, Ordering::AcqRel) & RESET_RUN != 0;
+        let reset = RESET.update(&scene::PRACTICE, origin, |v| v & !RESET_RUN).unwrap_or(0) & RESET_RUN != 0;
         let request = START.take_for(&scene::PRACTICE, origin);
         let requested = request.is_some();
         if requested {
@@ -865,7 +865,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Sessio
             run.planning_failed = false;
             published::WIZARDS.set_up(Kind::TechPlacing, false);
             view.discovery = Discovery::NEW;
-            RESET.fetch_and(!RESET_OUTLINE, Ordering::Release);
+            let _ = RESET.update(&scene::PRACTICE, origin, |v| v & !RESET_OUTLINE);
             run.discovery_failed = false;
             view.preview_params = None;
             view.picker.enter(

@@ -79,7 +79,7 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
             super::states::request_buffs_for(origin, roles);
         }
         if scene::receipt() != Some(origin) { return result; }
-        super::session::reset(if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed });
+        super::session::reset(origin, if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed });
         #[cfg(feature = "diag")]
         super::stage_probe::rearm();
     }

@@ -403,7 +403,7 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     let frame = body(edge, "pub unsafe fn frame(", "\npub fn look(");
     assert_eq!(edge.matches("request_pair_buffs_for(").count(), 1);
     assert_eq!(frame.matches("buffs: states::BOTH").count(), 1);
-    let restart = body(frame, "let restart = RESTART.swap(", "let Engine");
+    let restart = body(frame, "let restart = RESTART.take_for(", "let Engine");
     assert!(restart.contains("Restart::Loaded") && restart.contains("run.buffs = 0"));
     assert!(restart.contains("Restart::Passed") && restart.contains("run.wizard.is_none()")
         && restart.contains("run.buffs |= states::BOTH"));

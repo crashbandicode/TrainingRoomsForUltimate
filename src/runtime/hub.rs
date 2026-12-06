@@ -7,7 +7,10 @@ use crate::model::input_delay::Clear;
 use crate::model::lra_reset::{self, HubStep};
 use crate::runtime::features::{cpu, input_delay, recorder};
 
-pub fn run(cause: Clear) {
+pub fn run(origin: crate::runtime::scene::Session, cause: Clear) {
+    use crate::runtime::scene;
+    let Some(_reset) = scene::PRACTICE.reset_dispatch(origin) else { return };
+    if scene::receipt() != Some(origin) { return; }
     if cause == Clear::SaveStateLoad {
         crate::runtime::features::hitbox::egg_state_loaded();
     }
@@ -17,11 +20,12 @@ pub fn run(cause: Clear) {
         // The CPU behaviours clear their own state for every step they own (mash, SDI, counters,
         // ledge); steps whose features are not built yet (combo, throw, shield tilt) have nothing to
         // clear.
+        if scene::receipt() != Some(origin) { return; }
         cpu::hub_step(step);
         if step == HubStep::InputDelay {
             dropped = input_delay::clear(cause);
             // Decision B8 (SPEC-input-01 question 13): the reset stops the recorder.
-            recorder::on_reset(cause);
+            if scene::receipt() == Some(origin) { recorder::on_reset(cause); }
         }
     });
     report(cause, dropped);

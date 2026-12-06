@@ -106,7 +106,7 @@ static INSTALLED: AtomicBool = AtomicBool::new(false);
 static P1_BUTTONS: AtomicU32 = AtomicU32::new(0);
 static START: AtomicU8 = AtomicU8::new(0);
 static ENGINE_ACTIVE: AtomicBool = AtomicBool::new(false);
-static RESTART: AtomicU8 = AtomicU8::new(0);
+static RESTART: scene::Request = scene::Request::new();
 static OPEN: AtomicBool = AtomicBool::new(false);
 static BACK: AtomicBool = AtomicBool::new(false);
 static TRAP_REACH: AtomicI8 = AtomicI8::new(0);
@@ -310,7 +310,7 @@ pub fn start(edit: bool) {
     }
     super::cpu_level::drill_started();
     P1_BUTTONS.store(0, Ordering::Release);
-    RESTART.store(0, Ordering::Release);
+    RESTART.clear();
     START.store(if edit { 2 } else { 1 }, Ordering::Release);
 }
 
@@ -338,9 +338,9 @@ pub(super) enum Restart {
     Loaded,
 }
 
-pub(super) fn restart(cause: Restart) {
+pub(super) fn restart(origin: scene::Session, cause: Restart) {
     if practice::active().and_then(Drill::from_game).is_some() {
-        RESTART.fetch_max(cause as u8, Ordering::AcqRel);
+        RESTART.post_max(&scene::PRACTICE, origin, cause as u8);
     }
 }
 
@@ -2209,7 +2209,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     if body.is_none()
         && drill == Some(Drill::GuardEdge)
         && START.load(Ordering::Acquire) == 0
-        && RESTART.load(Ordering::Acquire) == 0
+        && RESTART.peek(&scene::PRACTICE).is_none()
     {
         if let Some(run) = engine.run.as_mut().filter(|run| {
             run.rounds.phase == Phase::Live
@@ -2411,7 +2411,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
         }
     }
     if !pair_live() { return; }
-    let restart = RESTART.swap(0, Ordering::AcqRel);
+    let restart = RESTART.take_for(&scene::PRACTICE, origin).unwrap_or(0);
     if restart != 0 {
         clear_trap_publication();
         engine.wake_cpu(origin, Some(body));
@@ -2719,7 +2719,7 @@ pub(super) fn end_placement_sleep(origin: scene::Session) {
 pub(super) fn end_practice() {
     stopped();
     START.store(0, Ordering::Release);
-    RESTART.store(0, Ordering::Release);
+    RESTART.clear();
     BACK.store(false, Ordering::Release);
     ENGINE_ACTIVE.store(false, Ordering::Release);
     practice_cpu::end_practice();

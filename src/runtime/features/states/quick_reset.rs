@@ -67,7 +67,7 @@ unsafe fn request_for(origin: crate::runtime::scene::Session) -> Result<(), &'st
     }
     // The waiting room's L + R + A restarts a drill's set as Training's reset hub does.
     if !super::origin_live(origin) { return Err(NOT_READY); }
-    crate::runtime::features::session::reset(crate::runtime::features::session::Reset::Waiting);
+    crate::runtime::features::session::reset(origin, crate::runtime::features::session::Reset::Waiting);
     if super::origin_live(origin) { super::hud_load(Role::Player.index(), true); }
     if super::origin_live(origin) { super::hud_load(Role::Cpu.index(), true); }
     Ok(())

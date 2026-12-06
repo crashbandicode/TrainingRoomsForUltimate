@@ -450,6 +450,42 @@ fn native_word_does_not_read_replaced_owners_or_overwrite_a_new_native_value() {
 }
 
 #[test]
+fn queued_p1_init_keeps_original_global_loan_and_revokes_scene_object_returns() {
+    use crate::model::scene::{Scene, session::PracticeClock};
+    for destroyed in [false, true] {
+        for next_scene in [Some(Scene::Lobby), None] {
+            let clock = PracticeClock::new();
+            let loan = Word::new();
+            let scalar = Cell::new(7);
+            let address = scalar.as_ptr() as usize;
+            clock.sample(clock.observe(), Some(Scene::Training), true, true);
+            let a = clock.current().unwrap();
+            loan.remember(address, scalar.replace(2), 2);
+            let reset = clock.reset_dispatch(a).unwrap();
+            let end = if destroyed { clock.player_destroyed() } else {
+                clock.sample(clock.observe(), None, false, false)
+            }.unwrap();
+            assert!(clock.retiring_before_replacement(a));
+            assert_eq!(clock.retiring_without_destruction(a), !destroyed);
+            clock.sample(clock.observe(), next_scene, next_scene.is_some(), true);
+            assert!(clock.current().is_none());
+            assert!(clock.retiring(a), "the synchronous end still owns its global scalar");
+            assert!(!clock.retiring_before_replacement(a));
+            assert!(!clock.retiring_without_destruction(a));
+            assert!(loan.restore(address, || scalar.get(), |stock| scalar.set(stock)));
+            assert_eq!(scalar.get(), 7);
+            clock.sample(clock.observe(), None, false, false);
+            assert!(clock.retiring(a));
+            assert!(!clock.retiring_before_replacement(a), "canceling the pending admission cannot revive an old object");
+            clock.finish(end);
+            drop(reset);
+            assert!(clock.current().is_none());
+            assert!(!clock.closed_without_destruction(a));
+        }
+    }
+}
+
+#[test]
 fn native_loan_departure_between_remember_and_store_is_returned_by_the_writer() {
     let access = native_loan::BorrowAccess::new();
     let loan = Word::new();

@@ -1224,3 +1224,39 @@ fn only_an_accepted_costume_restore_discards_the_take() {
 
 #[path = "session_swap_playback.rs"]
 mod session_swap_playback;
+
+#[test]
+fn a_late_reset_cannot_discard_the_new_practices_recording_or_playback() {
+    use crate::model::scene::{Scene, session::PracticeClock};
+    for recording in [true, false] {
+        let _guard = HostGuard::new();
+        let f = fixture(false, LoopCount::Finite(3), &[4]);
+        tick(&f.root);
+        let clock = PracticeClock::new();
+        clock.sample(clock.observe(), Some(Scene::Training), true, true);
+        let first = clock.current().unwrap();
+        let reset = clock.reset_dispatch(first).unwrap();
+        let departure = clock.player_destroyed().unwrap();
+        clock.finish(departure);
+        clock.sample(clock.observe(), Some(Scene::Training), true, true);
+        drop(reset);
+        assert_ne!(clock.current().unwrap(), first);
+        if recording {
+            host::set_record_role(Role::Player);
+            host::on_chords(true, false, false);
+            host::push_capture(host::capture_role(), InputFrame { buttons: 4, ..InputFrame::default() });
+        } else {
+            host::on_chords(false, true, true);
+            tick(&f.root);
+        }
+        if let Some(_dispatch) = clock.reset_dispatch(first) {
+            host::clear_playback(crate::model::input_delay::Clear::TrainingReset);
+        }
+        if recording {
+            assert!(host::taking());
+            assert_eq!(host::captured_frames(), 1);
+        } else {
+            assert_eq!(host::playback_roles(), [true, true]);
+        }
+    }
+}

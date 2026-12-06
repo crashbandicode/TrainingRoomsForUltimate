@@ -77,7 +77,7 @@ pub(crate) fn layout_write_admitted() -> bool {
 
 /// Cleanup can return a native field to this generation until the player is destroyed or a new practice starts.
 pub(crate) fn can_return_to(origin: Session) -> bool {
-    receipt() == Some(origin) || PRACTICE.retiring(origin) || PRACTICE.closed_without_destruction(origin)
+    receipt() == Some(origin) || PRACTICE.retiring_before_replacement(origin) || PRACTICE.closed_without_destruction(origin)
 }
 
 /// A return to a retained native UI or camera owner also requires the original native mode.

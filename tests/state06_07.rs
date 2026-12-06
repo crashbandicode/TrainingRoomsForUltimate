@@ -306,16 +306,16 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
     let block = owed_reset_block(hub);
     assert_eq!(hub.matches("session::reset(").count(), 1);
-    assert!(block.contains("session::reset(if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed })"));
+    assert!(block.contains("session::reset(origin, if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed })"));
     let dispatch = include_str!("../src/runtime/features/session.rs")
         .split_once("pub(crate) fn reset(").unwrap().1;
     for call in [
         "btt_camera::interrupt_placement()",
-        "hub::run(Clear::TrainingReset)",
+        "hub::run(origin, Clear::TrainingReset)",
         "hitbox::eggs_reset()",
-        "mashout::reset(passed)",
+        "mashout::reset(origin, passed)",
         "btt::reset()",
-        "tech::reset()",
+        "tech::reset(origin)",
         "parry::reset()",
         "edge_juggle::restart(",
         "egg_zone::reset()",
@@ -362,7 +362,7 @@ fn mashout_attempt_survives_a_cpu_transform_init() {
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
     assert!(owed_reset_block(hub).contains("session::reset("));
     let dispatch = include_str!("../src/runtime/features/session.rs").split_once("pub(crate) fn reset(").unwrap().1;
-    assert!(dispatch.contains("mashout::reset(passed)"));
+    assert!(dispatch.contains("mashout::reset(origin, passed)"));
     let mashout = include_str!("../src/runtime/features/mashout.rs");
     let reset = mashout.split_once("pub fn reset(").unwrap().1.split_once("\n}").unwrap().0;
     assert!(reset.contains("clatter_set::release()") && reset.contains("START.fetch_max("));
@@ -902,5 +902,54 @@ fn reset_hook_rechecks_the_original_training_at_the_register_write() {
     for publish in ["RESET_OWED.scope(&scene::PRACTICE, origin).owe()",
         "post_editor_press(origin, 0, false", "post_required_for(origin,", "PENDING_IN.post(&scene::PRACTICE, origin, 1)"] {
         assert!(after.contains(publish), "post must retain the checked reset owner: {publish}");
+    }
+}
+
+#[test]
+fn a_retiring_reset_cannot_clear_a_new_take_or_plan_and_the_first_p1_init_survives() {
+    use model::scene::{Scene, session::{PracticeClock, Request}};
+    let clock = PracticeClock::new();
+    let take = Request::new();
+    let plan = Request::new();
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    let a = clock.current().unwrap();
+    let outer = clock.reset_dispatch(a).unwrap();
+    let inner = clock.reset_dispatch(a).unwrap();
+    let end = clock.player_destroyed().unwrap();
+    clock.sample(clock.observe(), Some(Scene::Lobby), true, true);
+    clock.finish(end);
+    assert!(clock.current().is_none());
+    drop(inner);
+    assert!(clock.current().is_none());
+    drop(outer);
+    let b = clock.current().expect("the first and only native P1 init was retained");
+    assert_eq!(b.scene(), Scene::Lobby);
+    take.post(&clock, b, 1);
+    plan.post(&clock, b, 2);
+    if let Some(_late) = clock.reset_dispatch(a) {
+        take.clear();
+        plan.clear();
+    }
+    assert_eq!(take.take_for(&clock, b), Some(1));
+    assert_eq!(plan.take_for(&clock, b), Some(2));
+    let guard = clock.reset_dispatch(b).unwrap();
+    let end = clock.player_destroyed().unwrap();
+    clock.finish(end);
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    assert!(clock.player_destroyed().is_none());
+    drop(guard);
+    assert_eq!(clock.current(), None, "a destructor invalidates queued admission");
+    for destroyed_again in [false, true] {
+        clock.sample(clock.observe(), Some(Scene::Training), true, true);
+        let owner = clock.current().unwrap();
+        let guard = clock.reset_dispatch(owner).unwrap();
+        let end = clock.player_destroyed().unwrap();
+        let began_init = clock.observe();
+        if destroyed_again { assert!(clock.player_destroyed().is_none()); }
+        clock.finish(end);
+        drop(guard);
+        clock.sample(began_init, Some(Scene::Lobby), true, true);
+        assert_eq!(clock.current().map(|s| s.scene()), (!destroyed_again).then_some(Scene::Lobby));
+        if let Some(end) = clock.player_destroyed() { clock.finish(end); }
     }
 }
