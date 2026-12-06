@@ -945,3 +945,63 @@ fn controller_panel_handoff_uses_the_live_ui_pass_and_existing_departure() {
     ordered(fun(&graph, "scene::poll"), &["PRACTICE.sample", "depart(end)"]);
     ordered(fun(&graph, "scene::depart"), &["session::end(end.owner)", "PRACTICE.finish(end)"]);
 }
+
+
+#[test]
+fn idle_plugin_surfaces_do_not_return_after_the_stock_controller_panel() {
+    fn item<'a>(source: &'a str, header: &str) -> &'a str {
+        let start = source.find(header).expect(header);
+        let length = source[start..].find("\n}").expect("unindented end of item") + 2;
+        &source[start..start + length]
+    }
+    fn section<'a>(source: &'a str, first: &str, end: &str) -> &'a str {
+        source.split_once(first).expect(first).1.split_once(end).expect(end).0
+    }
+    fn without_tests(source: &str) -> &str {
+        source.split("\n#[cfg(test)]\nmod ").next().unwrap()
+    }
+    let state = include_str!("../src/runtime/ui/state.rs");
+    let ui = include_str!("../src/runtime/ui/mod.rs");
+    let tick = include_str!("../src/runtime/ui/tick.rs");
+    let input = include_str!("../src/runtime/ui/input.rs");
+    let worker = include_str!("../src/runtime/ui/worker.rs");
+    let chords = include_str!("../src/model/chords.rs");
+    let flow = include_str!("../src/model/ui/flow.rs");
+    let fixture = include_str!("support/controller_panel_popup_fixture.rs")
+        .replace("// LOBBY", include_str!("../src/model/lobby_flag.rs"))
+        .replace("// CLOCK", without_tests(include_str!("../src/model/practice_session.rs")))
+        .replace("// CHORD_BITS", &format!("{}\n{}\n{}\n{}",
+            item(chords, "pub mod logical {"), item(chords, "pub mod bit {"),
+            "pub const STYLE_GAMECUBE: u32 = 7;", item(chords, "pub fn logical_set(")))
+        .replace("// CHORD", include_str!("../src/model/menu/chord.rs"))
+        .replace("// BUTTONS", include_str!("../src/model/menu/input.rs"))
+        .replace("// ADAPTER", without_tests(include_str!("../src/model/ui/adapter.rs")))
+        .replace("// FLOW", &format!("{}\n{}\n{}",
+            flow.lines().find(|line| line.starts_with("pub const CLOSE_HELD_START:")).unwrap(),
+            item(flow, "pub fn popup_closed("), item(flow, "pub fn menu_owns_input(")))
+        .replace("// RING", include_str!("../src/model/ui/events.rs"))
+        .replace("// RELEASE", item(state, "pub fn release_menu()"))
+        .replace("// CLEAR", item(ui, "pub fn clear_session_state()"))
+        .replace("// OBSERVE", item(tick, "fn observe_controller_panel("))
+        .replace("// PUBLISH", &["fn publish_popup(", "fn sync_popup_owner(", "fn start_close_window(",
+            "fn push(", "pub fn input_generation(", "pub fn push_open(", "pub fn push_reset(", "pub fn push_poll("]
+            .into_iter().map(|h| {
+                if h == "pub fn input_generation(" {
+                    worker.lines().find(|line| line.starts_with(h)).unwrap()
+                } else { item(worker, h) }
+            }).collect::<Vec<_>>().join("\n"))
+        .replace("// CLIP_PUBLISHED", worker.lines().find(|line| line.trim_start().starts_with("EXT_SHOWN.store(true,")).unwrap())
+        .replace("// DRAW", &["let open = OPEN.load(", "let ext = EXT_SHOWN.load(",
+            "let popup = state::POPUP.load(", "let mut showing = ",
+            "let paused = PAUSE_ACTIVE.load(", "let visible = showing "].into_iter()
+            .map(|h| tick.lines().find(|line| line.trim_start().starts_with(h)).unwrap())
+            .collect::<Vec<_>>().join("\n"))
+        .replace("// GENERATION", &format!("let generation = {}", section(input, "let generation = ", "    let facts =")))
+        .replace("// POPUP_FOR_INPUT", &["let open = OPEN.load(", "let prompt = state::PROMPT.load(", "let popup = state::POPUP.load("]
+            .into_iter().map(|h| input.lines().find(|line| line.trim_start().starts_with(h)).unwrap())
+            .collect::<Vec<_>>().join("\n"))
+        .replace("// POLL_FOR_INPUT", input.lines().find(|line| line.trim_start().starts_with("let step = adapter.poll(")).unwrap())
+        .replace("// QUEUE_INPUT", &format!("if !prompt && (({0}",
+            section(input, "if !prompt && ((", "\n}")));
+    super::roster_request_handoff::run_fixture("controller-panel-idle-surfaces", &fixture);
+}
