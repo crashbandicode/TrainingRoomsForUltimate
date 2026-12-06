@@ -103,3 +103,9 @@ Both 64-byte windows, `partner_input_history_write` at `+0x2dbbe4` and `partner_
 [`tests/input_sites.rs`](tests/input_sites.rs) checks the full guard windows against the owned ELF, pins the native stores, branches and consumers, and resolves every AI jump table entry. Its guard test mutates every byte independently and rejects a recognized foreign branch at the end of either window without blocking Recording.
 
 The host regression passes the actual CPU-role capture and slot playback through the same late writer and checks the game’s delayed slot selection. The separate byte-comparison fixture covers all sixteen native slots, untouched upper stick lanes, previous entries, solo pads, rejected verification and session revocation. The existing epilogue keeps the recording clock and hardware-tested hook placement.
+
+## S-05 CPU-role lockout
+
+An accepted CPU take owns its pad in Lockout, Standby and Recording. The nonblocking accessor `engine::rr_host::cpu_take_owns_pad()` reads the accepted capture role. Stop, reset, accepted external load and session departure withdraw that role. Player takes have no CPU control phase.
+
+In v0.5.2, `CpuRoleDrive::control` advanced the lockout counter and refreshed the cliff timer while leaving the native pad in place. The released offstage recording shows an aerial jump 22 frames after acceptance. `offstage_cpu_lockout_overrides_native_jump_dodge_and_steering` and `grounded_cpu_lockout_overrides_stock_walk_from_the_first_control_poll` reproduce the native input escaping at tick zero. The Player-role control passes on the same code. All three pass when Lockout emits neutral. On the accepting AI callback the recorder takes the first control sample immediately. On the finishing callback it keeps the sample P1 had already recorded. The direct model and hook-order checks cover both the thirty neutral polls and selection of the winning owner.

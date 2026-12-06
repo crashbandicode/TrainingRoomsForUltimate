@@ -398,14 +398,8 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
         bump(COUNT_INJECT);
         write_controller(session, controller, write);
     }
+    // Preserve the sample already captured by P1 if this chord ends its take.
     let role = recording_host::cpu_role_control();
-    if let Some(write) = role.write {
-        bump(COUNT_INJECT);
-        write_controller(session, controller, write);
-    }
-    if role.hold_cliff_timer && scene::receipt() == Some(session) {
-        maintain_cliff_rest(body.accessor);
-    }
 
     let queue_head = key.and_then(cpu::mash_head);
     if let Some(slot) = rr_host::slot_post() {
@@ -416,7 +410,27 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
             }
         }
     }
-    chord_step(session, body);
+    // A start owns this very poll, including the stock AI sample already waiting at the epilogue.
+    let role = if chord_step(session, body) { recording_host::cpu_role_control() } else { role };
+    if let Some(write) = role.write {
+        bump(COUNT_INJECT);
+        #[cfg(feature = "diag")]
+        let stock = controller.read();
+        if write_controller(session, controller, write) {
+            #[cfg(feature = "diag")]
+            if role.phase == Phase::Lockout {
+                let delivered = controller.read();
+                crate::runtime::diag_log::enqueue_diagnostic(format_args!(
+                    "[TrainingRooms] cpu_take_lockout frame={} owner={} entry={} stock={:08x},{},{} delivered={:08x},{},{}",
+                    crate::runtime::macros::diag::native_frame(), session.serial(), body.entry_id,
+                    stock.buttons, stock.stick_x, stock.stick_y, delivered.buttons, delivered.stick_x, delivered.stick_y
+                ));
+            }
+        }
+    }
+    if role.hold_cliff_timer && scene::receipt() == Some(session) {
+        maintain_cliff_rest(body.accessor);
+    }
 
     // The phase: tint every frame it lasts, the notice once per change.
     let (phase, length) = if let Some(phase) = recording_host::cpu_role_phase() {
@@ -433,7 +447,7 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
     let state = recording_host::cpu_playback(queue_head.is_some());
     cpu::set_playback(state);
     bump(COUNT_NOTICE);
-    let library_wrote = host_cpu(session, controller);
+    let library_wrote = role.write.is_none() && host_cpu(session, controller);
     if control.is_none() && role.write.is_none() && !library_wrote {
         reaction_pad(session, body, controller);
     }
@@ -543,19 +557,19 @@ unsafe fn mash_start(settings: &RecorderSettings, key: FighterKey, body: Body, f
 }
 
 /// Record, Play on Player 1, and Play on CPU. The hook only posts the flags.
-unsafe fn chord_step(session: scene::Session, body: Body) {
+unsafe fn chord_step(session: scene::Session, body: Body) -> bool {
     let play_player = chords::consume(Request::PlayPlayer);
     let playback = chords::consume(Request::InputPlayback);
     let record = !super::target_trace::record_chord_owned() && chords::consume(Request::InputRecord);
     if super::record_place::wizard_active() {
-        return;
+        return false;
     }
     let playback = playback && !hide_cpu::refuses_play();
     if states::is_loading() {
         if record || playback || play_player {
             event("chord_ignored_loading", "record", i64::from(record), "playback", i64::from(playback));
         }
-        return;
+        return false;
     }
     // rc.9 C14: Play on Player 1 is refused while an AI drives Player 1 (decision B4's AI fact).
     let play_player = match crate::model::recording::play_player_chord(play_player, || {
@@ -590,7 +604,7 @@ unsafe fn chord_step(session: scene::Session, body: Body) {
         }
     };
     recording_host::on_chords(session, body, record, play_player, playback);
-    recording_host::cpu_role_after_chord();
+    recording_host::cpu_role_after_chord()
 }
 
 unsafe fn begin_playback(slot: u8, facing: i8, ledge: bool) {

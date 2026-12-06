@@ -835,17 +835,25 @@ pub fn adopt_saved_role(settings: &crate::model::settings::Settings) {
     publish_menu_role(settings.recording_roles()[0]);
 }
 
-/// After the record chord updates `CAP_ROLE`. A CPU-role start enters lockout. A stop leaves it.
-pub fn cpu_role_after_chord() {
+/// The accepted CPU take owns its pad through Lockout, Standby and Recording.
+pub(crate) fn cpu_take_owns_pad() -> bool {
+    CAP_ROLE.load(Ordering::Acquire) == ROLE_CPU
+}
+
+/// Synchronize the drive with the accepted chord. A new owner takes its first control poll immediately.
+pub fn cpu_role_after_chord() -> bool {
     let mut drive = CPU_DRIVE.lock();
-    let role = CAP_ROLE.load(Ordering::Acquire);
-    if drive.active() && role == 0 {
+    if cpu_take_owns_pad() {
+        if !CPU_ROLE_ON.load(Ordering::Acquire) {
+            drive.begin();
+            CPU_ROLE_ON.store(true, Ordering::Release);
+            return true;
+        }
+    } else if drive.active() {
         drive.stop();
         CPU_ROLE_ON.store(false, Ordering::Release);
-    } else if role == ROLE_CPU && !CPU_ROLE_ON.load(Ordering::Acquire) {
-        drive.begin();
-        CPU_ROLE_ON.store(true, Ordering::Release);
     }
+    false
 }
 
 pub fn cpu_role_begin_placed() {
@@ -887,7 +895,10 @@ pub fn to_mapped(f: InputFrame) -> MappedInputs {
 /// The CPU control frame of a CPU-role recording. `write` is what replaces the AI's controls.
 pub fn cpu_role_control() -> ControlOut {
     if !CPU_ROLE_ON.load(Ordering::Acquire) {
-        return ControlOut { write: None, hold_cliff_timer: false };
+        return ControlOut { write: None, hold_cliff_timer: false,
+            #[cfg(feature = "diag")]
+            phase: Phase::Idle,
+        };
     }
     CPU_DRIVE.lock().control()
 }
@@ -4309,6 +4320,7 @@ mod tests {
         assert_eq!(capture_take(), None);
         on_chords(true, false, false);
         assert_eq!(capture_take(), Some(Take::Player));
+        assert!(!cpu_take_owns_pad());
         assert_eq!(capture_take().map_or("", Take::key), capture_role_key());
         on_chords(true, false, false);
         assert_eq!(capture_take(), None);
@@ -4316,7 +4328,15 @@ mod tests {
         set_record_role(Role::Cpu);
         on_chords(true, false, false);
         assert_eq!(capture_take(), Some(Take::Cpu));
+        assert!(cpu_take_owns_pad(), "accepted chord owns the pad before its first control tick");
+        assert!(cpu_role_after_chord());
+        assert_eq!(cpu_role_phase(), Some(Phase::Lockout));
+        assert!(!cpu_role_after_chord(), "a later pass cannot reacquire the same take");
         assert_eq!(capture_take().map_or("", Take::key), capture_role_key());
+        on_chords(true, false, false);
+        assert!(!cpu_take_owns_pad());
+        assert!(!cpu_role_after_chord());
+        assert_eq!(cpu_role_phase(), None);
         reset_host();
     }
 
@@ -4373,7 +4393,7 @@ mod tests {
         cpu_role_after_chord();
         let _ = service_at(&root, &none(), "2026-11-07", state(13), state(7));
         for _ in 0..crate::model::recording::LOCKOUT_FRAMES {
-            assert!(drive_cpu(1).is_none());
+            assert_eq!(drive_cpu(1), Some(0));
         }
         assert_eq!(cpu_role_phase(), Some(Phase::Standby));
         assert_eq!(drive_cpu(0x8000), Some(0x8000));
@@ -4399,7 +4419,7 @@ mod tests {
         cpu_role_after_chord();
         let _ = service_at(&root, &none(), "2026-11-25", state(13), state(7));
         for _ in 0..crate::model::recording::LOCKOUT_FRAMES {
-            assert!(drive_cpu(1).is_none());
+            assert_eq!(drive_cpu(1), Some(0));
         }
         let given = [(42u32, 80i8, -30i8), (7, -100, 100), (36_872, 0, 0)];
         for (index, (buttons, x, y)) in given.into_iter().enumerate() {
@@ -4433,7 +4453,7 @@ mod tests {
         cpu_role_after_chord();
         let _ = service_at(&root, &none(), "2026-11-07", state(13), state(7));
         for _ in 0..crate::model::recording::LOCKOUT_FRAMES {
-            assert!(drive_cpu(1).is_none());
+            assert_eq!(drive_cpu(1), Some(0));
         }
         assert_eq!(cpu_role_phase(), Some(Phase::Standby));
         for _ in 0..4 {
@@ -4456,9 +4476,10 @@ mod tests {
         let started = service_at(&root, &none(), "2026-11-07", state(13), state(7));
         assert!(started.diags.iter().any(|line| line.contains("role=cpu") && line.contains("recording=1")));
         for _ in 0..crate::model::recording::LOCKOUT_FRAMES {
-            assert!(drive_cpu(1).is_none());
+            assert_eq!(drive_cpu(1), Some(0));
         }
         for _ in 0..3 {
+            assert!(cpu_take_owns_pad(), "standby retains the accepted CPU ownership");
             assert_eq!(drive_cpu(0x8000), Some(0x8000));
         }
         let jab = [36_872u32, 36_872, 36_872, 33_281];
@@ -4468,6 +4489,7 @@ mod tests {
         }
         assert_eq!(drove, jab);
         assert_eq!(cpu_role_phase(), Some(Phase::Recording));
+        assert!(cpu_take_owns_pad());
         on_chords(true, false, false);
         cpu_role_after_chord();
         assert!(cpu_role_phase().is_none());
