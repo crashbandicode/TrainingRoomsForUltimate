@@ -1003,3 +1003,67 @@ fn f17_a_trim_press_reaches_the_macros_file_through_the_menu_worker() {
     assert_eq!(trim_row(&macro_file(&root, "Macro", "Trim")), "Start");
     assert_eq!(RecordingIndex::load(&root).unwrap().active(Role::Player), Some(id.as_str()), "Set active stays");
 }
+
+// A lifecycle boundary interrupts the current take without performing the
+// second Record press, which would commit a new macro and its start save.
+fn discarded_take(cause: crate::model::input_delay::Clear) {
+    let _guard = HostGuard::new();
+    for role in [Role::Player, Role::Cpu] {
+        host::reset_host();
+        let f = small(true);
+        tick(&f.root);
+        fn files(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+            let mut found = Vec::new();
+            for entry in std::fs::read_dir(root).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    found.extend(files(&path));
+                } else {
+                    found.push((path.clone(), std::fs::read(path).unwrap()));
+                }
+            }
+            found.sort_by(|a, b| a.0.cmp(&b.0));
+            found
+        }
+        let before = files(&f.root);
+        host::set_record_role(role);
+        host::on_chords(true, false, false);
+        let side = host::capture_role();
+        assert_ne!(side, 0);
+        host::push_capture(side, InputFrame { buttons: 1, ..InputFrame::default() });
+        assert_eq!(host::captured_frames(), 1);
+        host::clear_playback(cause);
+        host::slot_stop();
+        assert!(!host::taking(), "{role:?} still taking after {cause:?}");
+        host::push_capture(side, InputFrame { buttons: 2, ..InputFrame::default() });
+        tick(&f.root);
+        assert_eq!(host::captured_frames(), 0);
+        assert_eq!(files(&f.root), before, "discard changed library contents");
+    }
+}
+
+#[test]
+fn reset_discards_an_open_take() {
+    discarded_take(crate::model::input_delay::Clear::TrainingReset);
+}
+
+#[test]
+fn ending_practice_discards_an_open_take() {
+    discarded_take(crate::model::input_delay::Clear::Session);
+}
+
+#[test]
+fn reset_retires_both_roles_and_loop_requests() {
+    let _guard = HostGuard::new();
+    let f = fixture(false, LoopCount::Finite(3), &[4]);
+    tick(&f.root);
+    host::on_chords(false, true, true);
+    tick(&f.root);
+    assert_eq!(host::playback_roles(), [true, true]);
+    host::clear_playback(crate::model::input_delay::Clear::TrainingReset);
+    for role in [Role::Player, Role::Cpu] {
+        assert_eq!(poll(role), None, "buffered frame escaped reset on {role:?}");
+    }
+    tick(&f.root);
+    assert_eq!(host::playback_roles(), [false, false]);
+}
