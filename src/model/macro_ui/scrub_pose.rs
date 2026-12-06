@@ -748,7 +748,7 @@ mod tests {
         ];
         let taken = at(start[1]).expect("the partner is taken in the role's callback");
         assert_eq!(frame[taken - 1..taken - 1 + start.len()], start);
-        assert_eq!(frame[taken - 1 + start.len()], "if slot == 0 { super::target_trace::hold_result(block, generation, accessor); }");
+        assert_eq!(frame[taken - 1 + start.len()], "if let Some(trace) = trace { super::target_trace::hold_result(block, trace); }");
         assert_eq!(lines(item("unsafe fn put_back(block: &Block, index: usize, hold: &mut CpuPreview, actor: Actor) {")), [
             "let accessor = actor.accessor;",
             "let live = || actor.live();",

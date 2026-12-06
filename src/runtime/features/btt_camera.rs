@@ -140,7 +140,7 @@ unsafe fn frame_review(mut review: ReviewCamera) {
         REVIEW.0.set(Some(review));
         return;
     }
-    let Some(frame) = super::target_trace::camera_frame() else { return; };
+    let Some(frame) = super::target_trace::camera_frame().filter(|f| f.origin == review.owner) else { return; };
     if review.request != frame.request {
         review.request = frame.request;
         review.adjustments = 0;

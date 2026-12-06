@@ -1339,7 +1339,8 @@ fn trace_native_reads_follow_practice_ownership_and_editor_generation() {
     before(item(&trace, "unsafe fn sample("), "!facts::fact_practice_enabled()", "replay_capture::state_if_current(");
     before(item(&trace, "unsafe fn sample("), "status() == current", "replay_capture::state_if_current(");
     before(item(&trace, "unsafe fn sample("), "replay_capture::state_if_current(", "SESSION.try_lock()");
-    before(item(&trace, "fn hold_result("), "generation != block.generation()", "natives::pos_x(");
+    before(item(&trace, "fn hold_result("), "visit.model_current(block)", "held_root(");
+    before(item(&trace, "fn hold_result("), "held_root(", "SESSION.try_lock()");
     before(item(&scrub, "unsafe fn frame("), "!practice::enabled()", "SLOT.with");
     before(item(&scrub, "unsafe fn frame("), "target_trace::may_hold()", "block.frame_ask(");
     assert!(item(&trace, "fn input(").contains("!visible()"));
@@ -1686,4 +1687,20 @@ fn target_trace_native_reads_and_gaps_belong_to_the_queued_fighter() {
         .replace("// ACTUAL_PUSH_GAPS", section("fn push_gaps("))
         .replace("// ACTUAL_SAMPLE", section("pub(super) unsafe fn sample("));
     super::roster_request_handoff::run_fixture("session-target-trace-runtime", &fixture);
+}
+
+#[test]
+fn held_trace_pose_stops_at_a_native_practice_actor_or_stage_change() {
+    fn source<'a>(text: &'a str, header: &str) -> &'a str {
+        let start = text.find(header).unwrap();
+        let end = start + text[start..].find("\n}").unwrap() + 2;
+        &text[start..end]
+    }
+    let trace = src("src/runtime/features/target_trace.rs");
+    let model = src("src/model/state/mod.rs");
+    let fixture = include_str!("support/trace_held_pose.rs")
+        .replace("// ACTUAL_READ", source(&model, "pub fn read_while_current"))
+        .replace("// SOURCE", source(&trace, "unsafe fn held_source("))
+        .replace("// ROOT", source(&trace, "unsafe fn held_root("));
+    super::roster_request_handoff::run_fixture("session-trace-held-pose", &fixture);
 }

@@ -89,6 +89,8 @@ pub(super) unsafe fn frame(origin: scene::Session, slot: usize, accessor: usize)
     SLOT.with(|block| {
         if !block.owned_by(origin) || !actor.live() { return; }
         let Some(_loan) = SCRUB_ACCESS.enter(|| unwind(origin, block)) else { return; };
+        let trace = (slot == 0).then(|| super::target_trace::HoldVisit::capture(block,
+            placement::Actor { origin, accessor, object: actor.object })).flatten();
         if slot == 0 { super::scenario_copy::frame(block, accessor); }
         // Read before the ask: a frame that read an older ask reports the older generation (`Block::released`).
         let generation = block.generation();
@@ -134,7 +136,7 @@ pub(super) unsafe fn frame(origin: scene::Session, slot: usize, accessor: usize)
         if !actor.live() { return; }
         block.set_seen(slot, seen);
         block.ack(slot, generation);
-        if slot == 0 { super::target_trace::hold_result(block, generation, accessor); }
+        if let Some(trace) = trace { super::target_trace::hold_result(block, trace); }
     });
 }
 

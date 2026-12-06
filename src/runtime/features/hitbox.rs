@@ -1462,11 +1462,16 @@ pub(super) unsafe fn trace_preview_shift(frame: super::target_trace::CameraFrame
     let mut bounds = frame.bounds;
     // Include the feet and allow clearance for costume mesh around hurt parts.
     bounds.include_capsule(frame.root, frame.root, 4.0);
-    let mut reader = hitbox::GameHurt { accessor: player, load: mem_load };
+    let live = || super::target_trace::camera_frame_current(&frame);
+    let mut reader = hitbox::GameHurt { accessor: player, load: |at, out: &mut [u8]| {
+        if live() { mem_load(at, out); } else { out.fill(0); }
+    } };
     let mut complete = true;
     let parts = hitbox::hurt_parts(&mut reader, false, |_, shape, _| {
-        let a = natives::joint_position(player, shape.joint, &shape.a);
-        let b = shape.b.map_or(a, |offset| natives::joint_position(player, shape.joint, &offset));
+        let joint = |offset| crate::model::state::read_while_current(&live,
+            || natives::joint_position(player, shape.joint, offset)).flatten();
+        let a = joint(&shape.a);
+        let b = shape.b.map_or(a, |offset| joint(&offset));
         if let (Some(a), Some(b)) = (a, b) {
             if a.into_iter().chain(b).all(f32::is_finite) && shape.size.is_finite() {
                 bounds.include_capsule(a, b, shape.size + 4.0);
@@ -1475,9 +1480,9 @@ pub(super) unsafe fn trace_preview_shift(frame: super::target_trace::CameraFrame
         }
         complete = false;
     });
-    if parts == 0 || !complete { return None; }
+    if parts == 0 || !complete || !live() { return None; }
     let half = hud_half()?;
-    let project = |world| project_to_canvas(world, half);
+    let project = |world| crate::model::state::read_while_current(&live, || project_to_canvas(world, half)).flatten();
     #[cfg(feature = "diag")]
     crate::runtime::diag_log::enqueue_diagnostic(format_args!(
         "[TargetTrace] frame-camera-observed cursor={} bounds={:?}", frame.cursor, bounds.projected_now(&project),

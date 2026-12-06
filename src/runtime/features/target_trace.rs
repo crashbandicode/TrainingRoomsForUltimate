@@ -94,6 +94,7 @@ pub(super) struct CameraFrame {
     pub request: u32,
     #[cfg(feature = "diag")]
     pub cursor: usize,
+    pub origin: scene::Session,
     pub scene: Scene,
     pub stage: i32,
     pub accessor: usize,
@@ -102,8 +103,13 @@ pub(super) struct CameraFrame {
     pub bounds: PreviewBounds,
 }
 
+fn camera_request_current(frame: &CameraFrame) -> bool {
+    status() == frame.status && visible() && CAMERA_REQUEST.load(Acquire) == frame.request && scene::PRACTICE.owns(frame.origin)
+}
+
 pub(super) fn camera_frame_current(frame: &CameraFrame) -> bool {
-    status() == frame.status && visible() && CAMERA_REQUEST.load(Acquire) == frame.request
+    let actor = super::placement::Actor { origin: frame.origin, object: frame.body, accessor: frame.accessor };
+    unsafe { camera_request_current(frame) && held_source(actor, frame.stage) && camera_request_current(frame) }
 }
 
 pub(super) fn camera_frame() -> Option<CameraFrame> {
@@ -380,42 +386,81 @@ pub(crate) fn service() -> bool {
     true
 }
 
-/// Called from the regular scrub hold after it reports what the game accepted.
-pub(super) unsafe fn hold_result(block: &Block, generation: u32, accessor: usize) {
+#[derive(Clone, Copy)]
+pub(super) struct HoldVisit {
+    actor: super::placement::Actor,
+    stage: i32,
+    generation: u32,
+    status: u32,
+    request: u32,
+}
+
+unsafe fn held_source(actor: super::placement::Actor, stage: i32) -> bool {
+    actor.live() && natives::module_accessor(0) == Some(actor.accessor) && actor.live()
+        && natives::stage_id() == stage && actor.live()
+}
+
+impl HoldVisit {
+    pub(super) unsafe fn capture(block: &Block, actor: super::placement::Actor) -> Option<Self> {
+        if !visible() || !block.owned_by(actor.origin) || !actor.live() { return None; }
+        let (generation, status, request) = (block.generation(), status(), CAMERA_REQUEST.load(Acquire));
+        let stage = crate::model::state::read_while_current(&|| actor.live(), || natives::stage_id())?;
+        let visit = Self { actor, stage, generation, status, request };
+        visit.model_current(block).then_some(visit)
+    }
+
+    fn model_current(self, block: &Block) -> bool {
+        scene::PRACTICE.owns(self.actor.origin) && block.owned_by(self.actor.origin) && self.generation == block.generation()
+            && self.status == status() && self.status & PHASE == REVIEW && self.request == CAMERA_REQUEST.load(Acquire)
+    }
+}
+
+unsafe fn held_root(accessor: usize, live: &dyn Fn() -> bool) -> Option<[f32; 3]> {
+    use crate::model::state::read_while_current;
+    let z = read_while_current(live, || root_z(accessor))??;
+    let x = read_while_current(live, || natives::pos_x(accessor))?;
+    let y = read_while_current(live, || natives::pos_y(accessor))?;
+    let root = [x, y, z];
+    root.iter().all(|point| point.is_finite()).then_some(root)
+}
+
+/// The P1 pass acknowledges its original review, stage and body after the hold.
+pub(super) unsafe fn hold_result(block: &Block, visit: HoldVisit) {
     use scrub_track::{POSE_SHOWN, SEEN_HELD};
-    if !visible() { return; }
-    // Retire an earlier acknowledgement even when this hold cannot be read now.
-    hos_lock::TripleBuffer::write(&CAMERA_FRAME, None);
-    if !practice::owned() || generation != block.generation() { return; }
+    if !visit.model_current(block) || !practice::owned() { return; }
+    {
+        let Some(_dispatch) = scene::PRACTICE.reset_dispatch(visit.actor.origin) else { return; };
+        if !visit.model_current(block) { return; }
+        hos_lock::TripleBuffer::write(&CAMERA_FRAME, None);
+    }
     let Some(frame) = block.shown() else { return };
-    let Some(mut stored) = SESSION.try_lock() else { return };
-    if generation != block.generation() { return; }
-    let current = status();
-    let Some(session) = stored.as_mut().filter(|s| s.epoch == current & !PHASE
-        && s.cursor.frame == frame as usize && current & PHASE == REVIEW) else { return };
     let held = block.seen(0) == SEEN_HELD && block.pose(0).0 == POSE_SHOWN
         && !matches!(block.ask(), Ask::None);
+    let live = || visit.model_current(block) && held_source(visit.actor, visit.stage) && visit.model_current(block);
+    if !live() { return; }
+    let root = held.then(|| held_root(visit.actor.accessor, &live)).flatten();
+    if !live() { return; }
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(visit.actor.origin) else { return; };
+    let Some(mut stored) = SESSION.try_lock() else { return };
+    if !visit.model_current(block) { return; }
+    let Some(session) = stored.as_mut().filter(|s| s.epoch == visit.status & !PHASE && s.cursor.frame == frame as usize) else { return };
     #[cfg(feature = "diag")]
     let first = session.held.is_none();
-    session.held = held.then(|| root_z(accessor)).flatten()
-        .map(|z| (frame as usize, [natives::pos_x(accessor), natives::pos_y(accessor), z]))
-        .filter(|(_, root)| root.iter().all(|point| point.is_finite()));
+    session.held = root.map(|root| (frame as usize, root));
     session.refused = !matches!(block.ask(), Ask::None) && session.held.is_none();
-    if let (Some((cursor, root)), Some(take), Some(scene)) =
-        (session.held, session.take.as_ref(), scene::current())
-    {
+    if let (Some((cursor, root)), Some(take)) = (session.held, session.take.as_ref()) {
         let mut bounds = PreviewBounds::new(root);
         for (_, _, pill) in take.hitboxes(cursor) {
             let Hit(a, b, radius, _) = translate(pill, root);
             bounds.include_capsule(a, b, radius);
         }
         let snapshot = CameraFrame {
-            status: current, request: CAMERA_REQUEST.load(Acquire), scene, accessor,
+            status: visit.status, request: visit.request, origin: visit.actor.origin, scene: visit.actor.origin.scene(),
+            accessor: visit.actor.accessor, body: visit.actor.object, stage: visit.stage, root, bounds,
             #[cfg(feature = "diag")]
             cursor,
-            stage: natives::stage_id(), body: natives::battle_object_id(accessor), root, bounds,
         };
-        if camera_frame_current(&snapshot) {
+        if camera_request_current(&snapshot) {
             hos_lock::TripleBuffer::write(&CAMERA_FRAME, Some(snapshot));
         }
     }
