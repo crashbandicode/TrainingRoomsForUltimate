@@ -79,7 +79,7 @@ fn native_panel_stop_returns_only_to_its_issuing_actor() {
     let source = include_str!("../src/runtime/macros/named_macros.rs");
     let snippets = [
         "#[derive(Clone, Copy, PartialEq, Eq)]\nstruct PanelStop",
-        "unsafe fn panel_stop_live(", "unsafe fn acquire_panel_stop(", "unsafe fn return_panel_stop(",
+        "unsafe fn panel_actor_live(", "unsafe fn panel_stop_live(", "unsafe fn acquire_panel_stop(", "unsafe fn return_panel_stop(",
     ].map(|header| top_level(source, header)).join("\n");
     let model = include_str!("../src/model/practice_session.rs").split("\n#[cfg(test)]").next().unwrap();
     let fixture = include_str!("support/session_panel_stop_runtime.rs")
