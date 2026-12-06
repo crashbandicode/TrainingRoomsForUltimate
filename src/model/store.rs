@@ -488,9 +488,7 @@ fn listing_names(dir: &Path, accepts_id: fn(&str) -> bool) -> io::Result<(Vec<St
         let _guard = catalog_folder(dir).and_then(|(root, _)| recording_write_guard(root));
         for id in orphans {
             let target = dir.join(format!("{id}.json"));
-            if matches!(target.try_exists(), Ok(false)) {
-                let _ = fs::rename(dir.join(format!("{id}.json.bak")), &target);
-            }
+            let _ = restore_backup(&dir.join(format!("{id}.json.bak")), &target);
             if target.is_file() {
                 names.push(format!("{id}.json"));
             }
@@ -549,9 +547,7 @@ impl CatalogListing {
         } else if let Some(id) = name.strip_suffix(".json.bak").filter(|id| recover.is_some_and(|accepts| accepts(id))) {
             let backup = entry.path();
             let target = backup.with_extension("");
-            if !target.try_exists()? {
-                fs::rename(backup, &target)?;
-            }
+            restore_backup(&backup, &target)?;
             (id, target)
         } else {
             return Ok(());
@@ -783,15 +779,26 @@ pub(crate) fn create_record_dir(path: &Path) -> io::Result<()> {
 
 /// Write `bytes` to `path` so a reader or an interrupted write never sees a partial file: the bytes go
 /// to `<path>.tmp`, are synced, then replace the target (through a `.bak` where rename cannot
-/// replace). The old file is retired only after the new one is in place; on any failure it stays.
+/// replace). If publishing fails, the old file is restored or remains available in the backup.
 /// Added for package 3's `save_states.json` (same rule as the store's own writes).
 pub fn write_replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     replace_with(path, |tmp| write_synced(tmp, bytes))
 }
 
 pub(crate) fn replace_with<T>(path: &Path, write: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+    replace_with_rename(path, write, |source, dest| fs::rename(source, dest))
+}
+
+fn replace_with_rename<T>(
+    path: &Path,
+    write: impl FnOnce(&Path) -> io::Result<T>,
+    mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
+) -> io::Result<T> {
+    #[cfg(target_os = "switch")]
+    let _return_fs_errors = fs_errors::Scope::enter();
+
     let tmp = with_suffix(path, ".tmp");
-    let result = write(&tmp).and_then(|value| replace_file(&tmp, path).map(|()| value));
+    let result = write(&tmp).and_then(|value| replace_file(&tmp, path, &mut rename).map(|()| value));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
         RECORDING_ROOT.write_failed(path);
@@ -799,35 +806,84 @@ pub(crate) fn replace_with<T>(path: &Path, write: impl FnOnce(&Path) -> io::Resu
     result
 }
 
-fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = fs::File::create(path)?;
     file.write_all(bytes)?;
     file.sync_all()
 }
 
-fn replace_file(tmp: &Path, dest: &Path) -> io::Result<()> {
-    let first = match fs::rename(tmp, dest) {
-        Ok(()) => return Ok(()),
-        Err(err) => err,
-    };
-    if dest.try_exists().unwrap_or(false) {
-        replace_via_backup(tmp, dest)
-    } else {
-        Err(first)
-    }
-}
-
-/// Fallback for filesystems whose rename will not replace an existing file.
-fn replace_via_backup(tmp: &Path, dest: &Path) -> io::Result<()> {
+fn replace_file(
+    tmp: &Path,
+    dest: &Path,
+    rename: &mut impl FnMut(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
     let backup = with_suffix(dest, ".bak");
-    let _ = fs::remove_file(&backup);
-    fs::rename(dest, &backup)?;
-    if let Err(err) = fs::rename(tmp, dest) {
-        let _ = fs::rename(&backup, dest);
-        return Err(err);
+    match rename(tmp, dest) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            if !fs::metadata(dest)?.is_file() {
+                return Err(err);
+            }
+            // Some filesystems reject rename over an existing file. Keep the previous bytes
+            // beside the destination until publishing succeeds, including if rollback fails.
+            let _ = fs::remove_file(&backup);
+            rename(dest, &backup)?;
+            if let Err(err) = rename(tmp, dest) {
+                let _ = rename(&backup, dest);
+                return Err(err);
+            }
+        }
+        Err(err) => return Err(err),
     }
     let _ = fs::remove_file(&backup);
     Ok(())
+}
+
+/// Restore an orphaned transaction backup. Returns whether the backup was moved.
+pub(crate) fn restore_backup(backup: &Path, dest: &Path) -> io::Result<bool> {
+    #[cfg(target_os = "switch")]
+    let _return_fs_errors = fs_errors::Scope::enter();
+
+    if dest.try_exists()? || !backup.try_exists()? {
+        return Ok(false);
+    }
+    fs::rename(backup, dest)?;
+    Ok(true)
+}
+
+#[cfg(target_os = "switch")]
+mod fs_errors {
+    use core::{ffi::c_void, mem::MaybeUninit};
+
+    // The 13.0.5 SDK constructor stores the previous FsContext pointer in this object.
+    // The C++ destructor is inline and restores that pointer for the current thread.
+    #[repr(transparent)]
+    pub(super) struct Scope(*const c_void);
+
+    extern "C" {
+        #[link_name = "\u{1}_ZN2nn2fs23ScopedAutoAbortDisablerC1Ev"]
+        fn enter(this: *mut Scope);
+        #[link_name = "\u{1}_ZN2nn2fs25SetCurrentThreadFsContextEPKNS0_9FsContextE"]
+        fn restore(previous: *const c_void);
+    }
+
+    impl Scope {
+        pub(super) fn enter() -> Self {
+            let mut scope = MaybeUninit::uninit();
+            // SAFETY: SDK initializes the one-pointer object and changes only this thread's context.
+            unsafe {
+                enter(scope.as_mut_ptr());
+                scope.assume_init()
+            }
+        }
+    }
+
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            // SAFETY: The constructor saved this SDK context pointer on the same thread.
+            unsafe { restore(self.0) }
+        }
+    }
 }
 
 pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -1044,6 +1100,92 @@ mod tests {
         fn new() -> Self {
             Self(crate::test_scratch::Scratch::new("training_rooms-store"))
         }
+    }
+
+    #[test]
+    fn replace_refused_backup_move_keeps_old_file_and_can_retry() {
+        use crate::model::pending_write::service;
+
+        let dir = TempDir::new();
+        let dest = dir.0.join("settings.json");
+        let tmp = with_suffix(&dest, ".tmp");
+        let backup = with_suffix(&dest, ".bak");
+        fs::write(&dest, b"previous").unwrap();
+
+        let mut renames = 0;
+        let mut pending = None;
+        let value: &[u8] = b"pending";
+        let result = service(&mut pending, Some(value), |value| {
+            replace_with_rename(&dest, |tmp| write_synced(tmp, value), |old, new| {
+                renames += 1;
+                match renames {
+                    1 => {
+                        assert_eq!((old, new), (tmp.as_path(), dest.as_path()));
+                        Err(io::ErrorKind::AlreadyExists.into())
+                    }
+                    2 => {
+                        assert_eq!((old, new), (dest.as_path(), backup.as_path()));
+                        Err(io::ErrorKind::PermissionDenied.into())
+                    }
+                    _ => panic!("unexpected rename"),
+                }
+            })
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(renames, 2);
+        assert_eq!(pending, Some(value));
+        assert_eq!(fs::read(&dest).unwrap(), b"previous");
+        assert!(!tmp.exists());
+        assert!(!backup.exists());
+
+        service(&mut pending, None, |value| write_replace(&dest, value)).unwrap();
+        assert!(pending.is_none());
+        assert_eq!(fs::read(&dest).unwrap(), b"pending");
+        assert!(!tmp.exists());
+        assert!(!backup.exists());
+    }
+
+    #[test]
+    fn replace_retry_retires_backup_after_failed_rollback() {
+        let dir = TempDir::new();
+        let path = dir.0.join("settings.json");
+        let tmp = with_suffix(&path, ".tmp");
+        let backup = with_suffix(&path, ".bak");
+        fs::write(&path, b"previous").unwrap();
+
+        let mut renames = 0;
+        let result = replace_with_rename(&path, |tmp| write_synced(tmp, b"pending"), |old, new| {
+            renames += 1;
+            match renames {
+                1 => {
+                    assert_eq!((old, new), (tmp.as_path(), path.as_path()));
+                    Err(io::ErrorKind::AlreadyExists.into())
+                }
+                2 => {
+                    assert_eq!((old, new), (path.as_path(), backup.as_path()));
+                    fs::rename(old, new)
+                }
+                3 => {
+                    assert_eq!((old, new), (tmp.as_path(), path.as_path()));
+                    Err(io::ErrorKind::PermissionDenied.into())
+                }
+                4 => {
+                    assert_eq!((old, new), (backup.as_path(), path.as_path()));
+                    Err(io::ErrorKind::PermissionDenied.into())
+                }
+                _ => panic!("unexpected rename"),
+            }
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(renames, 4);
+        assert!(!path.exists());
+        assert!(!tmp.exists());
+        assert_eq!(fs::read(&backup).unwrap(), b"previous");
+
+        write_replace(&path, b"pending").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"pending");
+        assert!(!tmp.exists());
+        assert!(!backup.exists(), "a successful retry left stale previous bytes in .bak");
     }
 
     #[test]

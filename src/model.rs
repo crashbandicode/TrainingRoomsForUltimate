@@ -66,6 +66,8 @@ pub mod input_adapter;
 pub mod input_pending;
 #[path = "model/ini_files.rs"]
 pub mod ini_files;
+#[path = "model/pending_write.rs"]
+pub mod pending_write;
 #[path = "model/input_delay.rs"]
 pub mod input_delay;
 #[path = "model/frame_strip.rs"]

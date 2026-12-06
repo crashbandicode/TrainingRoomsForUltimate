@@ -94,11 +94,10 @@ pub fn load(dir: &Path) -> Boot {
 /// is the last good file.
 fn restore_orphaned_backup(dir: &Path, active: &Path, notes: &mut Vec<String>) {
     let backup = dir.join(BACKUP_NAME);
-    if !exists(active) && exists(&backup) {
-        match fs::rename(&backup, active) {
-            Ok(()) => notes.push("[TrainingRooms] settings.json restored from an interrupted replace".to_owned()),
-            Err(error) => notes.push(format!("[TrainingRooms] could not restore {BACKUP_NAME}: {error}")),
-        }
+    match super::store::restore_backup(&backup, active) {
+        Ok(true) => notes.push("[TrainingRooms] settings.json restored from an interrupted replace".to_owned()),
+        Ok(false) => {}
+        Err(error) => notes.push(format!("[TrainingRooms] could not restore {BACKUP_NAME}: {error}")),
     }
 }
 

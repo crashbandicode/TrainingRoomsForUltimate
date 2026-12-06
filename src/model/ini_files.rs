@@ -80,14 +80,81 @@ pub fn load_shortcuts(path: &Path) -> (MenuShortcuts, Option<io::Error>) {
 }
 
 /// The N7 write: the two slots replaced in the file's own text (comments and unknown lines kept), as
-/// a transaction. `Ok` means the new text is on the file; on `Err` the old file is untouched and the
-/// caller keeps the change in memory for the session (SPEC-input-04 question 6 (c)).
+/// a transaction. On failure, the old text remains available and the writer keeps the change pending
+/// for its next pass.
 pub fn write_shortcuts(path: &Path, shortcuts: MenuShortcuts) -> io::Result<()> {
-    let original = match read_capped(path, menu_shortcuts::MAX_BYTES) {
-        FileRead::Bytes(bytes) => String::from_utf8(bytes).unwrap_or_else(|_| DEFAULT_INI.to_owned()),
-        _ => DEFAULT_INI.to_owned(),
+    update_text(path, menu_shortcuts::MAX_BYTES, DEFAULT_INI, |text| shortcuts.to_ini_text(text))
+}
+
+/// Read and publish under the same filesystem error scope. If the last rollback could not move
+/// the backup home, use it as the source of comments and unrelated keys for the next write.
+pub(crate) fn update_text(
+    path: &Path,
+    max: usize,
+    fallback: &str,
+    update: impl FnOnce(&str) -> String,
+) -> io::Result<()> {
+    super::store::replace_with(path, |tmp| {
+        let read = source_for_update(path, max, read_capped)?;
+        let original = match &read {
+            FileRead::Bytes(bytes) => std::str::from_utf8(bytes).unwrap_or(fallback),
+            _ => fallback,
+        };
+        super::store::write_synced(tmp, update(original).as_bytes())
+    })
+}
+
+fn source_for_update(
+    path: &Path,
+    max: usize,
+    read: impl FnOnce(&Path, usize) -> FileRead,
+) -> io::Result<FileRead> {
+    // Pinned Skyline open() loses NotFound; try_exists() preserves its typed result.
+    let backup;
+    let source = if path.try_exists()? {
+        path
+    } else {
+        backup = with_suffix(path, ".bak");
+        if !backup.try_exists()? {
+            return Ok(FileRead::Missing);
+        }
+        &backup
     };
-    write_atomic(path, shortcuts.to_ini_text(&original).as_bytes())
+    match read(source, max) {
+        FileRead::Missing | FileRead::Rejected(Reject::Unreadable) => Err(io::Error::other("INI read failed")),
+        content => Ok(content),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    lib_unit_tests! {
+    use super::*;
+
+    #[test]
+    fn ini_update_distinguishes_missing_files_from_skyline_open_errors() {
+        let scratch = crate::test_scratch::Scratch::new("tr-ini-open-error");
+        let path = scratch.join("settings.ini");
+        let backup = scratch.join("settings.ini.bak");
+        let read = |file: &Path, max| {
+            if file == path.as_path() || !file.is_file() {
+                // An open of an absent file on Skyline reports Other (514), not NotFound.
+                FileRead::Rejected(Reject::Unreadable)
+            } else {
+                read_capped(file, max)
+            }
+        };
+
+        assert_eq!(source_for_update(&path, 64, read).unwrap(), FileRead::Missing);
+        fs::write(&backup, b"retained").unwrap();
+        assert_eq!(source_for_update(&path, 64, read).unwrap(), FileRead::Bytes(b"retained".to_vec()));
+
+        fs::write(&path, b"current").unwrap();
+        assert!(source_for_update(&path, 64, read).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"current");
+        assert_eq!(fs::read(&backup).unwrap(), b"retained");
+    }
+    }
 }
 
 /// Why the chord editor refuses a chord (SPEC-input-04 question 6 (b), the recommendation: refuse the
@@ -129,7 +196,5 @@ pub use super::store::write_replace as write_atomic;
 /// A `.bak` without its file means a crash inside the swap above: put it back.
 pub fn restore_orphaned_backup(path: &Path) {
     let backup = with_suffix(path, ".bak");
-    if backup.exists() && !path.exists() {
-        let _ = fs::rename(backup, path);
-    }
+    let _ = super::store::restore_backup(&backup, path);
 }
