@@ -111,8 +111,13 @@ pub fn discard_external_name(token: u64) {
 
 static END_DUE: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn end_practice(owner: scene::Session) {
+fn end_panel_stops(owner: scene::Session) {
+    if !super::ready() { return; }
     PANEL_STOP_ACCESS.return_loan(|| unsafe { return_panel_stops(owner) });
+}
+
+pub(crate) fn end_practice(owner: scene::Session) {
+    end_panel_stops(owner);
     END_DUE.store(true, Ordering::Release);
     SESSION_GENERATION.fetch_add(1, Ordering::AcqRel);
     crate::runtime::ui::worker::wake();
@@ -852,6 +857,7 @@ pub fn service_character() {
 }
 
 pub unsafe fn hold_panel_fighter(origin: scene::Session, module_accessor: &mut BattleObjectModuleAccessor) {
+    if !super::ready() { return; }
     let Ok(context) = practice::try_context() else { return; };
     let Some(_loan) = PANEL_STOP_ACCESS.enter(|| return_panel_stops(origin)) else { return; };
     if scene::receipt() != Some(origin) { return; }

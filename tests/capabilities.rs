@@ -119,6 +119,8 @@ const BOUNDARIES: &[Boundary] = &[
     // its install (`macros::install`, only when the unit's whole closure passed) has set READY.
     Boundary { function: "macros::frame_before", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
     Boundary { function: "macros::frame_after", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
+    Boundary { function: "named_macros::hold_panel_fighter", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
+    Boundary { function: "named_macros::end_panel_stops", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
     Boundary { function: "macros::on_p1_input", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
     // ui-screens: the layer's after-draw call-in from the Training layout tick (the clip editor's held scrub).
     Boundary { function: "macros::after_layout_draw", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
@@ -800,7 +802,7 @@ fn trap_review_capture_needs_the_parent_read_not_heros_commands() {
 }
 
 #[test]
-fn missing_pk_thunder_reads_leave_general_drill_ownership_available() {
+fn pk_thunder_article_only_reads_are_optional_for_general_drill_ownership() {
     let a = Analysis::new();
     let grant = &a.graph.funcs[a.graph.find("niche_pad::bolt_reads_granted")[0]];
     let offsets = a.own_offsets(grant);
@@ -822,7 +824,7 @@ fn missing_pk_thunder_reads_leave_general_drill_ownership_available() {
         let row = capabilities::find(name).unwrap();
         let rejected: Vec<_> = capabilities::equivalent_rows(row).map(|same| same.name).collect();
         let usable = |site: &model::sites::Site| !rejected.contains(&site.name);
-        assert!(capabilities::unit_usable(Feature::EdgeJuggle, &usable), "{name} disabled basic drill ownership");
+        assert_eq!(capabilities::unit_usable(Feature::EdgeJuggle, &usable), !matches!(name, "state_object_is_active" | "state_object_module_accessor"), "{name}");
         let granted = Granted::from_usable(&usable);
         assert!(!granted.allows(row.offset), "{name} must stay ungranted");
         assert!(!offsets.iter().copied().all(|offset| granted.allows(offset)));
@@ -920,7 +922,7 @@ fn a_refused_animation_read_stores_no_pose_and_keeps_its_units_installed() {
 }
 
 #[test]
-fn missing_link_bomb_reads_leave_general_drill_ownership_available() {
+fn link_bomb_and_guarded_practice_actors_use_the_object_registry() {
     let a = Analysis::new();
     let grant = &a.graph.funcs[a.graph.find("niche_pad::link_bomb_reads_granted")[0]];
     let offsets = a.own_offsets(grant);
@@ -935,7 +937,12 @@ fn missing_link_bomb_reads_leave_general_drill_ownership_available() {
         let row = capabilities::find(name).unwrap();
         let rejected: Vec<_> = capabilities::equivalent_rows(row).map(|same| same.name).collect();
         let usable = |site: &model::sites::Site| !rejected.contains(&site.name);
-        assert!(capabilities::unit_usable(Feature::EdgeJuggle, &usable), "{name} disabled basic drill ownership");
+        for unit in [Feature::EdgeJuggle, Feature::RecordPlace, Feature::NamedMacros, Feature::Recording] {
+            assert!(capabilities::blocked_by(unit, &usable).is_some(), "{name} must protect {} actor access", unit.name());
+        }
+        for unit in [Feature::CpuCore, Feature::ResetHub] {
+            assert!(capabilities::unit_usable(unit, &usable), "{name} disabled independent {}", unit.name());
+        }
         let granted = Granted::from_usable(&usable);
         assert!(!granted.allows(row.offset), "{name} must stay ungranted");
         assert!(!offsets.iter().copied().all(|offset| granted.allows(offset)));

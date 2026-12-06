@@ -508,7 +508,7 @@ pub fn service_switch_request() {
         return;
     }
     let mut newest = None;
-    SWITCH_MII.drain(|(origin, target)| { if origin.live() { newest = Some(target); } });
+    SWITCH_MII.drain(|(origin, target)| { if rr_host::Work::live(origin) { newest = Some(target); } });
     let Some(target) = newest else { return };
     let accepted = crate::runtime::roster::character_roster::mii_replay::request_named_in(&context, target);
     #[cfg(feature = "diag")]

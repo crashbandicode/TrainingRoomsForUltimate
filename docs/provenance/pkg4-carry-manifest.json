@@ -5380,7 +5380,7 @@
    "dest": "src/runtime/macros/named_macros.rs",
    "crate": "root",
    "src_sha256": "737474479d5f05b064ab645d850ceb189cad3943097ae4fdb5fc74d2fcda0809",
-   "dest_sha256": "7f657a5021488b203bed0935f2e0d303c58dd84a83949e860986d2266e746af0",
+   "dest_sha256": "b0ac8316fbd494ac398271071951e845ae4eea39d7b2acee269b0f1e4655e51b",
    "edits": [
     {
      "old": "use training_mod_sync::*;",
@@ -6543,6 +6543,16 @@
      "reason": "Bind panel stop and its native return to the session and exact original actor.",
      "old": "use crate::runtime::compat::common::menu;\nuse super::practice;\nuse crate::runtime::lobby::training::ui::notifications::upsert;\n\nstatic UI: RwLock<MacroUi> = RwLock::new(MacroUi::new());\nstatic SUSPENDED: AtomicBool = AtomicBool::new(false);\n",
      "new": "use crate::runtime::compat::common::menu;\nuse super::practice;\nuse crate::runtime::lobby::training::ui::notifications::upsert;\nuse crate::runtime::{features::native_loan::BorrowAccess, scene, state_natives};\n\nstatic UI: RwLock<MacroUi> = RwLock::new(MacroUi::new());\nstatic SUSPENDED: AtomicBool = AtomicBool::new(false);\n"
+    },
+    {
+     "reason": "Require the measured fighter registry grants for identity-proved actuators",
+     "old": "}\n\npub unsafe fn hold_panel_fighter(origin: scene::Session, module_accessor: &mut BattleObjectModuleAccessor) {\n    let Ok(context) = practice::try_context() else { return; };\n    let Some(_loan) = PANEL_STOP_ACCESS.enter(|| return_panel_stops(origin)) else { return; };\n    if scene::receipt() != Some(origin) { return; }\n",
+     "new": "}\n\npub unsafe fn hold_panel_fighter(origin: scene::Session, module_accessor: &mut BattleObjectModuleAccessor) {\n    if !super::ready() { return; }\n    let Ok(context) = practice::try_context() else { return; };\n    let Some(_loan) = PANEL_STOP_ACCESS.enter(|| return_panel_stops(origin)) else { return; };\n    if scene::receipt() != Some(origin) { return; }\n"
+    },
+    {
+     "reason": "Require the measured fighter registry grants for identity-proved actuators",
+     "old": "\nstatic END_DUE: AtomicBool = AtomicBool::new(false);\n\npub(crate) fn end_practice(owner: scene::Session) {\n    PANEL_STOP_ACCESS.return_loan(|| unsafe { return_panel_stops(owner) });\n    END_DUE.store(true, Ordering::Release);\n    SESSION_GENERATION.fetch_add(1, Ordering::AcqRel);\n    crate::runtime::ui::worker::wake();\n",
+     "new": "\nstatic END_DUE: AtomicBool = AtomicBool::new(false);\n\nfn end_panel_stops(owner: scene::Session) {\n    if !super::ready() { return; }\n    PANEL_STOP_ACCESS.return_loan(|| unsafe { return_panel_stops(owner) });\n}\n\npub(crate) fn end_practice(owner: scene::Session) {\n    end_panel_stops(owner);\n    END_DUE.store(true, Ordering::Release);\n    SESSION_GENERATION.fetch_add(1, Ordering::AcqRel);\n    crate::runtime::ui::worker::wake();\n"
     }
    ]
   },
