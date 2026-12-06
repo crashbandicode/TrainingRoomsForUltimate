@@ -20,7 +20,7 @@ use super::playback::{Book, Playback, StartLink};
 use super::rr_runtime::{
     chord_notice, civil_date, delete_save,
     drive_mash, drive_play, drive_step, duplicate_save, finish_recording, migrate_at_boot,
-    push_frame, save_chord, save_made_combo, start_save_notice, toggle_record, unused_name, Capture,
+    push_frame, save_captured_chord, save_made_combo, start_save_notice, toggle_record, unused_name, Capture,
     KeyboardOffer, EMPTY_COMBO,
 };
 use crate::model::action::Late;
@@ -510,7 +510,7 @@ static BOUND_DIRTY: AtomicBool = AtomicBool::new(true);
 /// What the machine's active slot was last given: the bound id and its pair.
 static BOUND_APPLIED: Mutex<Option<BoundCopy>> = Mutex::new(None);
 /// A Save the state writer captured, for the worker to write into the bound save.
-static SAVED_PAIR: Mutex<Option<[SavedState; 2]>> = Mutex::new(None);
+static SAVED_PAIR: Mutex<Option<(BoundTarget, [SavedState; 2])>> = Mutex::new(None);
 /// A setup restore moved the fighters through the active slot: the slot is given the bound save again.
 static SLOT_RESYNC: AtomicBool = AtomicBool::new(false);
 
@@ -519,6 +519,32 @@ static SLOT_RESYNC: AtomicBool = AtomicBool::new(false);
 struct BoundCopy {
     id: Option<String>,
     pair: Option<[SavedState; 2]>,
+}
+
+/// The path-safe file id of the bound slot, small enough to carry in a fighter capture.
+#[derive(Clone, Copy, Debug)]
+pub struct BoundTarget(crate::model::storage::FixedPath<{ crate::model::store::MAX_ID_CHARS }>);
+
+impl BoundTarget {
+    pub const UNBOUND: Self = Self(crate::model::storage::FixedPath::new());
+
+    fn from_id(id: Option<&str>) -> Self {
+        use core::fmt::Write;
+        let mut target = Self::UNBOUND;
+        if let Some(id) = id {
+            target.0.write_str(id).expect("validated recording id fits");
+        }
+        target
+    }
+
+    fn id(&self) -> Option<&str> {
+        let id = self.0.as_str();
+        (!id.is_empty()).then_some(id)
+    }
+}
+
+pub fn bound_target_at_boot(root: &Path) -> BoundTarget {
+    BoundTarget::from_id(bound_id(root).as_deref())
 }
 
 struct MakeJob {
@@ -1776,7 +1802,12 @@ pub fn bind_named(root: &Path, id: &str) -> bool {
 /// used the slot (`setup_restored`): the bound save's pair, or `Some(None)` (an empty slot) when nothing is bound. Load and Auto-load warp to that slot, so they follow
 /// the binding (pop-up A on a save, the Bind row, Delete) and the bound file. Nothing before the library is built: the
 /// legacy slot stays until migration binds the slot the chords used.
-pub fn bound_sync(root: &Path) -> Option<Option<[SavedState; 2]>> {
+#[cfg(test)]
+fn bound_sync(root: &Path) -> Option<Option<[SavedState; 2]>> {
+    bound_sync_target(root).map(|(_, pair)| pair)
+}
+
+pub fn bound_sync_target(root: &Path) -> Option<(BoundTarget, Option<[SavedState; 2]>)> {
     if !BOUND_DIRTY.swap(false, Ordering::AcqRel) {
         return None;
     }
@@ -1797,9 +1828,10 @@ pub fn bound_sync(root: &Path) -> Option<Option<[SavedState; 2]>> {
     if !SLOT_RESYNC.swap(false, Ordering::AcqRel) && applied.as_ref() == Some(&copy) {
         return None;
     }
+    let target = BoundTarget::from_id(copy.id.as_deref());
     let pair = copy.pair.clone();
     *applied = Some(copy);
-    Some(pair)
+    Some((target, pair))
 }
 
 /// The state writer has a Save's two records for the active slot. The worker writes them into the bound save.
@@ -1816,8 +1848,8 @@ pub fn pair_settled() -> bool {
 /// The worker is writing a captured pair into the bound save (set before the pair is taken).
 static BOUND_WRITING: AtomicBool = AtomicBool::new(false);
 
-pub fn save_captured(pair: [SavedState; 2]) {
-    *lock(&SAVED_PAIR) = Some(pair);
+pub fn save_captured(target: BoundTarget, pair: [SavedState; 2]) {
+    *lock(&SAVED_PAIR) = Some((target, pair));
 }
 
 /// The state writer applied a setup restore (or a setup bound with Y) to the active slot. Setups stay a separate
@@ -2004,15 +2036,21 @@ pub fn write_saved_with(root: &Path, after_take: impl FnOnce()) -> bool {
 }
 
 fn write_saved_pair(root: &Path, after_take: impl FnOnce()) -> bool {
-    let Some([player, cpu]) = lock(&SAVED_PAIR).take() else {
+    let Some((target, [player, cpu])) = lock(&SAVED_PAIR).take() else {
         return false;
     };
     after_take();
-    let Ok(id) = save_chord(root, player.clone(), cpu.clone(), unix_now()) else {
+    let Ok(id) = save_captured_chord(root, player.clone(), cpu.clone(), unix_now(), target.id()) else {
         return false;
     };
-    *lock(&BOUND_APPLIED) = Some(BoundCopy { id: Some(id), pair: Some([player, cpu]) });
-    invalidate_bound();
+    if target.id() == Some(id.as_str()) {
+        *lock(&BOUND_APPLIED) = Some(BoundCopy { id: Some(id), pair: Some([player, cpu]) });
+        invalidate_bound();
+    } else {
+        // A Save from an unbound slot may have established its first destination.
+        // The game gets the new title only by observing the current selection.
+        request_bound_copy();
+    }
     true
 }
 
@@ -7119,7 +7157,7 @@ mod tests {
         reset_host();
         let root = scratch("held-pair");
         migrate_at_boot(&root, &none(), "2026-11-18").unwrap();
-        save_captured([at_x(3.0), at_x(4.0)]);
+        save_captured(BoundTarget::UNBOUND, [at_x(3.0), at_x(4.0)]);
         assert!(!pair_settled(), "a captured pair waits for the worker");
         let (taken_tx, taken_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
@@ -7140,6 +7178,33 @@ mod tests {
         assert!(pair_settled(), "written: settled");
         let made = RecordingIndex::load(&root).unwrap().bound().unwrap().to_owned();
         assert_eq!(Store::<NamedSave>::new(root.join(SAVES_DIR)).load(&made).unwrap().player.x, 3.0);
+    }
+
+    fn a_taken_save_cannot_follow_a_later_binding() {
+        let _hold = hold();
+        reset_host();
+        let root = scratch("save-keeps-target");
+        migrate_at_boot(&root, &none(), "2026-11-18").unwrap();
+        let saves = Store::<NamedSave>::new(root.join(SAVES_DIR));
+        let first = saves.save_new(&NamedSave::new("First", at_x(1.0), at_x(2.0)).unwrap()).unwrap();
+        let later = saves.save_new(&NamedSave::new("Later", at_x(3.0), at_x(4.0)).unwrap()).unwrap();
+        assert!(bind_named(&root, &first));
+        let (target, _) = bound_sync_target(&root).expect("prepared initial binding");
+        save_captured(target, [at_x(10.0), at_x(20.0)]);
+        assert!(write_saved_with(&root, || assert!(bind_named(&root, &later))));
+        let original = saves.load(&first).unwrap();
+        let replacement = saves.load(&later).unwrap();
+        assert_eq!((original.player.x, original.cpu.x), (10.0, 20.0));
+        assert_eq!((replacement.player.x, replacement.cpu.x), (3.0, 4.0));
+        assert_eq!(bound_id(&root).as_deref(), Some(later.as_str()));
+
+        save_captured(BoundTarget::UNBOUND, [at_x(30.0), at_x(40.0)]);
+        assert!(write_saved_with(&root, || {}));
+        assert_eq!(saves.load(&later).unwrap().player.x, 3.0);
+        assert_eq!(bound_id(&root).as_deref(), Some(later.as_str()));
+        let files = saves.list().unwrap().entries;
+        let created = files.iter().find(|entry| entry.name == "Save 1").unwrap();
+        assert_eq!(saves.load(&created.id).unwrap().player.x, 30.0);
     }
 
     fn at_x(x: f32) -> SavedState {
@@ -7178,14 +7243,14 @@ mod tests {
         };
         publish_selection(&root, &selection, None);
         assert_eq!(bound_sync(&root).unwrap().unwrap()[0].x, 40.0, "A on Right binds Right for Load");
-        save_captured([at_x(5.0), at_x(6.0)]);
+        save_captured(BoundTarget::from_id(Some(&right)), [at_x(5.0), at_x(6.0)]);
         assert!(write_saved_with(&root, || {}));
         let written = saves.load(&right).unwrap();
         assert_eq!((written.player.x, written.cpu.x), (5.0, 6.0), "Save writes the bound file");
         assert!(bound_sync(&root).is_none(), "the slot already holds what Save wrote");
         publish_selection(&root, &Selection { bound: None, ..selection }, None);
         assert_eq!(bound_sync(&root), Some(None), "nothing bound empties the slot");
-        save_captured([at_x(1.0), at_x(2.0)]);
+        save_captured(BoundTarget::UNBOUND, [at_x(1.0), at_x(2.0)]);
         assert!(write_saved_with(&root, || {}));
         let made = RecordingIndex::load(&root).unwrap().bound().unwrap().to_owned();
         assert_eq!(saves.load(&made).unwrap().name, "Save 1");
@@ -8592,6 +8657,7 @@ mod tests {
             ("queued_rename_checks_the_originating_index_revision", queued_rename_checks_the_originating_index_revision as fn()),
             ("posted_chords_reach_the_role_machines", posted_chords_reach_the_role_machines as fn()),
             ("a_taken_pair_stays_pending_until_its_write_is_done", a_taken_pair_stays_pending_until_its_write_is_done as fn()),
+            ("a_taken_save_cannot_follow_a_later_binding", a_taken_save_cannot_follow_a_later_binding as fn()),
             ("the_start_save_switch_reaches_the_file_and_the_play", the_start_save_switch_reaches_the_file_and_the_play as fn()),
             ("a_posted_record_stores_the_start_save", a_posted_record_stores_the_start_save as fn()),
             ("migration_from_the_worker_runs_once", migration_from_the_worker_runs_once as fn()),

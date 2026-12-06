@@ -364,8 +364,8 @@ fn sync_bound(root: &Path, origin: rr_host::Work) {
     #[cfg(not(feature = "diag"))]
     rr_host::write_saved_with(root, || {});
     if !origin.live() { return; }
-    if let Some(pair) = rr_host::bound_sync(root) {
-        super::states::post_bound(origin, pair);
+    if let Some((target, pair)) = rr_host::bound_sync_target(root) {
+        super::states::post_bound(origin, target, pair);
     }
     if origin.live() && course & super::btt::CourseStart::MASK == super::btt::CourseStart::REBOUND {
         super::btt::COURSE.advance(course);

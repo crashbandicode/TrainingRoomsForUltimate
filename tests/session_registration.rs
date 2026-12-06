@@ -179,8 +179,11 @@ fn save_restore_native_work_keeps_the_pre_original_practice_receipt() {
         ("states::request_roles", &["PRACTICE.owns(origin)", "live.states.buffs.selected", "update_buff_request(origin"][..]),
         ("states::update_buff_request", &["BUFF_REQUEST.post_if_empty(&PRACTICE, origin", "BUFF_REQUEST.update(&PRACTICE, origin"][..]),
         ("states::admit_buff_requests", &[".update(&PRACTICE, origin", "state.machine.begin_buffs"][..]),
-        ("recording_host::sync_bound", &["if !origin.live()", "rr_host::bound_sync(root)", "states::post_bound(origin, pair)"][..]),
+        ("recording_host::sync_bound", &["if !origin.live()", "rr_host::bound_sync_target(root)", "states::post_bound(origin, target, pair)"][..]),
         ("states::apply_bound_post", &["with_origin(origin", "BOUND_POST.take", "post.origin.session == origin", "post.origin.live()", "request_bound_copy()", "state.machine.bind_setup"][..]),
+        ("states::on_fighter_frame", &["state.captures[slot].begin()", "state.capture_targets[slot] = state.bound_target"][..]),
+        ("states::capture", &["PRACTICE.owns(origin)", "s.captures[slot].give", "hand_to_writer(slot, s.capture_targets[slot]"][..]),
+        ("states::take_captured", &["for CapturedPair { sequence, slot, target, pair }", "saved = Some((slot, target))", "rr_host::save_captured(target, pair)"][..]),
         ("states::adopt", &["state.machine.cancel_save_states()", "capture.begin()"][..]),
         ("states::adopt_reload", &["with_origin(origin", "capture.begin()", "core::mem::swap(&mut s.machine"][..]),
     ] {
@@ -329,7 +332,7 @@ fn interrupted_numbered_save_preserves_the_previous_pair_for_the_writer() {
     }
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     ordered(fun(&graph, "states::capture"), &["PRACTICE.owns(origin)", "s.captures[slot].give",
-        "hand_to_writer(slot, &pair)", "s.machine.capture(role, slot, record)"]);
+        "hand_to_writer(slot, s.capture_targets[slot], &pair)", "s.machine.capture(role, slot, record)"]);
 }
 
 #[test]

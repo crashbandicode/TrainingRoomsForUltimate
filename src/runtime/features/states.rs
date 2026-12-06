@@ -46,6 +46,7 @@ use crate::runtime::diag_log::diagnostic;
 use crate::runtime::features::{chords, recorder, reset_hub, state_effects, state_restore};
 use crate::runtime::game::{self, natives};
 use crate::runtime::{state_natives as n, hub, scene};
+use crate::engine::rr_host::BoundTarget;
 
 mod costume_restore;
 mod wing;
@@ -60,6 +61,8 @@ pub(crate) use preview::request_home as request_preview_home;
 struct State {
     machine: Machine,
     captures: [crate::model::state::machine::PairCapture<(SavedState, Option<Configuration>)>; SLOTS],
+    capture_targets: [BoundTarget; SLOTS],
+    bound_target: BoundTarget,
     saved_miis: [[Option<crate::engine::mii::lifetime::Configuration>; 5]; 2],
     settings: StateSettings,
     rng: Rng,
@@ -313,9 +316,12 @@ pub fn init(settings: StateSettings, file: SaveFile, seed: u64) {
     *WRITER_FILE.lock() = Some(file.clone());
     let saved_miis = setups::saved_identities(&file);
     let file = file.into_game_records();
+    let bound_target = crate::engine::rr_host::bound_target_at_boot(Path::new(storage::ROOT));
     *STATE.lock() = Some(State {
         machine: Machine::new(file),
         captures: [const { crate::model::state::machine::PairCapture::new() }; SLOTS],
+        capture_targets: [BoundTarget::UNBOUND; SLOTS],
+        bound_target,
         saved_miis,
         settings,
         rng: Rng::new(seed),
@@ -509,6 +515,7 @@ fn take_pair(pair: &mut [SavedState; 2]) -> [SavedState; 2] {
 /// so the player's frame step applies the post under it, which also makes it the hand-off's one consumer at a time.
 struct BoundPost {
     origin: crate::engine::rr_host::Work,
+    target: BoundTarget,
     pair: [SavedState; 2],
     miis: [Option<crate::engine::mii::lifetime::Configuration>; 2],
 }
@@ -519,14 +526,14 @@ static BOUND_POST: crate::model::box_handoff::BoxHandoff<BoundPost> = crate::mod
 impl BoundPost {
     /// What a taken post leaves in its box: never-saved records, no Mii (no heap).
     fn emptied(origin: crate::engine::rr_host::Work) -> Self {
-        BoundPost { origin, pair: [SavedState::never_saved(), SavedState::never_saved()], miis: [None, None] }
+        BoundPost { origin, target: BoundTarget::UNBOUND, pair: [SavedState::never_saved(), SavedState::never_saved()], miis: [None, None] }
     }
 }
 
 /// The bound save becomes the active slot (`rr_host::bound_sync`, on the recording worker): Load, Auto-load on death
 /// and their mirroring, damage and buffs act on that slot, so they act on the bound save. `None` (nothing bound)
 /// empties the slot, and an empty slot loads nothing (`Machine::begin_load`). A newer post replaces one not yet applied.
-pub fn post_bound(origin: crate::engine::rr_host::Work, pair: Option<[SavedState; 2]>) {
+pub fn post_bound(origin: crate::engine::rr_host::Work, target: BoundTarget, pair: Option<[SavedState; 2]>) {
     if !origin.live() {
         crate::engine::rr_host::request_bound_copy();
         return;
@@ -537,7 +544,7 @@ pub fn post_bound(origin: crate::engine::rr_host::Work, pair: Option<[SavedState
         record.mii = None;
     }
     if origin.live() {
-        BOUND_POST.post(Some(Box::new(BoundPost { origin, pair, miis })));
+        BOUND_POST.post(Some(Box::new(BoundPost { origin, target, pair, miis })));
     } else {
         crate::engine::rr_host::request_bound_copy();
     }
@@ -570,6 +577,7 @@ fn apply_bound_post(origin: scene::Session) -> bool {
         if !state.machine.bind_setup(slot, post.pair, false, &settings, &mut state.rng) {
             return !BOUND_RETRY.load(Ordering::Acquire);
         }
+        state.bound_target = post.target;
         state.saved_miis[0][slot] = post.miis[0];
         state.saved_miis[1][slot] = post.miis[1];
         state_diag!("[TrainingRooms] state bound_slot slot={} player_x={} cpu_x={}", slot + 1,
@@ -1142,7 +1150,10 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
         KILLING.store(state.machine.is_killing(), Ordering::Release);
         TEMPORARY.store(state.machine.temporary_active(), Ordering::Release);
         publish_buff_hold(origin, state.machine.buff_hold());
-        if let Some(slot) = out.saved_notice { state.captures[slot].begin(); }
+        if let Some(slot) = out.saved_notice {
+            state.captures[slot].begin();
+            state.capture_targets[slot] = state.bound_target;
+        }
         let capture = out.capture.map(|slot| state.captures[slot].serial());
         (out, capture)
     });
@@ -1770,7 +1781,7 @@ unsafe fn capture(origin: scene::Session, raw: &Raw, nana: bool, slot: usize, ti
         let Some(pair) = s.captures[slot].give(ticket, role, (state, mii)) else { return false };
         // Queue the complete pair as one publication. A full writer mailbox
         // leaves both the live slot and its last saved file intact.
-        if !hand_to_writer(slot, &pair) { return false; }
+        if !hand_to_writer(slot, s.capture_targets[slot], &pair) { return false; }
         for (role, (record, identity)) in [Role::Player, Role::Cpu].into_iter().zip(pair) {
             s.saved_miis[role.index()][slot] = identity;
             s.machine.capture(role, slot, record);
@@ -2274,6 +2285,7 @@ const SLOT_READING: u8 = 3;
 struct CapturedPair {
     sequence: u64,
     slot: usize,
+    target: BoundTarget,
     pair: [(SavedState, Option<Configuration>); 2],
 }
 type Captured = Option<CapturedPair>;
@@ -2288,12 +2300,12 @@ static HANDOFF_SEQ: AtomicU64 = AtomicU64::new(0);
 static HANDOFF_DROPPED: AtomicU32 = AtomicU32::new(0);
 
 /// A Save captured `state` for `role` in `slot` (game thread): the writer's copy follows. Never waits, no heap.
-fn hand_to_writer(slot: usize, pair: &[(SavedState, Option<Configuration>); 2]) -> bool {
+fn hand_to_writer(slot: usize, target: BoundTarget, pair: &[(SavedState, Option<Configuration>); 2]) -> bool {
     let seq = HANDOFF_SEQ.fetch_add(1, Ordering::AcqRel);
     for (i, cell) in HANDOFF_STATE.iter().enumerate() {
         if cell.compare_exchange(SLOT_EMPTY, SLOT_WRITING, Ordering::Acquire, Ordering::Relaxed).is_ok() {
             // SAFETY: the slot is ours between SLOT_WRITING and SLOT_FULL.
-            unsafe { *HANDOFF[i].0.get() = Some(CapturedPair { sequence: seq, slot, pair: pair.clone() }) };
+            unsafe { *HANDOFF[i].0.get() = Some(CapturedPair { sequence: seq, slot, target, pair: pair.clone() }) };
             cell.store(SLOT_FULL, Ordering::Release);
             return true;
         }
@@ -2317,13 +2329,13 @@ fn take_captured(file: &mut SaveFile) {
     let mut saved = None;
     // A setup bind applied in this batch, and whether it restored (A) or only bound (Y).
     let mut setup: Option<bool> = None;
-    for CapturedPair { sequence, slot, pair } in taken.into_iter().flatten() {
+    for CapturedPair { sequence, slot, target, pair } in taken.into_iter().flatten() {
         if binding.as_ref().is_some_and(|job| job.sequence() < sequence) {
             let job = binding.take().unwrap();
             setup = Some(setup.unwrap_or(false) || job.restore());
             setups::apply_writer_bind(file, job);
         }
-        saved = Some(slot);
+        saved = Some((slot, target));
         for (records, (mut state, mii)) in [&mut file.player, &mut file.cpu].into_iter().zip(pair) {
             state.marker = Marker::NoAction;
             state.attach_mii(mii).expect("validated Mii configuration serialization");
@@ -2332,13 +2344,16 @@ fn take_captured(file: &mut SaveFile) {
     }
     // The slot is the bound save: what Save put there is written into that file on the worker
     // (`rr_host::write_saved_with`), with the Mii identities just attached.
-    let saved_pair = saved.map(|slot| slot.min(SLOTS - 1)).map(|slot| [file.player[slot].clone(), file.cpu[slot].clone()]);
+    let saved_pair = saved.map(|(slot, target)| {
+        let slot = slot.min(SLOTS - 1);
+        (target, [file.player[slot].clone(), file.cpu[slot].clone()])
+    });
     if let Some(binding) = binding {
         setup = Some(setup.unwrap_or(false) || binding.restore());
         setups::apply_writer_bind(file, binding);
     }
-    if let Some(pair) = saved_pair {
-        crate::engine::rr_host::save_captured(pair);
+    if let Some((target, pair)) = saved_pair {
+        crate::engine::rr_host::save_captured(target, pair);
     }
     // Setups stay a separate library from save states (#69 (b)): a setup restore only moves the fighters, and the slot
     // gets the bound save back once the restore has landed. A setup bound with Y stays in the slot as Load's target
