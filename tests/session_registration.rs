@@ -124,7 +124,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("recorder::on_ai_frame", &["let Some(session) = scene::receipt()", "reaction_pad(session"][..]),
         ("recorder::reaction_pad", &["PRACTICE.owns(session)", "reaction_contribution(session", "scene::receipt() == Some(session)", "write_controller(session, controller, pad)"][..]),
         ("recorder::host_cpu", &["rr_host::cpu_controller(recording_host::take_cpu_frame)", "write_controller(session, controller, write)"][..]),
-        ("recorder::write_controller", &["if scene::receipt() != Some(session) { return false; }", "controller.replace(write)"][..]),
+        ("recorder::write_controller", &["if scene::receipt() != Some(session) { return; }", "controller.replace(write)"][..]),
         ("recording_host::service", &["let Some(origin) = rr_host::Work::current()", "worker_tick", "if origin.live() { apply(&tick, origin); }"][..]),
         ("states::request_save", &["scene::receipt()", "SAVE_REQUEST.post(&PRACTICE, origin, 1)"][..]),
         ("states::request_load", &["scene::receipt()", "LOAD_REQUEST.post(&PRACTICE, origin, 1)"][..]),

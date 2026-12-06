@@ -895,10 +895,7 @@ pub fn to_mapped(f: InputFrame) -> MappedInputs {
 /// The CPU control frame of a CPU-role recording. `write` is what replaces the AI's controls.
 pub fn cpu_role_control() -> ControlOut {
     if !CPU_ROLE_ON.load(Ordering::Acquire) {
-        return ControlOut { write: None, hold_cliff_timer: false,
-            #[cfg(feature = "diag")]
-            phase: Phase::Idle,
-        };
+        return ControlOut { write: None, hold_cliff_timer: false };
     }
     CPU_DRIVE.lock().control()
 }
