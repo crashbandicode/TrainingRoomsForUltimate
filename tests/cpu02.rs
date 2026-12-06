@@ -139,6 +139,36 @@ fn cpu02_di_case_lifetime() {
     assert_eq!(Defence::new().di_correction(&empty, &mut r, 0.0, 0.0), None);
 }
 
+// The released model observes continuous hitstun here, including when a later hit lands.
+fn confirmed_knockback_hit(body: &mut Defence) {
+    body.di_frame(true);
+}
+
+#[test]
+fn each_knockback_hit_draws_once_across_repeated_corrections() {
+    let settings = settings(&[("di_state", &dirs(&[direction::UP_OUT, direction::UP_IN]))]);
+    let mut body = Defence::new();
+    let mut actual = rng();
+    let mut expected = actual.clone();
+    let mut last = None;
+    let mut equal = false;
+    let mut different = false;
+    for hit in 1..=24 {
+        confirmed_knockback_hit(&mut body);
+        assert_eq!(actual, expected, "hit {hit} must wait for its first correction to draw");
+        let pick = settings.di_state.pick(&mut expected).unwrap() as u8;
+        equal |= last == Some(pick);
+        different |= last.is_some_and(|old| old != pick);
+        last = Some(pick);
+        for correction in 1..=3 {
+            let got = body.di_correction(&settings, &mut actual, -8.0, 0.0);
+            assert_eq!(actual, expected, "hit {hit}, correction {correction}: one independent draw per hit");
+            assert_eq!(got, Some(stick_vector(pick, -8.0, 0.0)));
+        }
+    }
+    assert!(equal && different, "exercise equal consecutive picks and a direction change");
+}
+
 fn cpu02_sdi_period() {
     assert_eq!(sdi_period(Strength::None), None);
     assert_eq!(sdi_period(Strength::Normal), Some(8));
