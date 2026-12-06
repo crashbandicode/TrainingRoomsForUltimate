@@ -654,6 +654,13 @@ pub fn on_load_request() {
     recording_host::note_load();
 }
 
+/// A restore initiated by recording, placement or preview.
+pub fn on_owned_load() {
+    super::target_trace::record_cancel();
+    stop();
+    rr_host::note_owned_load();
+}
+
 /// The Training reset hub's step: the L+R+A reset stops the recorder (decision B8).
 pub fn on_reset(cause: crate::model::input_delay::Clear) {
     super::target_trace::record_cancel();

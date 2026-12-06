@@ -797,7 +797,7 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
     };
     let occupied = if busy() {
         Some(crate::engine::mii::ordinary_cpu::SWAP_BUSY_NOTICE)
-    } else if training::recording_or_playback() {
+    } else if crate::model::state::costume_restore::recording_blocks_swap(saved_costume, training::recording_or_playback()) {
         Some("Finish recording or playback before swapping")
     } else if state_blocks_roster(saved_costume) {
         Some("Wait for the save-state restore to finish")

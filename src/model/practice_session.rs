@@ -24,6 +24,9 @@ const WAITING: u64 = 2;
 const DESTROYED: u64 = 3;
 const RETIRING: u64 = 4;
 const MASK: u64 = 7;
+// The session word leaves a byte for an atomic request carried with its origin.
+const DATA: u64 = 0xff << 3;
+const GENERATION: u64 = 1 << 11;
 
 /// Opaque receipt captured where work originates. A receipt cannot be made by a consumer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +72,7 @@ impl PracticeClock {
     }
 
     fn change(&self, from: Observation, phase: u64) -> Option<u64> {
-        let next = (from.0 & !MASK).wrapping_add(MASK + 1) | phase;
+        let next = (from.0 & !MASK).wrapping_add(GENERATION) | phase;
         self.0.compare_exchange(from.0, next, Ordering::AcqRel, Ordering::Acquire).ok().map(|_| next)
     }
 
@@ -105,10 +108,10 @@ impl PracticeClock {
             if phase == RETIRING { return Some(word | 1); }
             if phase == (RETIRING | 1) { return None; }
             let phase = if Observation(word).session().is_some() { RETIRING | 1 } else { DESTROYED };
-            Some((word & !MASK).wrapping_add(MASK + 1) | phase)
+            Some((word & !MASK).wrapping_add(GENERATION) | phase)
         }).ok()?;
         Observation(previous).session().map(|_| Departure {
-            retiring: (previous & !MASK).wrapping_add(MASK + 1) | RETIRING | 1,
+            retiring: (previous & !MASK).wrapping_add(GENERATION) | RETIRING | 1,
             next: DESTROYED,
         })
     }
@@ -127,5 +130,43 @@ impl PracticeClock {
 }
 
 impl Default for PracticeClock {
+    fn default() -> Self { Self::new() }
+}
+
+/// A one-element mailbox for small game requests. Even a post that resumes
+/// after a new owner has posted cannot replace that newer owner's request.
+pub struct Request(AtomicU64);
+
+impl Request {
+    pub const fn new() -> Self { Self(AtomicU64::new(0)) }
+
+    pub fn post(&self, clock: &PracticeClock, origin: Session, value: u8) {
+        let packed = origin.0 | (u64::from(value) << 3);
+        let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |_| {
+            clock.owns(origin).then_some(packed)
+        });
+    }
+
+    pub fn peek(&self, clock: &PracticeClock) -> Option<u8> {
+        let word = self.0.load(Ordering::Acquire);
+        let origin = clock.current()?;
+        (origin.0 == word & !DATA).then_some(((word & DATA) >> 3) as u8)
+    }
+
+    pub fn take_if(&self, clock: &PracticeClock, accept: impl FnOnce(u8) -> bool) -> Option<u8> {
+        let word = self.0.load(Ordering::Acquire);
+        let origin = clock.current()?;
+        let value = ((word & DATA) >> 3) as u8;
+        if origin.0 != word & !DATA || !accept(value) { return None; }
+        self.0.compare_exchange(word, 0, Ordering::AcqRel, Ordering::Acquire).ok()?;
+        clock.owns(origin).then_some(value)
+    }
+
+    pub fn take(&self, clock: &PracticeClock) -> Option<u8> { self.take_if(clock, |_| true) }
+
+    pub fn clear(&self) { self.0.store(0, Ordering::Release); }
+}
+
+impl Default for Request {
     fn default() -> Self { Self::new() }
 }

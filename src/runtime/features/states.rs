@@ -85,12 +85,13 @@ static ENABLE: AtomicBool = AtomicBool::new(true);
 static AUTOLOAD: AtomicBool = AtomicBool::new(false);
 static RESPAWN_INVINCIBILITY: AtomicBool = AtomicBool::new(false);
 /// The chord latches: set by the chord engine, consumed once by the first eligible fighter callback.
-static SAVE_REQUEST: AtomicBool = AtomicBool::new(false);
-static LOAD_REQUEST: AtomicBool = AtomicBool::new(false);
+use crate::model::scene::session::{Request as SessionRequest, PRACTICE};
+static SAVE_REQUEST: SessionRequest = SessionRequest::new();
+static LOAD_REQUEST: SessionRequest = SessionRequest::new();
 /// A recording's start save, applied as a temporary pair so a numbered slot is left alone. The recording worker posts it (it
 /// allocates and drops the box); game threads take it (`NAMED_TAKE`) and move the pair out, never freeing (the lock-free runtime:
 /// a plugin thread never takes a lock the fighter frame waits on).
-static NAMED_LOAD: crate::model::box_handoff::BoxHandoff<[SavedState; 2]> = crate::model::box_handoff::BoxHandoff::new();
+static NAMED_LOAD: crate::model::box_handoff::BoxHandoff<(crate::engine::rr_host::Work, [SavedState; 2])> = crate::model::box_handoff::BoxHandoff::new();
 /// Game threads take or discard the posted `NAMED_LOAD` one at a time (the fighter frame, the session clear): the hand-off's
 /// consumer contract. No plugin thread takes it.
 static NAMED_TAKE: Mutex<()> = Mutex::new(());
@@ -426,16 +427,16 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 
 /// The chord engine's calls (package 4): the Save and Load chords passed.
 pub fn request_save() {
-    SAVE_REQUEST.store(true, Ordering::Release);
+    if let Some(origin) = scene::receipt() { SAVE_REQUEST.post(&PRACTICE, origin, 1); }
 }
 
 pub fn request_load() {
-    LOAD_REQUEST.store(true, Ordering::Release);
+    if let Some(origin) = scene::receipt() { LOAD_REQUEST.post(&PRACTICE, origin, 1); }
 }
 
 /// Warp to a named save's pair. The next player frame starts it as a temporary load (a newer request replaces one not taken yet).
-pub fn request_named_load(pair: [SavedState; 2]) {
-    NAMED_LOAD.post(Some(Box::new(pair)));
+pub fn request_named_load(origin: crate::engine::rr_host::Work, pair: [SavedState; 2]) {
+    if origin.live() { NAMED_LOAD.post(Some(Box::new((origin, pair)))); }
 }
 
 /// The recording worker, each pass: drop the boxes the game emptied (`NAMED_LOAD`, `BOUND_POST`; a post does it too).
@@ -541,9 +542,9 @@ pub(crate) fn clear_session(saved: Option<(usize, u32, u8)>) {
     cancel_pending();
     quick_reset::clear();
     preview::clear();
-    SAVE_REQUEST.store(false, Ordering::Release);
+    SAVE_REQUEST.clear();
     SAVE_IN_FLIGHT.store(false, Ordering::Release);
-    LOAD_REQUEST.store(false, Ordering::Release);
+    LOAD_REQUEST.clear();
     let _take = NAMED_TAKE.lock();
     NAMED_LOAD.discard();
 }
@@ -612,10 +613,10 @@ fn begin_temporary(pair: [SavedState; 2]) -> bool {
 unsafe fn take_named_load() -> bool {
     let named = {
         let _take = NAMED_TAKE.lock();
-        NAMED_LOAD.take(take_pair)
+        NAMED_LOAD.take(|(origin, pair)| origin.live().then(|| take_pair(pair))).flatten()
     };
     let Some(pair) = named else { return false };
-    announce_load(begin_temporary(pair))
+    announce_load(begin_temporary(pair), recorder::on_owned_load)
 }
 
 /// The placement picker's pair, started as a named save's is. The picker took it from its own hand-off on Player 1's
@@ -625,7 +626,7 @@ unsafe fn take_named_load() -> bool {
 /// # Safety
 /// Player 1's frame on the game thread, as `take_named_load`.
 pub(super) unsafe fn begin_placed(pair: [SavedState; 2]) -> bool {
-    announce_load(begin_temporary(pair))
+    announce_load(begin_temporary(pair), recorder::on_owned_load)
 }
 
 unsafe fn begin_numbered_costume_load(slot: usize, course: u32) {
@@ -654,7 +655,7 @@ unsafe fn finish_numbered_costume_load(load: costume_restore::Load, progress: co
         true
     }).unwrap_or(false);
     costume_restore::cancel(load);
-    if !announce_load(accepted) {
+    if !announce_load(accepted, recorder::on_load_request) {
         if course & CourseStart::MASK == CourseStart::RESTORING { super::btt::COURSE.finish(course); }
         crate::runtime::features::notices::refuse(crate::model::state::setup_transaction::Refusal::Ownership.message());
     }
@@ -662,9 +663,9 @@ unsafe fn finish_numbered_costume_load(load: costume_restore::Load, progress: co
 }
 
 /// A temporary load that was taken is told to the recorder and the HUD.
-unsafe fn announce_load(accepted: bool) -> bool {
+unsafe fn announce_load(accepted: bool, notify: fn()) -> bool {
     if accepted {
-        recorder::on_load_request();
+        notify();
         hud_load(Role::Player.index(), true);
         hud_load(Role::Cpu.index(), true);
     }
@@ -994,13 +995,13 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         if !nana && !reset_hub::cpu_operated(fighter) && chords::consume(crate::model::chords::Request::LoadState) {
             request_load();
         }
-        if SAVE_REQUEST.load(Ordering::Relaxed) {
+        if SAVE_REQUEST.peek(&PRACTICE).is_some() {
             SAVE_IN_FLIGHT.store(true, Ordering::Release);
         }
-        let save_chord = SAVE_REQUEST.swap(false, Ordering::AcqRel);
+        let save_chord = SAVE_REQUEST.take(&PRACTICE).is_some();
         // The Load chord is read only on a non-CPU-operated, non-Nana fighter's callback.
         let can_load = !nana && !reset_hub::cpu_operated(fighter);
-        let load_chord = can_load && LOAD_REQUEST.swap(false, Ordering::AcqRel);
+        let load_chord = can_load && LOAD_REQUEST.take(&PRACTICE).is_some();
         let ticket = super::btt::COURSE.state();
         if can_load {
             apply_bound_post();
@@ -1094,10 +1095,10 @@ fn refuse_pending(load_here: bool, why: Refused) {
         super::btt::COURSE.finish(ticket);
         crate::runtime::features::notices::save_state_refused(Action::Load, why);
     }
-    if SAVE_REQUEST.swap(false, Ordering::AcqRel) | chords::consume(crate::model::chords::Request::SaveState) {
+    if SAVE_REQUEST.take(&PRACTICE).is_some() | chords::consume(crate::model::chords::Request::SaveState) {
         crate::runtime::features::notices::save_state_refused(Action::Save, why);
     }
-    if load_here && (LOAD_REQUEST.swap(false, Ordering::AcqRel) | chords::consume(crate::model::chords::Request::LoadState)) {
+    if load_here && (LOAD_REQUEST.take(&PRACTICE).is_some() | chords::consume(crate::model::chords::Request::LoadState)) {
         crate::runtime::features::notices::save_state_refused(Action::Load, why);
     }
 }
@@ -1668,7 +1669,7 @@ pub fn frame(fighter: usize) {
     }
     adopt_reload();
     // The previous frames' captures are with the writer now: the Save is in flight while a marker is left.
-    if SAVE_IN_FLIGHT.load(Ordering::Relaxed) && !SAVE_REQUEST.load(Ordering::Acquire) {
+    if SAVE_IN_FLIGHT.load(Ordering::Relaxed) && SAVE_REQUEST.peek(&PRACTICE).is_none() {
         let marked = with(|s| s.machine.save_marked()).unwrap_or(false);
         SAVE_IN_FLIGHT.store(marked, Ordering::Release);
     }
@@ -2090,7 +2091,8 @@ static RELOAD_DUE: AtomicBool = AtomicBool::new(false);
 /// Nothing accepted is still on its way to the slot file: no Save or Load waiting for its frame, no capture waiting for the
 /// writer, the writer not writing, no restored file waiting for its frame.
 pub fn settled() -> bool {
-    [&SAVE_REQUEST, &SAVE_IN_FLIGHT, &LOAD_REQUEST, &DIRTY, &WRITING, &RELOAD_DUE].iter().all(|flag| !flag.load(Ordering::Acquire))
+    SAVE_REQUEST.peek(&PRACTICE).is_none() && LOAD_REQUEST.peek(&PRACTICE).is_none()
+        && [&SAVE_IN_FLIGHT, &DIRTY, &WRITING, &RELOAD_DUE].iter().all(|flag| !flag.load(Ordering::Acquire))
         && HANDOFF_STATE.iter().all(|cell| cell.load(Ordering::Acquire) == SLOT_EMPTY)
 }
 

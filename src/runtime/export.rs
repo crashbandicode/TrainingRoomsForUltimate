@@ -3,7 +3,7 @@
 //! is kept for the bridge. Subscribed, the lines of the oracle families go into the reader's ring as TR formats them.
 //! Requests run on the reader's thread, never in a hook, and are refused outside Training and waiting-room practice.
 
-use std::sync::atomic::{AtomicI32, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 
 use crate::model::settings::{Loaded, Snapshot};
 use crate::model::state_export::{self as abi, Ring, Table};
@@ -12,7 +12,8 @@ use crate::runtime::diag_log::diagnostic;
 static RING: AtomicPtr<Ring> = AtomicPtr::new(std::ptr::null_mut());
 static ON_FRAME: AtomicUsize = AtomicUsize::new(0);
 static LAST_NOTICE: AtomicU64 = AtomicU64::new(0);
-static ITEM_REQUEST: AtomicI32 = AtomicI32::new(-1);
+use crate::model::scene::session::{Request, PRACTICE};
+static ITEM_REQUEST: Request = Request::new();
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 static TABLE: Table = Table {
@@ -138,12 +139,9 @@ fn apply_loaded(loaded: Loaded) {
 /// An item grant (a choice of the item table) for the game thread (`lobby::frame`), as the Give item screen's A press.
 pub fn queue_item(choice: i32) {
     diagnostic(format_args!("[TrainingRooms] diag_item_request choice={choice}"));
-    ITEM_REQUEST.store(choice, Ordering::Release);
+    if let (Some(origin), Ok(item)) = (PRACTICE.current(), u8::try_from(choice)) { ITEM_REQUEST.post(&PRACTICE, origin, item); }
 }
 
 pub fn take_item_request() -> Option<usize> {
-    if ITEM_REQUEST.load(Ordering::Relaxed) < 0 {
-        return None;
-    }
-    usize::try_from(ITEM_REQUEST.swap(-1, Ordering::AcqRel)).ok()
+    ITEM_REQUEST.take(&PRACTICE).map(usize::from)
 }

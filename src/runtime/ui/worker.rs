@@ -53,6 +53,8 @@ fn push(generation: u32, event: Event) -> bool {
 pub fn input_generation() -> u32 { INPUT.generation() }
 
 pub fn push_open(generation: u32) -> bool {
+    let origin = crate::runtime::scene::PRACTICE.current().map_or(0, |s| s.serial());
+    OPEN_REQUEST.store(origin, Ordering::Release);
     push(generation, Event::Open)
 }
 
@@ -641,8 +643,19 @@ fn sync_input_generation(s: &mut Session) {
     }
 }
 
+// Only the game may issue a session. Worker events retain the receipt of the
+// opening that produced them, including delayed closes and roster replies.
+static OPEN_REQUEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static OPENED_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn menu_session() -> Option<crate::runtime::scene::Session> {
+    let stamp = OPENED_IN.load(Ordering::Acquire);
+    crate::runtime::scene::PRACTICE.current().filter(|s| s.serial() == stamp)
+}
+
 fn handle(event: Event, s: &mut Session) {
     if event == Event::Open {
+        OPENED_IN.store(OPEN_REQUEST.load(Ordering::Acquire), Ordering::Release);
         end_drill_preview(s, true);
         crate::engine::rr_host::arm_drill_record(false);
         s.stage_context = crate::runtime::lobby::practice_stage_request::menu_context();

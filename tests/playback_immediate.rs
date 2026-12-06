@@ -1061,7 +1061,7 @@ fn a_takes_own_start_warp_does_not_discard_it() {
     host::on_chords(true, false, false);
     let side = host::capture_role();
     host::push_capture(side, InputFrame { buttons: 4, ..InputFrame::default() });
-    host::note_load();
+    host::note_owned_load();
     host::warp_landed();
     assert!(host::taking());
     assert_eq!(host::captured_frames(), 1);
@@ -1142,4 +1142,30 @@ fn outside_practice_cannot_start_work() {
         clock.sample(clock.observe(), expected, false, false);
         assert!(clock.current().is_none());
     }
+}
+
+#[test]
+fn only_an_accepted_costume_restore_discards_the_take() {
+    use crate::model::state::costume_restore::{admit_load_swap, recording_blocks_swap, Fighter, Restore, Step};
+    let _guard = HostGuard::new();
+    let mut live = [
+        Fighter { entry: 1, body: 7, kind: 8, costume: Some(0) },
+        Fighter { entry: 2, body: 9, kind: 7, costume: Some(0) },
+    ];
+    let mut restore = Restore::new(live, [(8, Some(2)), (7, None)]);
+    assert_eq!(restore.step(live), Step::Reload { role: 0, kind: 8, costume: 2 });
+    host::on_chords(true, false, false);
+    let side = host::capture_role();
+    host::push_capture(side, InputFrame { buttons: 1, ..InputFrame::default() });
+    assert!(recording_blocks_swap(false, host::taking()), "manual swap");
+    assert!(!recording_blocks_swap(true, host::taking()), "state-owned palette change");
+    assert!(!admit_load_swap(|| false, host::note_load));
+    assert!(host::taking());
+    assert_eq!(host::captured_frames(), 1);
+    assert!(admit_load_swap(|| true, host::note_load));
+    assert!(!host::taking());
+    assert_eq!(host::captured_frames(), 0);
+    live[0].body += 1;
+    live[0].costume = Some(2);
+    assert_eq!(restore.step(live), Step::Ready);
 }

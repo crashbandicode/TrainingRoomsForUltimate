@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::model::scene::{self, Facts, Scene};
 use crate::runtime::{game, published};
-use scene::session::{self, Departure, Session, PRACTICE};
+use scene::session::{self, Departure};
+pub(crate) use scene::session::{Request, Session, PRACTICE};
 
 fn eligible() -> Option<Scene> {
     let words = crate::runtime::lobby::game_mode::current().map(|m| crate::model::lobby_flag::Scene {

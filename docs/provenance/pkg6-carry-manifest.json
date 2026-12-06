@@ -13912,7 +13912,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "d56517801aabd56225aa4387875a0862cfa5551cc54dfe5d4e994a93d7a5fe6c",
+   "dest_sha256": "d61dd301ec24e38e0bb14ac76ed7b9ed37c00019ba44eb98b8120cd143b749c8",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -16205,6 +16205,11 @@
      "reason": "Keep explicit lead picks independent of cycle Solo while preserving the original, saved and numbered compositions.",
      "old": "};\nuse crate::runtime::lobby::training::{self, lobby};\nuse crate::engine::swap::character_forms::{\n    configured_forms, cycle_position, next_cycle, next_from_original, EntryState, Forms,\n    PresentedReceipt, Rebuild,\n};\n\n#[path = \"native_service.rs\"]\n",
      "new": "};\nuse crate::runtime::lobby::training::{self, lobby};\nuse crate::engine::swap::character_forms::{\n    configured_forms, cycle_position, next_cycle, next_from_original, partner_preference,\n    picked_forms, refresh_partner_forms, EntryState, Forms, PresentedReceipt, Rebuild,\n};\n\n#[path = \"native_service.rs\"]\n"
+    },
+    {
+     "old": "    } else if training::recording_or_playback() {\n        Some(\"Finish recording or playback before swapping\")",
+     "new": "    } else if crate::model::state::costume_restore::recording_blocks_swap(saved_costume, training::recording_or_playback()) {\n        Some(\"Finish recording or playback before swapping\")",
+     "reason": "Operator ruling 00:26:20Z: an accepted SavedCostume load discards the take; a refused load and ordinary swap preserve it."
     }
    ]
   },

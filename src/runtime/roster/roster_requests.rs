@@ -11,6 +11,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crate::model::drop_ring::DropRing;
+use crate::runtime::scene::{Session, PRACTICE};
 
 const PLAYER: u64 = 0;
 const CPU: u64 = 1;
@@ -18,9 +19,9 @@ const PLAYER_REPLIED: u64 = 2;
 const NONE: u32 = u32::MAX;
 
 /// The worker's requests: `[what, fighter kind]`.
-static REQUESTS: DropRing<2, 8> = DropRing::new();
+static REQUESTS: DropRing<3, 8> = DropRing::new();
 /// The game frame's answers to `PLAYER_REPLIED`: `[fighter kind, queued]`.
-static REPLIES: DropRing<2, 8> = DropRing::new();
+static REPLIES: DropRing<3, 8> = DropRing::new();
 // The clip editor's fighter switch, one at a time, in one word. A request's tags 0..=2 belong to the older paths, so a
 // clip request's tag is its ticket (the sequence and the role), never below `SEQ`.
 //   bits 0-2    what became of it (`ClipOutcome`; 0: no switch in flight)
@@ -46,30 +47,35 @@ static CLIP_REPLY: AtomicU64 = AtomicU64::new(0);
 /// Player 1's fighter kind as the roster last observed it (`NONE` before a practice entry), as of the last game frame.
 static PLAYER_KIND: AtomicU32 = AtomicU32::new(NONE);
 
-fn post(what: u64, payload: u64) {
-    REQUESTS.push_with_drop([what, payload], |[evicted, _]| {
+fn post(origin: Session, what: u64, payload: u64) {
+    if !PRACTICE.owns(origin) { return; }
+    REQUESTS.push_with_drop([origin.serial(), what, payload], |[_, evicted, _]| {
         if evicted >= SEQ { step(evicted, &[ASKED], DROPPED); }
     });
 }
 
 /// The worker: ask the roster to change the CPU to `kind` (`character_roster::request_cpu_kind`, on the next game frame).
-pub(crate) fn request_cpu_kind(kind: u32) {
-    post(CPU, kind.into());
+pub(crate) fn request_cpu_kind(origin: Session, kind: u32) {
+    post(origin, CPU, kind.into());
 }
 
 /// The worker: ask the roster to change Player 1 to `kind` (`character_roster::request_player_kind`, on the next game frame).
-pub(crate) fn request_player_kind(kind: u32) {
-    post(PLAYER, kind.into());
+pub(crate) fn request_player_kind(origin: Session, kind: u32) {
+    post(origin, PLAYER, kind.into());
 }
 
 /// The worker: [`request_player_kind`], answered through [`take_reply`] with whether the roster queued it.
 pub(crate) fn request_player_kind_replied(kind: u32) {
-    post(PLAYER_REPLIED, kind.into());
+    if let Some(origin) = crate::runtime::ui::worker::menu_session() { post(origin, PLAYER_REPLIED, kind.into()); }
 }
 
 /// The worker: the next answer, `(fighter kind, queued)`.
 pub(crate) fn take_reply() -> Option<(u32, bool)> {
-    REPLIES.pop().map(|[kind, queued]| (kind as u32, queued != 0))
+    let current = PRACTICE.current()?;
+    while let Some([stamp, kind, queued]) = REPLIES.pop() {
+        if stamp == current.serial() { return Some((kind as u32, queued != 0)); }
+    }
+    None
 }
 
 /// What became of the clip switch the worker asked for.
@@ -91,10 +97,11 @@ pub(crate) enum ClipOutcome {
 
 /// Worker only. A new ticket: a late answer for an earlier switch cannot answer this one, even for the same kind.
 pub(crate) fn request_clip_kind(player: bool, kind: u32, generation: u64) {
+    let Some(origin) = crate::runtime::ui::worker::menu_session() else { return };
     let sequence = ((CLIP_REPLY.load(Ordering::Relaxed) & SEQUENCE).wrapping_add(SEQ) & SEQUENCE).max(SEQ);
     let ticket = sequence | if player { 0 } else { ROLE_CPU };
     CLIP_REPLY.store((u64::from(kind) << 32) | ticket | BUSY | ASKED, Ordering::Release);
-    post(ticket, generation);
+    post(origin, ticket, generation);
 }
 
 pub(crate) fn clip_generation(player: bool) -> u64 {
@@ -206,14 +213,18 @@ pub(crate) fn service() {
         COPIES_LOADING.store(false, Ordering::Release);
     }
     let mut replied = false;
-    while let Some([what, payload]) = REQUESTS.pop() {
+    while let Some([stamp, what, payload]) = REQUESTS.pop() {
+        if !crate::runtime::scene::receipt().is_some_and(|s| s.serial() == stamp) {
+            if what >= SEQ { step(what, &[ASKED], DROPPED); }
+            continue;
+        }
         let kind = payload as u32;
         match what {
             CPU => _ = super::character_roster::request_cpu_kind(kind),
             PLAYER => _ = super::character_roster::request_player_kind(kind),
             PLAYER_REPLIED => {
                 let queued = super::character_roster::request_player_kind(kind);
-                REPLIES.push([u64::from(kind), u64::from(queued)]);
+                REPLIES.push([stamp, u64::from(kind), u64::from(queued)]);
                 replied = true;
             }
             ticket => {

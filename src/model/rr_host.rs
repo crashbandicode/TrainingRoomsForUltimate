@@ -314,6 +314,23 @@ static CLEAN_REVISION: AtomicU32 = AtomicU32::new(0);
 
 pub fn revision() -> u32 { REVISION.load(Ordering::Acquire) }
 
+/// Origin of a recording-worker response, including the reset generation within a session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Work {
+    pub session: crate::model::scene::session::Session,
+    revision: u32,
+}
+
+impl Work {
+    pub fn current() -> Option<Self> {
+        Some(Self { session: crate::model::scene::session::PRACTICE.current()?, revision: revision() })
+    }
+
+    pub fn live(self) -> bool {
+        crate::model::scene::session::PRACTICE.owns(self.session) && self.revision == revision()
+    }
+}
+
 fn retiring() -> bool { revision() != CLEAN_REVISION.load(Ordering::Acquire) }
 static MASH: AtomicBool = AtomicBool::new(false);
 /// SAV-002: a save-state load stops both roles' runs (save-states.md: "Load only warps … it stops one that is playing").
@@ -933,6 +950,10 @@ pub fn note_mash() {
 pub fn clear_playback(cause: crate::model::input_delay::Clear) {
     use crate::model::input_delay::Clear;
     if !matches!(cause, Clear::TrainingReset | Clear::Session) { return; }
+    interrupt();
+}
+
+fn interrupt() {
     REVISION.fetch_add(1, Ordering::AcqRel);
     CAP_ROLE.store(0, Ordering::Release);
     CAP_LEN.store(0, Ordering::Release);
@@ -984,9 +1005,18 @@ pub fn reap_interrupted() {
 /// A save-state load was accepted. A Play's own warp (`WARP_HOLD`) is the start of that playback, not a stop.
 /// Both runs stop at once, as for a mash (`note_mash`); the tick still drives the machine (`LOAD`).
 pub fn note_load() {
-    if WARP_HOLD.load(Ordering::Acquire) {
-        return;
-    }
+    if taking() { interrupt(); }
+    WARP_HOLD.store(false, Ordering::Release);
+    stop_for_load();
+}
+
+/// A restore issued by the recording or placement workflow retains its take.
+/// Its held playback starts after the original restore acknowledges placement.
+pub fn note_owned_load() {
+    if !WARP_HOLD.load(Ordering::Acquire) { stop_for_load(); }
+}
+
+fn stop_for_load() {
     LOAD.store(true, Ordering::Release);
     cut(Role::Player);
     cut(Role::Cpu);
@@ -4952,7 +4982,7 @@ mod tests {
         assert!(!playing(), "the load starts nothing");
         // The Play's own warp: WARP_HOLD is up while its restore runs, so that load does not stop it.
         WARP_HOLD.store(true, Ordering::Release);
-        note_load();
+        note_owned_load();
         assert!(!LOAD.load(Ordering::Acquire), "a Play's own warp is not a stop");
         WARP_HOLD.store(false, Ordering::Release);
     }
