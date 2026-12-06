@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use hos_lock::Mutex;
-use skyline::nn::ui2d::{Layout, Pane};
+use skyline::nn::ui2d::{Layout, Pane, PaneFlag};
 
 use crate::model::input_delay::Owners;
 use crate::model::{flow, panes as p};
@@ -16,7 +16,7 @@ use crate::runtime::published::INPUT_OWNERS;
 use crate::runtime::ui::state::{self, CLOSE_COUNT, CLOSING, EXT_SHOWN, FRAME, FRAME_SEQ, LAYOUT_READY, MENU_SHOWN, OPEN, PAUSE_ACTIVE, POLLS_AT_TICK};
 use crate::runtime::ui::{chips, thumbs, hud, pane, registry};
 use crate::runtime::ui::view::{CoursePanes, Crop, Panes};
-use crate::runtime::game;
+use crate::runtime::{game, scene::{self, PRACTICE}};
 use crate::model::practice_games::TargetHudOwner;
 
 const INFO_TRAINING: &[u8] = b"info_training";
@@ -85,9 +85,23 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         let Ok(active) = crate::runtime::lobby::training::lobby::try_requested() else { return; };
         active
     } else { false };
+    if !registration {
+        // Only the regular Calculate pass may read other holders' live panes.
+        // Its practice HUD walk also observes a panel removed without a final pass.
+        if practice_layout && (lobby || !waiting && game::is_training_mode() || PRACTICE.controller_panel_blocks()) {
+            let visible = registry::holders().iter().copied().filter_map(|holder| registry::layout_of(holder))
+                .any(|candidate| registry::layout_name(candidate)
+                    .is_some_and(|candidate_name| controller_panel(candidate, candidate_name)));
+            observe_controller_panel(visible);
+        } else if controller_panel(layout, name) && PRACTICE.current().is_some() {
+            // The native panel can calculate while the practice HUD is paused.
+            observe_controller_panel(true);
+        }
+    }
+    let native_panel = PRACTICE.controller_panel_blocks();
     use crate::runtime::features::{btt, egg_zone, hitbox, target_trace};
     let target_owner = TargetHudOwner::from_active(crate::runtime::features::practice::active());
-    let course_foreground = practice_layout && target_owner != TargetHudOwner::Other
+    let course_foreground = practice_layout && !native_panel && target_owner != TargetHudOwner::Other
         && !OPEN.load(Ordering::Acquire) && !EXT_SHOWN.load(Ordering::Acquire)
         && !state::POPUP.load(Ordering::Acquire) && !state::PROMPT.load(Ordering::Acquire)
         && !CLOSING.load(Ordering::Acquire) && !PAUSE_ACTIVE.load(Ordering::Acquire)
@@ -96,7 +110,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         && target_trace::captured_frames().is_none()
         && crate::runtime::macros::replay_capture::editor_idle_for_hud()
         && super::facts::fact_practice_enabled()
-        && crate::runtime::scene::current().is_some_and(|scene| match scene {
+        && scene::current().is_some_and(|scene| match scene {
             crate::model::scene::Scene::Training => !waiting,
             crate::model::scene::Scene::Lobby => waiting && lobby,
         });
@@ -201,15 +215,15 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     // An input drill's preview hides the menu and the pop-up while it plays (F10); its strip is drawn in their place.
     let hidden = state::PREVIEW_HIDES.load(Ordering::Acquire) && !state::PREVIEW_STRIP.load(Ordering::Acquire);
     let paused = PAUSE_ACTIVE.load(Ordering::Acquire);
-    let foreground = !open && !ext && !popup && !paused;
+    let foreground = !open && !ext && !popup && !paused && !native_panel;
     // Review owns the shared clip transport, which also raises EXT_SHOWN.
-    let trace = !open && !popup && !paused && target_trace::visible();
+    let trace = !open && !popup && !paused && !native_panel && target_trace::visible();
     let frames = foreground.then(target_trace::captured_frames).flatten();
     let capture = foreground && (frames.is_some() || target_trace::armed());
-    let visible = showing && !trace && !capture && !PAUSE_ACTIVE.load(Ordering::Acquire) && !hidden;
+    let visible = showing && !trace && !capture && !PAUSE_ACTIVE.load(Ordering::Acquire) && !hidden && !native_panel;
     MENU_SHOWN.store(visible, Ordering::Release);
     // The zone editor's crop window (design 3) is drawn on the menu's own rectangles while the menu is closed.
-    let editing = !visible && !PAUSE_ACTIVE.load(Ordering::Acquire) && crate::runtime::features::egg_zone::wizard_active();
+    let editing = !visible && !PAUSE_ACTIVE.load(Ordering::Acquire) && !native_panel && crate::runtime::features::egg_zone::wizard_active();
     let course_hud = course_hud.as_ref().filter(|_| foreground && !visible && !editing && !trace && !capture);
     let summary = course_hud.and_then(|_| egg_summary.or_else(|| target_owner.btt(btt::precision_summary).flatten()));
     let course = course_hud.is_some_and(|hud| summary.is_some() || hud.paths.is_some() || hud.targets.visible());
@@ -272,10 +286,28 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         chips::hide();
     }
     // The clip editor's held scrub repeats once per tick while it is in the foreground.
-    crate::runtime::macros::after_layout_draw();
+    if !native_panel { crate::runtime::macros::after_layout_draw(); }
     // The DI / SDI chips (SPEC-core-07 section 4.6): the game's own effect texture on the chip pointers while that grid shows.
     if chips::run(panes) {
         FRAME_SEQ.fetch_add(1, Ordering::Release);
+    }
+}
+
+/// Sample only borrowed panes on the UI job thread. The stock in/out
+/// animations change the alpha of the controller assignment's input pane.
+unsafe fn controller_panel(layout: *mut Layout, name: &[u8]) -> bool {
+    use crate::model::scene::session::controller_panel_visible;
+    if !controller_panel_visible(name, true) { return false; }
+    let root = (*layout).root_pane;
+    let input = pane::find_child(root, b"input");
+    let visible = 1 << PaneFlag::Visible as u8;
+    !input.is_null() && (*root).flags & visible != 0 && (*root).alpha != 0
+        && (*input).flags & visible != 0 && (*input).alpha != 0
+}
+
+fn observe_controller_panel(visible: bool) {
+    if PRACTICE.observe_controller_panel(visible) {
+        state::release_menu();
     }
 }
 

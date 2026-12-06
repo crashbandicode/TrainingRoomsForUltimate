@@ -26,7 +26,16 @@ const RETIRING: u64 = 4;
 const MASK: u64 = 7;
 // The session word leaves a byte for an atomic request carried with its origin.
 const DATA: u64 = 0xff << 3;
+// These two bits are only in the clock. Request mailboxes use their own byte.
+const PANEL_VISIBLE: u64 = 1 << 3;
+const PANEL_ENTERED: u64 = 1 << 4;
+const PANEL_BITS: u64 = PANEL_VISIBLE | PANEL_ENTERED;
 const GENERATION: u64 = 1 << 11;
+
+/// A visible input pane on the stock controller-assignment layout is the modal.
+pub fn controller_panel_visible(name: &[u8], input_visible: bool) -> bool {
+    name == b"controller_entry" && input_visible
+}
 
 /// Opaque receipt captured where work originates. A receipt cannot be made by a consumer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +57,7 @@ pub struct Observation(u64);
 impl Observation {
     pub fn session(self) -> Option<Session> {
         match self.0 & MASK {
-            TRAINING | WAITING => Some(Session(self.0)),
+            TRAINING | WAITING => Some(Session(self.0 & !PANEL_BITS)),
             _ => None,
         }
     }
@@ -65,7 +74,27 @@ impl PracticeClock {
 
     pub fn observe(&self) -> Observation { Observation(self.0.load(Ordering::Acquire)) }
 
-    pub fn current(&self) -> Option<Session> { self.observe().session() }
+    pub fn current(&self) -> Option<Session> {
+        let observation = self.observe();
+        if observation.0 & PANEL_BITS != 0 { return None; }
+        observation.session()
+    }
+
+    pub fn controller_panel_blocks(&self) -> bool {
+        self.observe().0 & PANEL_BITS != 0
+    }
+
+    /// The UI thread reports the stock panel. Keep its entry until the game
+    /// thread retires the receipt, even if the panel goes away first.
+    /// Returns whether the panel just became visible during admitted practice.
+    pub fn observe_controller_panel(&self, visible: bool) -> bool {
+        self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            if (word & PANEL_VISIBLE != 0) == visible { return None; }
+            if !visible { return Some(word & !PANEL_VISIBLE); }
+            let entered = if Observation(word).session().is_some() { PANEL_ENTERED } else { 0 };
+            Some(word | PANEL_VISIBLE | entered)
+        }).is_ok_and(|previous| visible && Observation(previous).session().is_some())
+    }
 
     pub fn owns(&self, session: Session) -> bool {
         self.0.load(Ordering::Acquire) == session.0
@@ -82,7 +111,8 @@ impl PracticeClock {
     pub fn sample(&self, before: Observation, eligible: Option<Scene>, player_present: bool, initialized: bool) -> Option<Departure> {
         let phase = before.0 & MASK;
         if phase & RETIRING != 0 { return None; }
-        let desired = match eligible.filter(|_| player_present) {
+        let blocked = before.0 & PANEL_BITS != 0;
+        let desired = match eligible.filter(|_| player_present && !blocked) {
             Some(Scene::Training) => TRAINING,
             Some(Scene::Lobby) => WAITING,
             None => CLOSED,
@@ -91,7 +121,10 @@ impl PracticeClock {
         if before.session().is_some() {
             return self.end(before, CLOSED);
         }
-        if phase != DESTROYED || desired == CLOSED || initialized {
+        // Suppressed admission is not proof that the destroyed fighter disappeared.
+        if phase != DESTROYED || (desired == CLOSED && (!blocked || !player_present))
+            || (desired != CLOSED && initialized)
+        {
             self.change(before, desired);
         }
         None
@@ -123,10 +156,13 @@ impl PracticeClock {
     }
 
     pub fn finish(&self, departure: Departure) {
-        let base = departure.retiring & !MASK;
+        let retiring = departure.retiring & !PANEL_BITS;
+        let base = retiring & !MASK;
         let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
-            if word == (base | RETIRING | 1) { return Some(base | DESTROYED); }
-            (word == departure.retiring).then_some(base | departure.next)
+            let owner = word & !PANEL_BITS;
+            let next = base | (word & PANEL_VISIBLE);
+            if owner == (base | RETIRING | 1) { return Some(next | DESTROYED); }
+            (owner == retiring).then_some(next | departure.next)
         });
     }
 }
@@ -193,4 +229,98 @@ pub enum Activity {
 impl Activity {
     pub const ALL: [Self; 12] = [Self::Recording, Self::Editors, Self::Drills, Self::Cpu, Self::States,
         Self::Games, Self::GameSpeed, Self::Input, Self::Requests, Self::Pilot, Self::StageLoad, Self::MatchReplayAndVault];
+}
+
+
+#[cfg(test)]
+mod controller_panel_tests {
+    use super::*;
+
+    fn practice(scene: Scene) -> (PracticeClock, Session) {
+        let clock = PracticeClock::new();
+        assert!(clock.sample(clock.observe(), Some(scene), true, true).is_none());
+        let receipt = clock.current().unwrap();
+        (clock, receipt)
+    }
+
+    #[test]
+    fn only_the_live_native_controller_panel_takes_over() {
+        assert!(controller_panel_visible(b"controller_entry", true));
+        assert!(!controller_panel_visible(b"controller_entry", false));
+        for name in [b"info_training".as_slice(), b"info_waiting", b"TrModPort", b"controller_entry_other"] {
+            assert!(!controller_panel_visible(name, true));
+        }
+    }
+
+    #[test]
+    fn controller_panel_revokes_the_menu_before_the_game_poll() {
+        for scene in [Scene::Training, Scene::Lobby] {
+            let (clock, owner) = practice(scene);
+            let menu = Request::new();
+            menu.post(&clock, owner, 1);
+            assert_eq!(menu.peek(&clock), Some(1));
+            let before = clock.observe();
+            assert!(clock.observe_controller_panel(true));
+            assert!(!clock.observe_controller_panel(true));
+            assert!(clock.controller_panel_blocks());
+            assert_eq!(clock.current(), None);
+            assert!(!clock.owns(owner));
+            assert_eq!(menu.peek(&clock), None);
+            assert!(clock.sample(before, Some(scene), true, false).is_none());
+
+            let end = clock.sample(clock.observe(), Some(scene), true, false).unwrap();
+            assert_eq!(end.owner, owner);
+            assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+            clock.finish(end);
+            assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+            assert_eq!(clock.current(), None);
+
+            assert!(!clock.observe_controller_panel(false));
+            assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+            let fresh = clock.current().unwrap();
+            assert_ne!(fresh, owner);
+            menu.post(&clock, owner, 2);
+            assert_eq!(menu.take(&clock), None);
+        }
+    }
+
+    #[test]
+    fn controller_panel_pulse_still_retires_the_old_receipt() {
+        let scene = Scene::Training;
+        let (clock, owner) = practice(scene);
+        assert!(clock.observe_controller_panel(true));
+        assert!(!clock.observe_controller_panel(false));
+        assert!(clock.controller_panel_blocks());
+        assert_eq!(clock.current(), None);
+
+        let end = clock.sample(clock.observe(), Some(scene), true, false).unwrap();
+        assert_eq!(end.owner, owner);
+        assert!(clock.observe_controller_panel(true));
+        clock.finish(end);
+        assert!(clock.controller_panel_blocks());
+        assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+        assert_eq!(clock.current(), None);
+
+        clock.observe_controller_panel(false);
+        assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+        assert_ne!(clock.current(), Some(owner));
+        assert!(clock.current().is_some());
+    }
+
+    #[test]
+    fn controller_panel_does_not_release_a_dying_fighter() {
+        let scene = Scene::Training;
+        let (clock, owner) = practice(scene);
+        clock.observe_controller_panel(true);
+        let end = clock.sample(clock.observe(), Some(scene), true, false).unwrap();
+        assert_eq!(end.owner, owner);
+        assert!(clock.player_destroyed().is_none());
+        clock.observe_controller_panel(false);
+        clock.finish(end);
+
+        assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+        assert_eq!(clock.current(), None);
+        assert!(clock.sample(clock.observe(), Some(scene), true, true).is_none());
+        assert!(clock.current().is_some());
+    }
 }

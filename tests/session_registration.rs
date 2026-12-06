@@ -257,3 +257,21 @@ fn native_word_does_not_read_replaced_owners_or_overwrite_a_new_native_value() {
     assert!(loan.restore(0x2000, || replacement.get(), |original| replacement.set(original)));
     assert_eq!(replacement.get(), 10, "a new native writer resets the baseline, even at the same address");
 }
+
+#[test]
+fn controller_panel_handoff_uses_the_live_ui_pass_and_existing_departure() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "tick::tick"), &[
+        "if !registration", "registry::holders()", "observe_controller_panel(visible)",
+        "PRACTICE.controller_panel_blocks()", "let visible", "pane::set_visible(panes.container,",
+    ]);
+    ordered(fun(&graph, "tick::controller_panel"), &[
+        "controller_panel_visible(name, true)", "pane::find_child(root, b\"input\")",
+        "(*input).flags & visible != 0", "(*input).alpha != 0",
+    ]);
+    let report = fun(&graph, "tick::observe_controller_panel");
+    ordered(report, &["PRACTICE.observe_controller_panel(visible)", "state::release_menu()"]);
+    assert!(find(&report.body, "depart").is_none(), "retire on the game thread through scene::poll");
+    ordered(fun(&graph, "scene::poll"), &["PRACTICE.sample", "depart(end)"]);
+    ordered(fun(&graph, "scene::depart"), &["session::end(end.owner)", "PRACTICE.finish(end)"]);
+}

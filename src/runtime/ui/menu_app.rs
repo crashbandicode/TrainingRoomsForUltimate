@@ -113,7 +113,8 @@ pub static MENU_RECEIVED_INPUT: AtomicBool = AtomicBool::new(false);
 
 /// Whether the menu is open now (the fork's `quick_menu_active`).
 pub fn active() -> bool {
-    crate::runtime::ui::state::OPEN.load(Ordering::Acquire)
+    !crate::runtime::scene::PRACTICE.controller_panel_blocks()
+        && crate::runtime::ui::state::OPEN.load(Ordering::Acquire)
 }
 
 /// Whether the menu owns Player 1's input now, open or closing (the fork's `captures_input`).

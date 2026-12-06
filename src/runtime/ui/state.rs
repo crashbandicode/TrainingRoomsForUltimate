@@ -70,14 +70,15 @@ pub fn holds_cpu(previewing: bool) -> bool {
 /// The facts `model::readiness` decides on.
 pub fn readiness_facts(polls: u32) -> crate::model::readiness::Facts {
     use crate::model::input_delay::Owners;
+    let native_panel = crate::runtime::scene::PRACTICE.controller_panel_blocks();
     let closing = CLOSING.load(Ordering::Acquire);
-    let owner = crate::runtime::published::INPUT_OWNERS.load(Ordering::Acquire) & Owners::MENU.bits() != 0;
+    let owner = crate::runtime::published::input_owners().contains(Owners::MENU);
     crate::model::readiness::Facts {
         installed: INSTALLED.load(Ordering::Acquire),
-        layout_ready: LAYOUT_READY.load(Ordering::Acquire),
+        layout_ready: !native_panel && LAYOUT_READY.load(Ordering::Acquire),
         pause_active: PAUSE_ACTIVE.load(Ordering::Acquire),
         closing,
-        owns_input: owner || closing || OPEN.load(Ordering::Acquire),
+        owns_input: !native_panel && (owner || closing || OPEN.load(Ordering::Acquire)),
         polls_since_tick: polls.wrapping_sub(POLLS_AT_TICK.load(Ordering::Acquire)),
         clip: crate::runtime::macros::named_macros::hook_queries().clip_editor_open,
     }
@@ -91,6 +92,7 @@ pub fn release_menu() {
         crate::runtime::ui::menu_app::note_open();
     }
     PROMPT.store(false, Ordering::Release);
+    POPUP_REQ.store(false, Ordering::Release);
     CLOSING.store(false, Ordering::Release);
     CLOSE_COUNT.store(0, Ordering::Release);
     MENU_SHOWN.store(false, Ordering::Release);

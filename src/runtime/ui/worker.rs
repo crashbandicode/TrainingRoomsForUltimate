@@ -53,8 +53,8 @@ fn push(generation: u32, event: Event) -> bool {
 pub fn input_generation() -> u32 { INPUT.generation() }
 
 pub fn push_open(generation: u32) -> bool {
-    let origin = crate::runtime::scene::PRACTICE.current().map_or(0, |s| s.serial());
-    OPEN_REQUEST.store(origin, Ordering::Release);
+    let Some(origin) = crate::runtime::scene::PRACTICE.current() else { return false; };
+    OPEN_REQUEST.store(origin.serial(), Ordering::Release);
     push(generation, Event::Open)
 }
 
@@ -438,7 +438,9 @@ fn run() {
         }
         while let Some((generation, event)) = INPUT.pop() {
             sync_input_generation(&mut session);
-            if generation == session.input_generation { handle(event, &mut session); }
+            if generation == session.input_generation && !crate::runtime::scene::PRACTICE.controller_panel_blocks() {
+                handle(event, &mut session);
+            }
         }
         if WRITEBACK.swap(false, Ordering::AcqRel) {
             crate::runtime::compat::menu::flush_writeback();
@@ -447,7 +449,7 @@ fn run() {
         if crate::runtime::lobby::custom_stages::refresh_wanted() {
             refresh_custom_stages(true);
         }
-        if POPUP_REQ.swap(false, Ordering::AcqRel) {
+        if POPUP_REQ.swap(false, Ordering::AcqRel) && !crate::runtime::scene::PRACTICE.controller_panel_blocks() {
             toggle_popup(&mut session);
         }
         let presses = DISPLAY_TOGGLES.swap(0, Ordering::AcqRel);
@@ -522,7 +524,7 @@ fn publish_bridge_state(s: &mut Session) {
     let now = crate::runtime::clock::uptime_ms();
     let Session { bridge, menu, panel, phase, pending_close, .. } = s;
     bridge.tick(now, |notice, ack, out| {
-        let open = OPEN.load(Ordering::Acquire);
+        let open = crate::runtime::ui::menu_app::active();
         let m = menu.as_ref();
         let recording = m.map(Menu::recording);
         let [recording_popup_role, recording_page_role] =
@@ -1220,6 +1222,7 @@ fn apply_shortcuts(menu: &mut Menu) {
 /// Follow the layer's panels (`model::flow`): open the one the menu just entered, hand the menu over to the clip editor, step back out
 /// of a panel that closed, and publish the frame when it changed.
 fn sync_panels(s: &mut Session) {
+    if crate::runtime::scene::PRACTICE.controller_panel_blocks() { return; }
     #[cfg(feature = "diag")]
     crate::runtime::stall_watch::worker_step(9);
     replay_capture::report_frame_error();
@@ -1731,7 +1734,7 @@ fn retry_close(s: &mut Session) {
     let Some(intent) = s.pending_close.take() else { return };
     // Renderer loss/reset/reopen invalidates the captured opening. Never let a
     // retained old close commit settings or close a newly opened menu.
-    if !OPEN.load(Ordering::Acquire)
+    if !crate::runtime::ui::menu_app::active()
         || crate::runtime::ui::menu_app::sequence() != s.opening
     { return; }
     if intent.epoch != crate::runtime::roster::character_roster::mii_saved_alpha::menu_epoch() {
