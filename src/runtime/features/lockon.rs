@@ -1,7 +1,7 @@
 //! A native search target for each breakable target in ordinary Training.
 
 use core::cell::RefCell;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use smash::app::{self, lua_bind::*, sv_battle_object, BattleObjectModuleAccessor as Accessor};
 use smash::lib::lua_const::*;
 use smash::phx::Vector3f;
@@ -47,6 +47,7 @@ unsafe impl Sync for GameItems {}
 static LIVE: GameItems = GameItems(RefCell::new(Tracker::new()));
 /// The tracker's items' ids (0: an empty slot) and their scene, for the visualizer, which never draws them.
 static HELPERS: [AtomicU32; COUNT] = [const { AtomicU32::new(0) }; COUNT];
+static HELPER_OWNER: AtomicU64 = AtomicU64::new(0);
 static HELPER_SCENE: AtomicU32 = AtomicU32::new(0);
 static ANY_HELPER: AtomicBool = AtomicBool::new(false);
 
@@ -54,9 +55,14 @@ pub fn is_helper(id: u32) -> bool {
     if !ANY_HELPER.load(Ordering::Acquire) {
         return false;
     }
+    let Some(origin) = scene::receipt() else { return false; };
+    if origin.serial() != HELPER_OWNER.load(Ordering::Acquire) { return false; }
     let ids = HELPERS.each_ref().map(|h| h.load(Ordering::Relaxed));
     names_helper(&ids, HELPER_SCENE.load(Ordering::Relaxed), lra_reset::GENERATION.load(Ordering::Acquire), id)
+        && scene::receipt() == Some(origin)
 }
+
+pub(super) fn end_practice() { ANY_HELPER.store(false, Ordering::Release); }
 
 pub fn set_usable(usable: bool) {
     USABLE.store(usable, Ordering::Release);
@@ -67,11 +73,12 @@ pub fn set_usable(usable: bool) {
 /// # Safety
 /// Player 1's game-thread pass, with a live fighter accessor.
 pub unsafe fn hit(
-    owner: usize, slot: usize, key: u64, rule: u8, aerial: bool, projectiles: bool,
+    origin: scene::Session, owner: usize, slot: usize, key: u64, rule: u8, aerial: bool, projectiles: bool,
 ) -> Option<(u32, Option<[f32; 2]>)> {
     if !USABLE.load(Ordering::Acquire) || super::states::is_loading() {
         return None;
     }
+    if scene::receipt() != Some(origin) || HELPER_OWNER.load(Ordering::Acquire) != origin.serial() { return None; }
     let mut tracker = LIVE.0.try_borrow_mut().ok()?;
     let (item, placed_at) = tracker.item_mut(lra_reset::GENERATION.load(Ordering::Acquire), slot, key)?;
     item.live().then_some(())?;
@@ -79,6 +86,7 @@ pub unsafe fn hit(
     let damage = game::natives::damage(at, 0);
     #[cfg(feature = "diag")]
     let previous = item.damage;
+    if scene::receipt() != Some(origin) { return None; }
     take_damage(&mut item.damage, damage).then_some(())?;
     #[cfg(feature = "diag")]
     if crate::runtime::diag_reload::path_requested() {
@@ -106,7 +114,7 @@ pub unsafe fn hit(
         crate::runtime::diag_reload::path_event(9, u64::from(item.id),
             placed_at.unwrap_or_else(|| helper_center(item.accessor)), key, u64::from(source));
     }
-    Some((source, placed_at))
+    (scene::receipt() == Some(origin)).then_some((source, placed_at))
 }
 
 pub(super) fn damage_source_ready() -> bool {
@@ -141,6 +149,7 @@ unsafe fn has_item_capacity(manager: usize) -> bool {
 }
 
 struct NativeItems {
+    origin: scene::Session,
     manager: usize,
     team: Option<(i32, u32)>,
     spawn: bool,
@@ -159,11 +168,22 @@ unsafe fn helper_center(at: *mut Accessor) -> [f32; 2] {
     [PostureModule::pos_x(at), PostureModule::pos_y(at) + CENTER_HEIGHT]
 }
 
+impl NativeItems {
+    fn current_item_host(&self) -> bool {
+        scene::receipt() == Some(self.origin) && unsafe { native::item_manager() } == self.manager
+    }
+
+    /// Native item operations may run hooks before the next operation on the same handle.
+    unsafe fn on_target(&self, item: Handle, effect: impl FnOnce(*mut Accessor)) {
+        if self.current_item_host() && item.live() && self.current_item_host() { effect(item.accessor); }
+    }
+}
+
 impl ItemHost for NativeItems {
     type Handle = Handle;
 
     fn owns_live_item(&mut self, item: Handle) -> bool {
-        unsafe { item.live() }
+        self.current_item_host() && unsafe { item.live() }
     }
 
     fn create_target_item(&mut self, at: [f32; 2]) -> Option<Handle> {
@@ -186,24 +206,26 @@ impl ItemHost for NativeItems {
             descriptor.0[18] = 1.0f32.to_bits();
             let create: unsafe extern "C" fn(usize, &Spawn, u32, u32, u32) -> *mut app::Item =
                 core::mem::transmute(game::text_base() + ITEM_FACTORY_OFFSET);
+            if !self.current_item_host() { return None; }
             let item = create(self.manager, &descriptor, 1, 0, 0);
-            if item.is_null() {
+            if item.is_null() || !self.current_item_host() {
                 return None;
             }
             let id = native::item_object_id(item as usize);
             let accessor = Item::item_module_accessor(item) as *mut Accessor;
             if accessor.is_null() {
-                native::item_remove(self.manager, id);
+                if self.current_item_host() { native::item_remove(self.manager, id); }
                 return None;
             }
             // The factory enables VANISH, which also enables Sandbag's on-hit item lottery and streamers.
             // The tracker retires its own helpers when their targets go away.
-            native::work_off_flag(accessor as usize, *ITEM_INSTANCE_WORK_FLAG_VANISH);
-            WorkModule::on_flag(accessor, *ITEM_SANDBAG_INSTANCE_WORK_FLAG_NO_POCKET);
-            WorkModule::on_flag(accessor, *ITEM_SANDBAG_INSTANCE_WORK_FLAG_NO_LANDING_SMOKE);
-            WorkModule::on_flag(accessor, *ITEM_INSTANCE_WORK_FLAG_DISABLE_AUTO_GRAVITY_MOVE);
-            PostureModule::set_scale(accessor, SCALE, false);
-            Some(Handle { id, accessor, damage: game::natives::damage(accessor as usize, 0) })
+            let handle = Handle { id, accessor, damage: 0.0 };
+            self.on_target(handle, |at| native::work_off_flag(at as usize, *ITEM_INSTANCE_WORK_FLAG_VANISH));
+            self.on_target(handle, |at| WorkModule::on_flag(at, *ITEM_SANDBAG_INSTANCE_WORK_FLAG_NO_POCKET));
+            self.on_target(handle, |at| WorkModule::on_flag(at, *ITEM_SANDBAG_INSTANCE_WORK_FLAG_NO_LANDING_SMOKE));
+            self.on_target(handle, |at| WorkModule::on_flag(at, *ITEM_INSTANCE_WORK_FLAG_DISABLE_AUTO_GRAVITY_MOVE));
+            self.on_target(handle, |at| PostureModule::set_scale(at, SCALE, false));
+            self.owns_live_item(handle).then(|| Handle { damage: game::natives::damage(accessor as usize, 0), ..handle })
         }
     }
 
@@ -211,27 +233,28 @@ impl ItemHost for NativeItems {
         unsafe {
             let accessor = item.accessor;
             // Native Sandbag initialization can reset the team and enable jostling.
+            if !self.owns_live_item(item) { return; }
             if let Some((team, _)) = self.team.filter(|(team, _)| TeamModule::team_no(accessor) as i32 != *team) {
-                TeamModule::set_team(accessor, team, true);
-                TeamModule::set_hit_team(accessor, team);
+                self.on_target(item, |at| TeamModule::set_team(at, team, true));
+                self.on_target(item, |at| TeamModule::set_hit_team(at, team));
             }
-            JostleModule::set_status(accessor, false);
-            GroundModule::set_correct(accessor, app::GroundCorrectKind(*GROUND_CORRECT_KIND_NONE));
-            PostureModule::set_pos(accessor, &position(at));
-            KineticModule::clear_speed_all(accessor);
+            self.on_target(item, |at| JostleModule::set_status(at, false));
+            self.on_target(item, |at| GroundModule::set_correct(at, app::GroundCorrectKind(*GROUND_CORRECT_KIND_NONE)));
+            self.on_target(item, |body| PostureModule::set_pos(body, &position(at)));
+            self.on_target(item, |at| KineticModule::clear_speed_all(at));
             #[cfg(feature = "diag")]
             if crate::runtime::diag_reload::path_requested() {
                 crate::runtime::diag_reload::path_event(6, u64::from(item.id), helper_center(accessor),
                     crate::runtime::diag_reload::pack_floats(at), u64::from(item.damage.to_bits()));
             }
-            VisibilityModule::set_whole(accessor, false);
-            EffectModule::set_whole(accessor, false);
-            ShadowModule::set_draw_status(accessor, false);
+            self.on_target(item, |at| VisibilityModule::set_whole(at, false));
+            self.on_target(item, |at| EffectModule::set_whole(at, false));
+            self.on_target(item, |at| ShadowModule::set_draw_status(at, false));
         }
     }
 
     fn retire_target_item(&mut self, item: Handle) {
-        unsafe { native::item_remove(self.manager, item.id) };
+        unsafe { self.on_target(item, |_| native::item_remove(self.manager, item.id)); }
     }
 }
 
@@ -249,14 +272,19 @@ fn wanted(game: Option<Game>) -> Option<[Option<Target>; COUNT]> {
 ///
 /// # Safety
 /// P1's non-Nana game-thread pass, after the practice games and save-state step.
-pub unsafe fn update_practice_items(fighter: usize) {
-    if !USABLE.load(Ordering::Acquire) {
-        return;
-    }
+pub unsafe fn update_practice_items(fighter: usize, origin: Option<scene::Session>) {
+    if !USABLE.load(Ordering::Acquire) { return; }
+    let Some(origin) = origin.filter(|&s| scene::receipt() == Some(s)) else { return; };
     let active = super::practice::active().filter(|g| matches!(g, Game::Eggs | Game::Btt));
     let Ok(mut tracker) = LIVE.0.try_borrow_mut() else {
         return;
     };
+    if HELPER_OWNER.load(Ordering::Acquire) != origin.serial() {
+        // A new practice must never inspect or remove objects owned by the old scene.
+        *tracker = Tracker::new();
+        ANY_HELPER.store(false, Ordering::Release);
+        HELPER_OWNER.store(origin.serial(), Ordering::Release);
+    }
     if active.is_none() && tracker.is_empty() {
         return;
     }
@@ -292,12 +320,13 @@ pub unsafe fn update_practice_items(fighter: usize) {
         targets,
         |slot, key| slot != 0 && btt::Btt::is_moving_target_key(key),
         &mut NativeItems {
-            manager,
+            origin, manager,
             team,
             spawn: true,
         },
     );
     // The visualizer leaves out exactly the slots' items, for this scene only (review: stale ids after a scene change).
+    if scene::receipt() != Some(origin) { return; }
     let ids = tracker.ids(|item| item.id);
     for (published, id) in HELPERS.iter().zip(ids) {
         published.store(id, Ordering::Relaxed);

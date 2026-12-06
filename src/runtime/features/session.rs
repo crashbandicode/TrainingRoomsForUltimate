@@ -23,6 +23,7 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
                 practice::end_practice();
                 egg_zone::reset();
                 hitbox::end_eggs();
+                super::lockon::end_practice();
                 mashout::end_practice();
                 parry::stopped();
                 tech::end_practice();

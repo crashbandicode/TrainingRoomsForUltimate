@@ -601,7 +601,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
         }
         unsafe { super::record_place::frame(a0, origin) };
         if primary_p1 {
-            unsafe { super::lockon::update_practice_items(a0) };
+            unsafe { super::lockon::update_practice_items(a0, origin) };
         }
         // Package 6: the CPU-as-P1 fallback's step (nothing when the pilot is absent-and-not-installed or present).
         unsafe { crate::runtime::p1::frame(a0) };

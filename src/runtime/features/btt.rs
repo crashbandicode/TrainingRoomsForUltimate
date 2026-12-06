@@ -1883,7 +1883,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()
             super::input_display::target_grade(depth);
             Some((fighter_id, spot))
         } else {
-            let helper = super::lockon::hit(at, slot + 1, key, rule, aerial, projectiles());
+            let helper = super::lockon::hit(origin, at, slot + 1, key, rule, aerial, projectiles());
             let mut source = helper.map(|(source, _)| source);
             let depth = eggs::other_break(grader, helper.is_some(), |deepest| {
                 let stock = super::btt_projectiles::hit(
