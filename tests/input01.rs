@@ -2,6 +2,11 @@
 //! one since TR2), its buffers, mirroring, the transition-term table, mash start and interrupt, the settings rows and the
 //! named-layer contract.
 
+#[path = "../src/runtime/features/cpu_pad.rs"]
+mod cpu_pad;
+#[path = "partner_history.rs"]
+mod partner_history;
+
 use crate::model;
 
 use model::cpu::ids::{Table, C, UNRESOLVED};
@@ -398,7 +403,7 @@ fn the_runtime_tints_each_recorded_fighter() {
     let writer = body(recorder, "unsafe fn tint(accessor: usize");
     assert!(writer.contains("MODEL_COLOR_BLEND") && writer.contains("natives::set_color_rgb(accessor, r, g, b, blend)"));
     assert_eq!(recorder.matches("natives::set_color_rgb(").count(), 1, "one writer");
-    assert!(body(recorder, "unsafe fn on_ai_frame(").contains("tint(body.accessor, rgb)"), "the CPU's phase tint");
+    assert!(body(recorder, "unsafe fn apply_cpu_frame(").contains("tint(body.accessor, rgb)"), "the CPU's phase tint");
     let player = body(recorder, "pub(crate) unsafe fn tint_player(");
     assert!(player.contains("recording_host::player_tint()"), "only during Player 1's take");
     assert!(player.contains("ENABLED.load(") && player.contains("load_consts()"), "behind the recorder's guards");

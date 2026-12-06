@@ -25,6 +25,9 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 
 use skyline::hooks::InlineCtx;
 
+#[path = "cpu_pad.rs"]
+mod cpu_pad;
+use cpu_pad::CpuPad;
 use super::recording_host;
 use crate::engine::rr_host;
 
@@ -47,6 +50,11 @@ use crate::runtime::ui::pilot_export;
 /// boot says so, the entry points the other features call (`on_p1_poll`, `request_playback`)
 /// do nothing and read no native.
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static PARTNER_HISTORY: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_partner_history_verified(on: bool) { PARTNER_HISTORY.store(on, Ordering::Release); }
+
+pub(crate) fn partner_history_verified() -> bool { PARTNER_HISTORY.load(Ordering::Acquire) }
 
 /// Boot: the recorder's closure passed its guards and `ai_epilogue` is installed.
 pub fn set_enabled(on: bool) {
@@ -72,12 +80,6 @@ static SWALLOW: AtomicU8 = AtomicU8::new(0);
 /// fields are in `game::natives`).
 pub(crate) const FIGHTER_KIND_FIELD: usize = 0xc;
 const ENTRY_CONTROLLER_FIELD: usize = 0x4178;
-/// The CPU's controller struct (`*(ai + 8)`): the written fields (SPEC-input-01 §4). Never +0x50/+0x54.
-const CTRL_BUTTONS: usize = 0xc;
-const CTRL_STICK_X: usize = 0x10;
-const CTRL_STICK_Y: usize = 0x14;
-const CTRL_CLAMPED_X: usize = 0x40;
-const CTRL_CLAMPED_Y: usize = 0x44;
 const AI_CONTROLLER_FIELD: usize = 0x8;
 
 #[cfg(feature = "diag")]
@@ -185,6 +187,26 @@ pub(crate) struct Body {
     entry_id: i32,
 }
 
+/// Input already published by the game. These actor identities are local to the current fighter frame.
+#[cfg(feature = "diag")]
+pub(super) unsafe fn partner_probe_controls(body: &Body) -> Option<((usize, Inject), Option<(usize, Inject)>)> {
+    if !partner_history_verified() { return None; }
+    let leader = ((body.entry_ptr + ENTRY_CONTROLLER_FIELD) as *const usize).read();
+    if leader == 0 { return None; }
+    let control = ((leader + 0x58) as *const usize).read();
+    if control == 0 || ((control + AI_CONTROLLER_FIELD) as *const usize).read() != leader { return None; }
+    let sample = |actor| (actor, CpuPad::new(0, actor).read());
+    let linked = ((control + 0x980) as *const usize).read();
+    let partner = if linked == 0 { None } else {
+        let actor = ((linked + AI_CONTROLLER_FIELD) as *const usize).read();
+        if actor == 0 || ((body.entry_ptr + 0x4180) as *const usize).read() != actor
+            || ((actor + 0x60) as *const usize).read() != leader
+            || ((actor + 0x58) as *const usize).read() != linked { return None; }
+        Some(sample(actor))
+    };
+    Some((sample(leader), partner))
+}
+
 pub(crate) unsafe fn cpu_body() -> Option<Body> {
     body_of(i32::from(cpu::primary_entry_now()))
 }
@@ -265,11 +287,11 @@ unsafe fn on_ai_frame(ai: usize) {
         return;
     }
     let Some(session) = scene::receipt() else { return };
-    let native_training = session.scene() == crate::model::scene::Scene::Training;
     let controller = ((ai + AI_CONTROLLER_FIELD) as *const usize).read();
     if controller == 0 {
         return;
     }
+    let native_training = session.scene() == crate::model::scene::Scene::Training;
     if published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire) {
         stop();
         return;
@@ -284,21 +306,30 @@ unsafe fn on_ai_frame(ai: usize) {
     crate::runtime::bridge_state::note_ai_think(matched.map(|body| body.entry_id), |entry| {
         native_training && owns_controller(natives::fighter_entry(entry))
     });
-    let Some(body) = matched else {
-        if native_training {
-            for entry in 1..8 {
-                if !owns_controller(natives::fighter_entry(entry)) { continue; }
-                if let Some(body) = body_of(entry) { reaction_pad(session, body, controller); }
-                break;
-            }
-        }
-        return;
+    let (body, main_cpu) = if let Some(body) = matched {
+        (body, true)
+    } else {
+        if !native_training { return; }
+        let Some(entry) = (1..8).find(|&id| owns_controller(natives::fighter_entry(id))) else { return };
+        let Some(body) = body_of(entry) else { return };
+        (body, false)
     };
+    let mut output = CpuPad::new(ai, controller);
+    if main_cpu {
+        apply_cpu_frame(session, ai, body, &mut output);
+    } else {
+        reaction_pad(session, body, &mut output);
+    }
+    output.finish(|| partner_history_verified() && scene::receipt() == Some(session)
+        && owns_controller(natives::fighter_entry(body.entry_id)));
+}
+
+unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, controller: &mut CpuPad) {
     // A mash observation belongs to this CPU poll, including polls taken by an exclusive owner.
     struct PollEnd(scene::Session);
     impl Drop for PollEnd { fn drop(&mut self) { cpu::reaction::clear(self.0); } }
     let _end = PollEnd(session);
-    let buttons = ((controller + CTRL_BUTTONS) as *const u32).read();
+    let buttons = controller.read().buttons;
     let reach = super::edge_juggle::controls_cpu(body.accessor)
         .then(|| super::edge_juggle::reach_pad(buttons)).flatten();
     if let Some((reach, [x, y])) = reach.and_then(|reach| reach.stick.map(|stick| (reach, stick))) {
@@ -316,28 +347,19 @@ unsafe fn on_ai_frame(ai: usize) {
         super::edge_juggle::controls_cpu(body.accessor),
         busy_for_drill(),
     ) {
-        let button_field = (controller + CTRL_BUTTONS) as *mut u32;
-        let x_field = (controller + CTRL_STICK_X) as *mut f32;
-        let y_field = (controller + CTRL_STICK_Y) as *mut f32;
-        let buttons = button_field.read();
-        let y = y_field.read();
+        let mut pad = controller.read();
         let stock = super::edge_juggle::StockPad {
-            buttons,
-            stick: [x_field.read(), y],
-            clamped_x: ((controller + CTRL_CLAMPED_X) as *const f32).read(),
+            buttons: pad.buttons, stick: [pad.stick_x, pad.stick_y], clamped_x: pad.clamped_x,
         };
         let correction = super::edge_juggle::ai_correction(ai, body.accessor, stock);
-        if scene::receipt() != Some(session) { return; }
-        if let Some([next_x, next_y]) = correction.stick {
-            x_field.write(next_x);
-            ((controller + CTRL_CLAMPED_X) as *mut f32).write(next_x);
-            if next_y != y {
-                y_field.write(next_y);
-                ((controller + CTRL_CLAMPED_Y) as *mut f32).write(next_y);
+        if correction.stick.is_some() || correction.press != 0 || correction.release != 0 {
+            if let Some([x, y]) = correction.stick {
+                pad.stick_x = x;
+                pad.clamped_x = x;
+                if y != pad.stick_y { pad.stick_y = y; pad.clamped_y = y; }
             }
-        }
-        if correction.press != 0 || correction.release != 0 {
-            button_field.write((buttons & !correction.release) | correction.press);
+            pad.buttons = (pad.buttons & !correction.release) | correction.press;
+            write_controller(session, controller, pad);
         }
         return;
     }
@@ -449,17 +471,13 @@ pub(crate) unsafe fn tint_player(accessor: usize) {
     }
 }
 
-unsafe fn write_controller(session: scene::Session, controller: usize, write: Inject) {
-    if scene::receipt() != Some(session) { return; }
-    let at = |offset: usize| (controller + offset) as *mut u32;
-    at(CTRL_BUTTONS).write(write.buttons);
-    at(CTRL_STICK_X).write(write.stick_x.to_bits());
-    at(CTRL_STICK_Y).write(write.stick_y.to_bits());
-    at(CTRL_CLAMPED_X).write(write.clamped_x.to_bits());
-    at(CTRL_CLAMPED_Y).write(write.clamped_y.to_bits());
+unsafe fn write_controller(session: scene::Session, controller: &mut CpuPad, write: Inject) -> bool {
+    if scene::receipt() != Some(session) { return false; }
+    controller.replace(write);
+    true
 }
 
-unsafe fn host_cpu(session: scene::Session, controller: usize) -> bool {
+unsafe fn host_cpu(session: scene::Session, controller: &mut CpuPad) -> bool {
     // CPU-role recording captures the player poll; this controller receives CPU playback.
     // The macro owns the pad through the start restore, including before its first queued frame.
     if let Some(write) = crate::engine::rr_host::cpu_controller(recording_host::take_cpu_frame) {
@@ -470,20 +488,17 @@ unsafe fn host_cpu(session: scene::Session, controller: usize) -> bool {
 
 /// All exclusive owners of this CPU pad have declined. This is the sole call-in
 /// for reaction input, including Training's other live CPU roles.
-unsafe fn reaction_pad(session: scene::Session, body: Body, controller: usize) {
+unsafe fn reaction_pad(session: scene::Session, body: Body, controller: &mut CpuPad) {
     if published::input_owners().any() || states::is_loading() || rr_host::roster_occupied()
         || !scene::PRACTICE.owns(session) { return; }
     let Some(key) = cpu::role_of(body.accessor) else { return };
-    let stock = Inject {
-        buttons: ((controller + CTRL_BUTTONS) as *const u32).read(),
-        stick_x: ((controller + CTRL_STICK_X) as *const f32).read(),
-        stick_y: ((controller + CTRL_STICK_Y) as *const f32).read(),
-        clamped_x: ((controller + CTRL_CLAMPED_X) as *const f32).read(),
-        clamped_y: ((controller + CTRL_CLAMPED_Y) as *const f32).read(),
-    };
+    let stock = controller.read();
     let contribution = cpu::reaction_contribution(session, key, body.accessor, stock);
     if let Some(pad) = contribution.filter(|_| scene::receipt() == Some(session)) {
-        write_controller(session, controller, pad);
+        if write_controller(session, controller, pad) {
+            #[cfg(feature = "diag")]
+            super::partner_probe::reaction(session, body.entry_id, body.accessor, stock, pad);
+        }
     }
 }
 

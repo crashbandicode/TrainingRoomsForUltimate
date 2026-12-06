@@ -124,7 +124,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("recorder::on_ai_frame", &["let Some(session) = scene::receipt()", "reaction_pad(session"][..]),
         ("recorder::reaction_pad", &["PRACTICE.owns(session)", "reaction_contribution(session", "scene::receipt() == Some(session)", "write_controller(session, controller, pad)"][..]),
         ("recorder::host_cpu", &["rr_host::cpu_controller(recording_host::take_cpu_frame)", "write_controller(session, controller, write)"][..]),
-        ("recorder::write_controller", &["if scene::receipt() != Some(session) { return; }", "at(CTRL_BUTTONS).write(write.buttons)"][..]),
+        ("recorder::write_controller", &["if scene::receipt() != Some(session) { return false; }", "controller.replace(write)"][..]),
         ("recording_host::service", &["let Some(origin) = rr_host::Work::current()", "worker_tick", "if origin.live() { apply(&tick, origin); }"][..]),
         ("states::request_save", &["scene::receipt()", "SAVE_REQUEST.post(&PRACTICE, origin, 1)"][..]),
         ("states::request_load", &["scene::receipt()", "LOAD_REQUEST.post(&PRACTICE, origin, 1)"][..]),
@@ -176,8 +176,11 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
 
     let ai = fun(&graph, "recorder::on_ai_frame");
     ordered(ai, &[
-        "let Some(session) = scene::receipt()",
-        "HOT_SWAP_IN_PROGRESS.load", "return;",
+        "let Some(session) = scene::receipt()", "HOT_SWAP_IN_PROGRESS.load", "return;",
+        "apply_cpu_frame(session", "reaction_pad(session", "output.finish(",
+        "partner_history_verified()", "scene::receipt() == Some(session)", "owns_controller(natives::fighter_entry(body.entry_id))",
+    ]);
+    ordered(fun(&graph, "recorder::apply_cpu_frame"), &[
         "btt_camera::placement_pad(buttons)", "return;",
         "drill_owns_pad(", "return;",
         "mashout::owns_cpu(body.accessor)", "return;",

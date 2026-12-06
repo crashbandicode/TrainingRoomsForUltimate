@@ -16,6 +16,9 @@ BASE = "2bbc02fa280794a8809da5654a4c12341b061a2b"
 MACROS = {
     "record-popup": "hw-recordings",
     "record-cpu": "hw-recordings",
+    "play-cpu": "hw-recordings",
+    "play-player": "hw-recordings",
+    "ice-climbers-probe": None,
     "record-player": "hw-recordings",
     "ldn-leave-stock": "tr-smoke",
     "ldn-rooms-back": "tr-smoke",
@@ -83,6 +86,24 @@ def plan_rows(waiting, stock_route=None, attended=None):
         row("training-quit", "training", "training", "Quit during fresh capture and re-enter with a different CPU",
             local("quit_and_return", "Witness Training CSS and fresh idle re-entry without saving", effect=True),
             minutes=3, test=True),
+        row("ko-save", "training", "training", "Bind a native two-role save for accepted external Load and both stock bouts",
+            local("prepare_ko_save", "Switch on KO auto-load and retain the native bound save bytes and chord receipt"),
+            minutes=2),
+        row("ice-climbers-human", "training", "training", "Native human P1 Ice Climbers baseline for partner timing",
+            local("climbers_human", "Record both actors during the fixed mapped move and three jabs", effect=True),
+            minutes=4, test=True),
+        row("ice-climbers-player-record-play", "training", "training", "Ordinary P1 Ice Climbers record and playback remain unchanged",
+            local("climbers_player_record_play", "Observe P1 and partner follow-through against the native human baseline",
+                  effect=True), minutes=4, test=True),
+        row("ice-climbers-record-play", "training", "training", "Ice Climbers CPU leader and partner jab during record and playback",
+            local("climbers_record_play", "Compare human, CPU capture and CPU playback on the same native inputs", effect=True),
+            minutes=5, test=True),
+        row("ice-climbers-reaction", "training", "training", "Fixed inward Aerial Drift reaches Nana through native follow",
+            local("climbers_reaction", "Compare the real hitstun-triggered aerial with drift unset and with In selected",
+                  effect=True), minutes=5, test=True),
+        row("ice-climbers-solo", "training", "training", "An absent CPU partner leaves the leader's fixed take unchanged",
+            local("climbers_solo", "Prove native partner absence and retain the exact leader input frames", effect=True),
+            minutes=5, test=True),
         row("ko-fixture", "training", "main", "Arm a real save, Infinite Shield, 1/2 speed, and the opposite Training hazard rule",
             local("prepare_ko", "Bind the save and prove the native practice loans before stock entry"), minutes=3),
         row("local-smash-ko", "main", "local-vs-respawn",
@@ -100,6 +121,7 @@ def main():
     pin = parser.add_mutually_exclusive_group(required=True)
     pin.add_argument("--structure-only", action="store_true")
     pin.add_argument("--nro", type=Path)
+    parser.add_argument("--source-tree", type=Path, default=ROOT, help="clean candidate source checkout")
     parser.add_argument("--source-commit")
     parser.add_argument("--playbook", type=Path, default=PLAYBOOK, help="exact pinned playbook checkout")
     approach = parser.add_mutually_exclusive_group()
@@ -138,10 +160,14 @@ def main():
         parser.error("choose an empty packet directory")
     target = None
     if args.nro:
-        commit = git(ROOT, "rev-parse", "--verify", f"{args.source_commit}^{{commit}}")
+        source_tree = args.source_tree.resolve()
+        commit = git(source_tree, "rev-parse", "--verify", f"{args.source_commit}^{{commit}}")
         if not re.fullmatch(r"[0-9a-f]{40}", args.source_commit) or commit != args.source_commit:
             parser.error("specify the full frozen source commit")
-        if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", BASE, commit]).returncode:
+        if (git(source_tree, "rev-parse", "HEAD") != commit or
+                git(source_tree, "status", "--porcelain", "--untracked-files=all")):
+            parser.error("the pinned source tree must be at the exact clean candidate")
+        if subprocess.run(["git", "-C", str(source_tree), "merge-base", "--is-ancestor", BASE, commit]).returncode:
             parser.error("candidate source does not descend from the audited release")
         if not args.nro.is_file() or args.nro.name != "libtraining_rooms.nro":
             parser.error("provide the actual built libtraining_rooms.nro")
@@ -149,16 +175,20 @@ def main():
             installed.seek(0x10)
             if installed.read(4) != b"NRO0":
                 parser.error("pin is not a Switch NRO")
-        target = {"plugin": {"tree": str(ROOT), "commit": commit, "nro_sha256": digest(args.nro)}}
+        target = {"plugin": {"tree": str(source_tree), "commit": commit, "nro_sha256": digest(args.nro)}}
     output.mkdir(parents=True, exist_ok=True)
     shutil.copy2(HERE / "steps.py", output / "steps.py")
+    shutil.copy2(HERE / "climbers_trace.py", output / "climbers_trace.py")
     if attended:
         shutil.copy2(HERE / "attend.py", output / "attend.py")
     (output / "segments").mkdir()
     segments = {}
     for name, family in MACROS.items():
+        if waiting and name in ("play-cpu", "play-player", "ice-climbers-probe"):
+            continue
         filename = f"{name}.edenmacro.json"
-        original = playbook / "tools/eden-runner/library/packets" / family / "segments" / filename
+        original = (playbook / "tools/eden-runner/library/packets" / family / "segments" / filename
+                    if family else HERE / filename)
         shutil.copy2(original, output / "segments" / filename)
         segments[name] = {"file": f"segments/{filename}", "sha256": digest(original), "cap": 20}
     manifest = {"game_id": "01006A800016E000", "about": f"Session Gate {args.boot}",
