@@ -66,7 +66,7 @@ fn main() {
 /// The guard tables (rc.10 S1, `tools/rows_tsv.py`): each `data/tables/<name>.tsv` becomes the array literal
 /// `$OUT_DIR/tables/<name>.rs` that its source file includes. Line 1 is `#! <Struct>` and the field names; a row is a
 /// cell per field, the field's Rust value as written, except `guard`: 64 bytes as 128 hex digits. `# ` lines are
-/// comments. A malformed file fails the build.
+/// comments. A malformed file fails the build. `Site` notes are review metadata kept on the host.
 fn guard_tables(dir: &Path) {
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("tables");
     std::fs::create_dir_all(&out).expect("tables dir");
@@ -87,6 +87,9 @@ fn guard_tables(dir: &Path) {
             code.push_str(kind);
             code.push_str(" { ");
             for (field, cell) in names.iter().zip(cells) {
+                if kind == "Site" && *field == "note" {
+                    code.push_str("#[cfg(not(target_os = \"switch\"))] ");
+                }
                 code.push_str(field);
                 code.push_str(": ");
                 if *field == "guard" {

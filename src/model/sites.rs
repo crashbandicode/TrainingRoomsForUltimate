@@ -128,7 +128,8 @@ pub struct Site {
     /// The 13.0.5 bytes at `offset`. For a data pointer slot only `guard[..8]` matters: the
     /// little-endian offset (from `.text`) the slot points at.
     pub guard: [u8; GUARD_BYTES],
-    /// What the site is and why the placement is allowed.
+    /// What the site is and why the placement is allowed, for host-side review.
+    #[cfg(not(target_os = "switch"))]
     pub note: &'static str,
 }
 
