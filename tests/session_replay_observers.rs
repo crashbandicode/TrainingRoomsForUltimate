@@ -241,12 +241,12 @@ fn native_state_writes_are_reachable_only_after_the_state_frame_practice_guard()
             < occurrence(named_consumer, "begin_temporary(origin.session, pair)")
     );
 
-    for key in [
-        "states::state_get_param_int_hook",
-        "states::state_no_star_ko_hook",
+    for (key, gate) in [
+        ("states::state_get_param_int_hook", "scene::receipt()"),
+        ("states::state_no_star_ko_hook", "scene::is_training()"),
     ] {
         let hook = lookup(&graph, key);
-        assert!(occurrence(hook, "scene::is_training()") < occurrence(hook, "call_original!"));
+        assert!(occurrence(hook, gate) < occurrence(hook, "call_original!"));
     }
 
     let write = direct_call_reach(&graph, state_entry);

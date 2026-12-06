@@ -1844,22 +1844,24 @@ fn param_of(kind: u64, name: u64) -> Option<DeathParam> {
 pub unsafe fn state_get_param_int_hook(accessor: usize, kind: u64, name: u64) -> i32 {
     let _scope = HookScope::enter();
     bump(counts_index::PARAM);
-    if let Some(param) = param_of(kind, name) {
-        if let Some(value) = hooks::param_override(param, &hook_settings(), LOADING.load(Ordering::Acquire), scene::is_training()) {
+    let live = scene::receipt().filter(|&owner| origin_live(owner));
+    if let Some((origin, param)) = live.zip(param_of(kind, name)) {
+        if let Some(value) = hooks::param_override(param, &hook_settings(), LOADING.load(Ordering::Acquire), true) {
             if param == DeathParam::DeadRebirthWaitFrame {
                 // The jostle and Shulk cleanups that ride on this override (SPEC-state-01 §4).
                 let jostle = konst(C::WorkIntJostle);
-                if jostle != UNRESOLVED && natives::get_int(accessor, jostle) > 1 {
+                if jostle != UNRESOLVED && origin_live(origin) && natives::get_int(accessor, jostle) > 1
+                    && origin_live(origin) {
                     natives::set_int(accessor, 1, jostle);
                 }
                 let flash = konst(C::WorkIntShulkFlash);
-                if flash != UNRESOLVED {
+                if flash != UNRESOLVED && origin_live(origin) {
                     natives::set_int(accessor, 0, flash);
-                    n::effect_remove_common(accessor, hash40("monad_arts_damage_buster"));
-                    n::effect_remove_common(accessor, hash40("monad_arts_damage_smash"));
+                    if origin_live(origin) { n::effect_remove_common(accessor, hash40("monad_arts_damage_buster")); }
+                    if origin_live(origin) { n::effect_remove_common(accessor, hash40("monad_arts_damage_smash")); }
                 }
             }
-            return value;
+            if origin_live(origin) { return value; }
         }
     }
     call_original!(accessor, kind, name)
@@ -1935,16 +1937,15 @@ unsafe fn switch_effect_hidden(accessor: usize, effect: u64) -> bool {
     } else {
         return false;
     };
-    if !pokemon::switch_effect_hidden(class, LOADING.load(Ordering::Acquire)) || !scene::is_training() {
-        return false;
-    }
+    if !pokemon::switch_effect_hidden(class, LOADING.load(Ordering::Acquire)) { return false; }
+    let Some(origin) = scene::receipt().filter(|&owner| origin_live(owner)) else { return false; };
     let kind = n::object_kind(accessor);
     let hidden = kind == -1 || [C::KindPokemonSquirtle, C::KindPokemonIvysaur, C::KindPokemonCharizard, C::WeaponPtrainer, C::WeaponMball].iter().any(|k| konst(*k) == kind);
     if hidden {
         bump(counts_index::SWITCH_FX);
     }
     state_diag!("[TrainingRooms] state switch_fx effect={:#x} class={:?} object_kind={} hidden={}", effect, class, kind, hidden);
-    hidden
+    hidden && origin_live(origin)
 }
 
 /// `EffectModule::req_on_joint`: the trainer-switch size rule only (SPEC-state-05 §4.1).
@@ -2074,8 +2075,10 @@ pub unsafe fn state_req_screen_hook(accessor: usize, hash: u64, a: bool, b: bool
 pub unsafe fn state_fighter_play_se_hook(a0: usize, a1: u64, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize, a7: usize) -> u64 {
     let _scope = HookScope::enter();
     bump(counts_index::SOUND);
-    if (any_buffing() || fighter_sound_silenced(a0, a1)) && scene::is_training() {
-        return call_original!(a0, HASHES[H_SE_SILENT].load(Ordering::Acquire), a2, a3, a4, a5, a6, a7);
+    if let Some(origin) = scene::receipt().filter(|&owner| origin_live(owner)) {
+        if (any_buffing() || fighter_sound_silenced(a0, a1)) && origin_live(origin) {
+            return call_original!(a0, HASHES[H_SE_SILENT].load(Ordering::Acquire), a2, a3, a4, a5, a6, a7);
+        }
     }
     call_original!(a0, a1, a2, a3, a4, a5, a6, a7)
 }
