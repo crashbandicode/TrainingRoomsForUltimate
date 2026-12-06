@@ -6866,7 +6866,7 @@ v0.5.4 includes the practice session gate, the Fixed Damage fix for Save State l
 
 > file size is fine
 
-The session gate increased the release NRO by 94,208 B, from 5,840,896 B in v0.5.3 to 5,935,104 B. The integrated v0.5.4 release is 5,935,104 B. Reserved BSS remains at 423 pages.
+The session gate increased the release NRO by 94,208 B, from 5,840,896 B in v0.5.3 to 5,935,104 B. The integrated v0.5.4 release is 5,939,200 B. Reserved BSS remains at 423 pages.
 
 ## Practice session gate crash guards (operator, 2026-12-06)
 
