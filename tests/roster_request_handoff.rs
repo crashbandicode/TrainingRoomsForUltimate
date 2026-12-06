@@ -73,6 +73,32 @@ fn cold_reload_costume_writer_requires_a_staged_change_and_valid_row() {
     run_fixture_with_flags("form-receipt-writer", &fixture, &["-C", "debug-assertions=no"]);
 }
 
+#[test]
+fn published_costume_keys_require_the_issuing_practice_and_native_owner() {
+    let source = include_str!("../src/runtime/roster/identity_view.rs");
+    let model = include_str!("../src/model/swap/identity_view.rs");
+    let model = &model[model.find("/// R.O.B.").unwrap()
+        ..model.find("/// The per-body costume a selector copy must produce.").unwrap()];
+    let declaration = |seam| source.lines().find(|line| line.starts_with(seam)).unwrap();
+    let production = [
+        declaration("const OWNER_TABLE:"), declaration("const OWNERS:"),
+        declaration("static BASE:"), declaration("static VIEWS:"),
+        block(source, "struct View {"), block(source, "impl View {"),
+        block(source, "fn object("), block(source, "unsafe fn word("),
+        block(source, "unsafe fn header("), block(source, "unsafe fn native_owner("),
+        block(source, "unsafe fn published("), block(source, "unsafe fn region("),
+        block(source, "unsafe fn rekey("), block(source, "fn reg_w("),
+        block(source, "fn reg_x("), block(source, "unsafe fn acquire("),
+        block(source, "unsafe fn release("), block(source, "pub(crate) unsafe fn publish("),
+    ].join("\n");
+    let publish_adapter = "unsafe fn publish_body(origin: scene::Session, r: usize, kind: u32) { publish(origin, r, kind); }";
+    let fixture = include_str!("support/resource_identity_receipt.rs")
+        .replace("// IDENTITY_MODEL", model)
+        .replace("// IDENTITY_PRODUCTION", &production)
+        .replace("// PUBLISH_ADAPTER", publish_adapter);
+    run_fixture("resource-identity-receipt", &fixture);
+}
+
 fn replace_once(template: String, marker: &str, replacement: &str) -> String {
     assert_eq!(
         template.matches(marker).count(),

@@ -174,6 +174,7 @@
 use super::{aligned, read, BASE};
 use crate::engine::seams::native_fields as fields;
 use skyline::hooks::InlineCtx;
+use crate::runtime::scene;
 use std::convert::TryInto;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use hos_lock::Mutex;
@@ -3442,7 +3443,7 @@ enum Action { None, Swap, Lifecycle, Construct, SyncCopies, Background }
 
 /// Called before all normal roster/source/HUD work, never instead of that work.
 /// INSTALL completion remains owned by the original roster/Mii transaction.
-pub(super) unsafe fn service(entry: *mut u8, owner: u32) {
+pub(super) unsafe fn service(entry: *mut u8, owner: u32, origin: Option<scene::Session>) {
     // Operator option C (primary 19:47Z): the release watch's purge runs here, at the top of this hook, under no lock.
     if let Some(ticket) = res_unload::owed_purge() { purge_on_main_thread(ticket); }
     let Some(role) = role(owner) else { return; };
@@ -3492,7 +3493,7 @@ pub(super) unsafe fn service(entry: *mut u8, owner: u32) {
     let step = match action {
         Action::None => return,
         Action::Swap => { perform_swap(entry, owner, role); "swap" }
-        Action::Lifecycle => { group_lifecycle(entry, owner, role); "lifecycle" }
+        Action::Lifecycle => { group_lifecycle(entry, owner, role, origin); "lifecycle" }
         Action::SyncCopies => { sync_copy_packages(entry, owner, role); "copies" }
         Action::Construct => { settle_construction(entry, owner, role); "construct" }
         Action::Background => { settle_background(entry, owner, role); "background settle" }
@@ -6566,7 +6567,7 @@ unsafe fn serving_group(base: usize, bank: &Bank, target: crate::runtime::roster
         .then_some((group, serving))
 }
 
-unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize) {
+unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize, origin: Option<scene::Session>) {
     let base = BASE.load(Ordering::Acquire);
     let settings = crate::runtime::roster::cycle_preload_config::snapshot();
     let now = now_us();
@@ -6727,6 +6728,7 @@ unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize) {
             let Some(r) = resource(base, owner).filter(|r| *r == alias && alias != 0) else { return; };
             if !resource_ready(r) { return; }
             if !crate::runtime::roster::scope_gate::admitted("native_body_bank::group_prefetch") { return; }
+            let Some(origin) = origin.filter(|issued| scene::receipt() == Some(*issued)) else { return; };
             let Some(token) = super::INSTALL.try_begin(false) else { return; };
             let lrole = ledger_role(role);
             r_handle::bind(lrole, owner, r, crate::runtime::roster::observe::owner_flags(r));
@@ -6735,7 +6737,7 @@ unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize) {
             // X6: beside a live Mii window with the group's own (ordinary) words, as its prefetch requested them.
             let mut acquired = Ok(());
             with_words(r, group_words_of(role, group, r), || {
-                acquired = r_handle::acquire(base, lrole, group, kind, Holder::Prefetch(GroupId(group as u8)), member_recipe(members, kind), &occupancy);
+                acquired = r_handle::acquire(base, lrole, group, kind, Holder::Prefetch(GroupId(group as u8)), member_recipe(members, kind), &occupancy, Some(origin));
             });
             if let Err(why) = acquired {
                 super::finish_install(token, "object kind re-acquire declined by the ledger");
@@ -6935,6 +6937,7 @@ unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize) {
             // outside Training and waiting rooms it does not start and the group stays Planned, as for
             // every deferral above (nothing acquired yet, no INSTALL taken).
             if !crate::runtime::roster::scope_gate::admitted("native_body_bank::group_prefetch") { return; }
+            let Some(origin) = origin.filter(|issued| scene::receipt() == Some(*issued)) else { return; };
             let Some(token) = super::INSTALL.try_begin(false) else { return; };
             // Every acquisition goes through the ledger (WP4): a token per kind, the pair rule or
             // the construction tail as its recipe, the object kind owned; a refusal (a live consumer,
@@ -6957,7 +6960,7 @@ unsafe fn group_lifecycle(entry: *mut u8, owner: u32, role: usize) {
             with_words(r, words, || {
                 for kind in &kinds[..count] {
                     if let Err(why) = r_handle::acquire(base, lrole, group, *kind, Holder::Prefetch(GroupId(group as u8)),
-                        member_recipe(members, *kind), &occupancy) {
+                        member_recipe(members, *kind), &occupancy, Some(origin)) {
                         refused = Some((*kind, why));
                         break;
                     }
@@ -7931,7 +7934,7 @@ unsafe fn prepare_resources(resource: *mut u8) {
     let mut supplemental = FixedList::<u32, NATIVE_MEMBERS>::new(0);
     for kind in members.kinds().iter().take(members.count()) {
         match r_handle::acquire(base, lrole, r_handle::WINDOW, *kind, Holder::Build(GroupId(u8::MAX)),
-            member_recipe(members, *kind), &occupancy) {
+            member_recipe(members, *kind), &occupancy, None) {
             Ok(()) => { supplemental.push(*kind); }
             Err(LedgerRefusal::AlreadyHeld { .. }) => {}
             Err(other) => trace!("[Ledger] window acquisition refused owner={} kind={:#x} reason={:?}", owner, kind, other),

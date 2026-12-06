@@ -1459,7 +1459,7 @@ unsafe fn service(ctx: &ServiceEntryContext, entry: *mut u8) {
     }
     let owner = read::<u32>(entry, 0xe0);
     let origin = crate::runtime::scene::receipt();
-    body_bank::service(entry, owner);
+    body_bank::service(entry, owner, origin);
     sources::service(origin, ctx, entry, owner);
     mii_hud_portrait::service(entry, owner);
     republish_after_rebuild(entry, owner);
