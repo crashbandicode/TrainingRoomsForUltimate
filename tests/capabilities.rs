@@ -385,12 +385,36 @@ fn declared() -> BTreeMap<&'static str, BTreeSet<&'static str>> {
 #[test]
 #[ignore]
 fn print_cross_needs() {
-    let computed = Analysis::new().cross_needs();
+    let a = Analysis::new();
+    let computed = a.cross_needs();
     println!("pub static CROSS_NEEDS: [(Feature, &[&str]); {}] = [", computed.len());
     for (unit, names) in &computed {
         println!("    (Feature::{}, &[{}]),", variant(unit), names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", "));
     }
     println!("];");
+
+    // Show one shortest source witness from a real entry or installed boundary
+    // for each missing declared dependency. Keep the printable table above.
+    let declared = declared();
+    let empty = BTreeSet::new();
+    let entries = a.entries();
+    for (unit, rows) in &computed {
+        for row in rows.difference(declared.get(unit).unwrap_or(&empty)) {
+            let offset = capabilities::find(row).expect("computed row").offset;
+            let from_entries = entries.iter()
+                .filter(|(_, feature)| feature.name() == *unit)
+                .map(|(i, _)| *i);
+            let from_boundaries = BOUNDARIES.iter()
+                .filter(|b| b.owner.is_some_and(|feature| feature.name() == *unit))
+                .flat_map(|b| a.graph.find(b.function));
+            let chain = from_entries.chain(from_boundaries)
+                .map(|i| witness(&a, i, offset))
+                .filter(|chain| !chain.is_empty())
+                .min_by_key(|chain| (chain.len(), chain.join(" -> ")))
+                .expect("cross-needs witness");
+            println!("cross-needs witness {unit}/{row}: {}", chain.join(" -> "));
+        }
+    }
 }
 
 /// `cpu_core` -> `CpuCore`.
