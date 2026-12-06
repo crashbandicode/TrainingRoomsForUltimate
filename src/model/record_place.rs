@@ -962,14 +962,14 @@ mod tests {
         let request = checkpoint.split("unsafe fn request(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(request.contains("read_record(&raws[0])"));
         assert!(request.contains("read_record(&raws[1])"));
-        let take = checkpoint.split("unsafe fn take_home()").nth(1).unwrap().split("\n}").next().unwrap();
+        let take = checkpoint.split("unsafe fn take_home(").nth(1).unwrap().split("\n}").next().unwrap();
         let claim = take.find("ASK.compare_exchange(").expect("the game claims the checked request");
         assert!(take.find("origin.stamp(ask) != pending").unwrap() < claim, "the pending request owns this session");
         assert!(take.find("LOADING.load(").unwrap() < claim, "a load leaves the request queued");
         let start = take.split("} else {").nth(1).expect("claimed Start");
-        assert!(start.find("block.settled()").unwrap() < start.find("request(true,").unwrap());
+        assert!(start.find("block.settled()").unwrap() < start.find("request(origin, true,").unwrap());
         let returning = take.split("if ask == 3 {").nth(1).unwrap().split("} else").next().unwrap();
-        assert!(returning.contains("CHECKPOINT.lock().clear()"));
+        assert!(returning.contains("let mut checkpoint = CHECKPOINT.lock()") && returning.contains("if origin.live() { checkpoint.clear(); }"));
         let states = include_str!("../runtime/features/states.rs");
         let session = states.split("fn clear_session(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(session.contains("preview::clear()"));

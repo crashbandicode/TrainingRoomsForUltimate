@@ -459,7 +459,9 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
         // The game side reads both fighters with Save's own reader and never calls Save's slot writers; only a bind writes.
         let game = include_str!("../runtime/features/states/setups.rs");
-        assert!(game.contains("[super::read_record(&raws[0]), super::read_record(&raws[1])]"));
+        let first = game.find("let player = super::read_record(&raws[0])").unwrap();
+        let second = game.find("*pair = [player, super::read_record(&raws[1])]").unwrap();
+        assert!(game[first..second].contains("!super::origin_live(origin)"));
         for writer in ["capture(", "hand_to_writer", "save_captured", "request_save"] {
             assert!(!game.contains(writer), "{writer}");
         }

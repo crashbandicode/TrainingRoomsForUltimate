@@ -149,7 +149,7 @@ mod tests {
         let runtime = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/runtime/features/states/preview.rs")).unwrap_or_default();
         let waiting = runtime.find("ask != 3 && settling() == Some(Settle::Wait)").unwrap();
         let claim = runtime.find("ASK.compare_exchange(pending, 0").unwrap();
-        let warp = runtime.find("request(true, ask == 2 || ask == 5, ask >= 4)").unwrap();
+        let warp = runtime.find("request(origin, true, ask == 2 || ask == 5, ask >= 4)").unwrap();
         assert!(waiting < claim && claim < warp, "only an admitted start waits for the released CPU before claiming");
         assert!(!runtime.contains("Instant") && !runtime.contains("elapsed"), "no clock");
     }

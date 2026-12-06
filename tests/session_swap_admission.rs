@@ -128,7 +128,7 @@ fn session_swap_admission_preserves_owned_request_provenance() {
         ),
         (
             "character_roster::request_saved_costume",
-            "queue_owned(role, Selection::Direct(pick), false, true, Requester::SavedCostume)",
+            "queue_admitted_with(role, Selection::Direct(pick), false, true, Requester::SavedCostume, || setting(&MENU), || scope(role).filter(|scope| scope.session == origin))",
         ),
         (
             "mii_ordinary_cpu::request_replay_intent",

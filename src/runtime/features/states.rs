@@ -1803,10 +1803,9 @@ unsafe fn capture(origin: scene::Session, raw: &Raw, nana: bool, slot: usize, ti
 
 /// The per-frame wrapper's one call (`cpu::on_frame`): constants first, then the fighter.
 pub fn frame(fighter: usize, origin: Option<scene::Session>) {
+    if !ACTIVE.load(Ordering::Acquire) { return; }
     let Some(origin) = origin.filter(|&owner| origin_live(owner)) else { return; };
-    if !ACTIVE.load(Ordering::Acquire) || !ensure_consts() {
-        return;
-    }
+    if !ensure_consts() { return; }
     adopt_reload(origin);
     // The previous frames' captures are with the writer now: the Save is in flight while a marker is left.
     if SAVE_IN_FLIGHT.load(Ordering::Relaxed) && SAVE_REQUEST.peek(&PRACTICE).is_none() {

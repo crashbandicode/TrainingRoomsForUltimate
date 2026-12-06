@@ -117,7 +117,7 @@ fn switching_save_states_off_keeps_the_active_direct_buff() {
 
 fn disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff() {
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\nfn refuse_pending(");
-    let requests = body(frame, "let (save_chord, load_chord, ticket, course_load, bound_ready) = if save_state_step && !costume_pending {", "} else {");
+    let requests = body(frame, "let (save_chord, load_chord, ticket, course_load, bound_ready) = if save_state_step && !costume_pending {", "\n    } else {");
     for admission in ["SAVE_IN_FLIGHT.store(", "LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))", "apply_bound_post(origin)", "COURSE.advance(ticket)"] {
         assert!(requests.contains(admission), "{admission} belongs to the save-state gate");
     }
@@ -389,8 +389,8 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     // Training's reset hub: only the passed L+R+A cause asks, once, before the drills' resets.
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
     let owed = body(hub, "RESET_OWED.scope(&scene::PRACTICE, origin).take_cause(", "\n    result");
-    assert_eq!(hub.matches("request_buffs(").count(), 1);
-    assert!(owed.contains("if passed") && at(owed, "request_buffs(") < at(owed, "session::reset("));
+    assert_eq!(hub.matches("request_buffs_for(").count(), 1);
+    assert!(owed.contains("if passed") && at(owed, "request_buffs_for(") < at(owed, "session::reset("));
     let dispatch = body(include_str!("../src/runtime/features/session.rs"), "pub(crate) fn reset(", "\n}");
     assert!(dispatch.contains("hitbox::eggs_reset()"));
     assert!(owed.contains("Some(Game::Btt) if super::btt::running() && !super::btt::placing() && !super::btt::starting()"),

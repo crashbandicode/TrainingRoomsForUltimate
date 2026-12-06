@@ -241,7 +241,7 @@ impl ItemHost for NativeItems {
             self.on_target(item, |at| JostleModule::set_status(at, false));
             self.on_target(item, |at| GroundModule::set_correct(at, app::GroundCorrectKind(*GROUND_CORRECT_KIND_NONE)));
             self.on_target(item, |body| PostureModule::set_pos(body, &position(at)));
-            self.on_target(item, |at| KineticModule::clear_speed_all(at));
+            self.on_target(item, |at| { KineticModule::clear_speed_all(at); });
             #[cfg(feature = "diag")]
             if crate::runtime::diag_reload::path_requested() {
                 crate::runtime::diag_reload::path_event(6, u64::from(item.id), helper_center(accessor),

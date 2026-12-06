@@ -81,6 +81,8 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "startup_dodge::covers_contact", owner: None, gate: Gate::Flag("forecast_reads_granted") },
     Boundary { function: "cpu_level::poll_drill", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("DRILL_BEHAVIOR") },
     // The save-state step of the per-fighter frame wrapper: a no-op until boot activates package 3.
+    // Returning the two original fighter flags is a StateCore operation. Its own first condition checks the same boot grant.
+    Boundary { function: "wing::end", owner: Some(Feature::StateCore), gate: Gate::Flag("ACTIVE") },
     Boundary { function: "states::frame", owner: Some(Feature::StateCore), gate: Gate::Flag("ACTIVE") },
     // The frame wrapper's per-feature facts and appliers: each checks its feature's install flag first.
     Boundary { function: "cpu::frame_advantage", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },

@@ -23,8 +23,9 @@ static FACTS: hos_lock::TripleBuffer<Option<Facts<Configuration>>> = hos_lock::T
 static FACTS_WRITER: hos_lock::Mutex<()> = hos_lock::Mutex::new(());
 
 /// Game threads: replace the facts the worker reads.
-fn write_facts(facts: Option<Facts<Configuration>>) {
+fn write_facts(origin: Option<crate::runtime::scene::Session>, facts: Option<Facts<Configuration>>) {
     let _turn = FACTS_WRITER.lock();
+    if origin.is_some_and(|s| !super::PRACTICE.owns(s)) { return; }
     FACTS.write(facts);
 }
 static JOBS: Exchange<Job> = Exchange::new();
@@ -90,7 +91,7 @@ pub(super) fn retire_session() {
 }
 
 pub(super) fn clear_facts() {
-    write_facts(None);
+    write_facts(None, None);
 }
 
 /// The menu worker (the one reader of `FACTS`): the facts the game wrote last.
@@ -243,11 +244,7 @@ pub(super) unsafe fn service(origin: crate::runtime::scene::Session) {
             situations: state.ids.situations(),
         })
     });
-    {
-        let _turn = FACTS_WRITER.lock();
-        if !super::PRACTICE.owns(origin) { return; }
-        FACTS.write(current);
-    }
+    write_facts(Some(origin), current);
     let held = {
         let mut held = HELD_RESTORE.lock();
         if !super::PRACTICE.owns(origin) { return; }
