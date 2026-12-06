@@ -1067,3 +1067,54 @@ fn reset_retires_both_roles_and_loop_requests() {
     tick(&f.root);
     assert_eq!(host::playback_roles(), [false, false]);
 }
+
+#[test]
+fn departed_work_cannot_act_in_a_new_session() {
+    use crate::model::scene::{session::PracticeClock, Scene};
+    let clock = PracticeClock::new();
+    for scene in [Scene::Training, Scene::Lobby] {
+        clock.sample(clock.observe(), Some(scene), true, false);
+        let first = clock.current().unwrap();
+        let interrupted = clock.observe();
+        let end = clock.player_destroyed().unwrap();
+        assert!(!clock.owns(first));
+        clock.sample(clock.observe(), Some(scene), true, true);
+        assert!(clock.current().is_none());
+        clock.finish(end);
+        clock.sample(interrupted, Some(scene), true, false);
+        clock.sample(clock.observe(), Some(scene), true, false);
+        assert!(clock.current().is_none(), "a dying entry remains visible");
+        clock.sample(clock.observe(), Some(scene), true, true);
+        let second = clock.current().unwrap();
+        assert_eq!(second.scene(), scene);
+        assert_ne!(first, second);
+        let end = clock.sample(clock.observe(), None, true, false).unwrap();
+        assert!(clock.player_destroyed().is_none());
+        clock.finish(end);
+        clock.sample(clock.observe(), Some(scene), true, false);
+        assert!(clock.current().is_none(), "a destructor raced the mode transition");
+        clock.sample(clock.observe(), None, false, false);
+    }
+}
+
+#[test]
+fn outside_practice_cannot_start_work() {
+    use crate::model::{lobby_flag, scene::{session::{eligible, PracticeClock}, Scene}};
+    let clock = PracticeClock::new();
+    for (mode, melee, native, waiting, expected) in [
+        (0x0404_0000, 0x20, true, false, Some(Scene::Training)),
+        (0x0201_0000, 0x0d, false, true, Some(Scene::Lobby)),
+        (0x0701_0101, 0x0d, false, true, Some(Scene::Lobby)),
+        (0x0701_0101, 0x0e, true, true, None),
+        (0x0201_0000, 0x0e, true, true, None),
+        (0x0201_0000, 0x0d, false, false, None),
+        (0x0404_0000, 0x20, false, false, None),
+    ] {
+        let words = lobby_flag::Scene { initialized: true, mode, melee };
+        assert_eq!(eligible(native, Some(words), waiting), expected);
+        assert!(eligible(native, Some(lobby_flag::Scene { initialized: false, ..words }), waiting).is_none());
+        assert!(eligible(native, None, waiting).is_none());
+        clock.sample(clock.observe(), expected, false, false);
+        assert!(clock.current().is_none());
+    }
+}

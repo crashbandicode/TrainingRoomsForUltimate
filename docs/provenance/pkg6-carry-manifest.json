@@ -32525,7 +32525,7 @@
    "dest": "src/runtime/lobby/training/practice.rs",
    "crate": "root",
    "src_sha256": "290e866742b0665a4d8b487a3c24f034adba166b43901e0bfd5e04a3769de49d",
-   "dest_sha256": "928d269f49e602c910c1f7f2aaaa1005ee4277f7e40194b1334ad9450264a0b9",
+   "dest_sha256": "9ece83381be9a1a9f92e239a0a60aa1d1b9fefe8481c4bace9cf3372a6b37dd2",
    "edits": [
     {
      "old": "    common::try_get_battle_object(owner).is_some_and(|body|\n        body.module_accessor.as_ref().is_some_and(|module|\n            module.battle_object_id == owner && role(module).is_some()))",
@@ -32651,6 +32651,21 @@
      "old": "pub fn scene_departed() {\n    super::named_macros::forget_stopped_scene();",
      "new": "pub fn scene_departed() {\n    crate::runtime::features::practice::retire_btt_scene();\n    super::named_macros::forget_stopped_scene();",
      "reason": "0.4.0: retire the BTT activation at the existing native scene boundary before lease cleanup. Entry replacement keeps the same drill and Retry path."
+    },
+    {
+     "old": "pub fn entry_departed(entry: usize, owner: u32) {\n",
+     "new": "pub fn entry_departed(entry: usize, owner: u32) {\n    if owner == 0 { crate::runtime::scene::player_destroyed(); }\n",
+     "reason": "Practice-session ownership, decision 2026-12-06."
+    },
+    {
+     "old": "    let mode = common::game_mode::current();\n    practice_policy::context(unsafe { common::is_native_training_mode() },\n        mode.is_some_and(|m| m.initialized), mode.map_or(0, |m| m.melee),\n        mode.map_or(0, |m| m.mode), super::lobby::active())",
+     "new": "    crate::runtime::scene::receipt().map(|session| match session.scene() {\n        crate::model::scene::Scene::Training => Context::Training,\n        crate::model::scene::Scene::Lobby => Context::Waiting,\n    })",
+     "reason": "Practice-session ownership, decision 2026-12-06."
+    },
+    {
+     "old": "    if unsafe { common::is_native_training_mode() } {\n        return Ok(Some(Context::Training));\n    }\n    let mode = common::game_mode::current();\n    Ok(practice_policy::context(false, mode.is_some_and(|m| m.initialized),\n        mode.map_or(0, |m| m.melee), mode.map_or(0, |m| m.mode), super::lobby::try_active()?))",
+     "new": "    let context = context();\n    if context == Some(Context::Waiting) && !super::lobby::try_active()? { return Ok(None); }\n    Ok(context)",
+     "reason": "Practice-session ownership, decision 2026-12-06."
     }
    ]
   },

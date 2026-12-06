@@ -52,6 +52,7 @@ pub(crate) fn init() {
 
 /// Once per game frame, before the input processing (the input poll's note for Player 1).
 pub(crate) fn update() {
+    crate::runtime::scene::poll(false);
     // The M3 Set observer's owner site: game thread, before the input processing and before any fighter's original frame.
     crate::runtime::features::mashout::owner_site();
     // What a settings publish asked of the game (the lock-free runtime: the publish runs on plugin threads, which never take the

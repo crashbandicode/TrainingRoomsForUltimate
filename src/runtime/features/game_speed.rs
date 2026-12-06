@@ -95,13 +95,10 @@ unsafe fn pause_menu(base: usize) -> Option<usize> {
 }
 
 fn place() -> Option<Place> {
-    if scene::is_native_training() {
-        Some(Place::Training)
-    } else if scene::lobby_term() {
-        Some(Place::Lobby)
-    } else {
-        None
-    }
+    scene::practice_scene().map(|scene| match scene {
+        crate::model::scene::Scene::Training => Place::Training,
+        crate::model::scene::Scene::Lobby => Place::Lobby,
+    })
 }
 
 /// The game's speed now (Input Delay counts game frames): Training's menu value, the waiting room's practice speed,

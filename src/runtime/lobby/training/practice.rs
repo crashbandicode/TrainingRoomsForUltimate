@@ -8,21 +8,18 @@ use super::practice_policy::{self, Context, Entries, EntryLease};
 static OWNED: Mutex<EntryLease> = Mutex::new(EntryLease::new());
 
 pub fn context() -> Option<Context> {
-    let mode = common::game_mode::current();
-    practice_policy::context(unsafe { common::is_native_training_mode() },
-        mode.is_some_and(|m| m.initialized), mode.map_or(0, |m| m.melee),
-        mode.map_or(0, |m| m.mode), super::lobby::active())
+    crate::runtime::scene::receipt().map(|session| match session.scene() {
+        crate::model::scene::Scene::Training => Context::Training,
+        crate::model::scene::Scene::Lobby => Context::Waiting,
+    })
 }
 
 /// Fresh ownership context without waiting on a game-side menu edit.
 /// Native Training does not depend on a waiting-room menu request.
 pub fn try_context() -> Result<Option<Context>, crate::runtime::compat::menu::MenuBusy> {
-    if unsafe { common::is_native_training_mode() } {
-        return Ok(Some(Context::Training));
-    }
-    let mode = common::game_mode::current();
-    Ok(practice_policy::context(false, mode.is_some_and(|m| m.initialized),
-        mode.map_or(0, |m| m.melee), mode.map_or(0, |m| m.mode), super::lobby::try_active()?))
+    let context = context();
+    if context == Some(Context::Waiting) && !super::lobby::try_active()? { return Ok(None); }
+    Ok(context)
 }
 
 pub fn enabled() -> bool {
@@ -109,6 +106,7 @@ pub unsafe fn refresh() {
 }
 
 pub fn entry_departed(entry: usize, owner: u32) {
+    if owner == 0 { crate::runtime::scene::player_destroyed(); }
     crate::runtime::features::cpu::entry_departed(owner);
     super::named_macros::forget_stopped_entry(entry);
     super::tech::forget_hidden_entry(owner as usize);

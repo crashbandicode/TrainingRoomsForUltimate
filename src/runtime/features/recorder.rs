@@ -264,10 +264,8 @@ unsafe fn on_ai_frame(ai: usize) {
     if ai == 0 {
         return;
     }
-    let native_training = scene::is_native_training();
-    if !(native_training || scene::lobby_term()) {
-        return;
-    }
+    let Some(session) = scene::receipt() else { return };
+    let native_training = session.scene() == crate::model::scene::Scene::Training;
     let controller = ((ai + AI_CONTROLLER_FIELD) as *const usize).read();
     if controller == 0 {
         return;
