@@ -1249,7 +1249,7 @@ impl Panes {
 
         let projector = crate::runtime::features::hitbox::target_projector();
         let world = |point| projector.as_ref().and_then(|project| project(point));
-        let project = |[x, y]| world([x, y, 0.0]);
+        let project = |[x, y]: [f32; 2]| world([x, y, 0.0]);
         let mut dots = 0;
         if let Some(path) = path {
             let normal = p::linear([255, 255, 255, 255]);

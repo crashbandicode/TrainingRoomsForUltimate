@@ -135,6 +135,17 @@ fn read_exact(handle: skyline::nn::fs::FileHandle, offset: usize, buffer: &mut [
 }
 
 /// # Safety
+/// The trace sample owns the body for each observation. A missing variant is not variant zero.
+pub(super) unsafe fn trace_identity(accessor: usize, kind: i32, slot: usize, live: &dyn Fn() -> bool) -> Option<(u64, u8)> {
+    let work = super::cpu::konst([C::CustomNeutral, C::CustomSide, C::CustomUp, C::CustomDown][slot]);
+    if work == UNRESOLVED || !game::granted(crate::model::sites_pkg2::WORK_GET_INT_OFFSET) || !live() { return None; }
+    let value = game::natives::get_int(accessor, work);
+    if !(0..=2).contains(&value) || !live() { return None; }
+    let chara = crate::runtime::roster::character_roster::ui_chara_hash(kind.try_into().ok()?)?;
+    Some((chara, value as u8))
+}
+
+/// # Safety
 /// The body with `kind` and its module accessor must be live on this game thread.
 pub unsafe fn fighter_id(accessor: usize, kind: i32) -> Option<FighterId> {
     let chara = unsafe { crate::runtime::roster::character_roster::ui_chara_hash(u32::try_from(kind).ok()?) }?;

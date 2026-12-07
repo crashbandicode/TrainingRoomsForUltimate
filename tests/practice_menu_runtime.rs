@@ -1723,6 +1723,7 @@ fn saved_mii_tokens_recheck_the_issuing_practice_and_targets_after_unlock() {
 fn quiz_review_special_variant_belongs_to_the_sampled_body() {
     let code = src("src/runtime/features/input_display.rs");
     let fixture = include_str!("support/quiz_capture_owner.rs")
+        .replace("// SAMPLE_IDENTITY", item(&src("src/runtime/features/move_names.rs"), "pub(super) unsafe fn trace_identity("))
         .replace("// CLASSIFY", item(&code, "fn trace_special("));
     super::roster_request_handoff::run_fixture("quiz-capture-owner", &fixture);
 }
