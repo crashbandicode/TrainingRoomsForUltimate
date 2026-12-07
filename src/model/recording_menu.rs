@@ -2880,6 +2880,30 @@ mod tests {
         assert_eq!(menu.page(), Page::Recording);
     }
 
+    #[test]
+    fn recording_file_and_panel_paths_have_one_separator() {
+        use crate::model::{frame::Frame, screens::{fighter_question_frame, hot_list_frame, panel_frame}};
+        let mut menu = menu();
+        to_recording(&mut menu);
+        let mut frame = Frame::new();
+        fighter_question_frame(&menu, "Fighter Mismatch", "", &["Keep", "Switch"], 0, &mut frame);
+        assert_eq!(frame.crumb.string_lossy(), "Recording  >  Fighter Mismatch");
+
+        let mut catalog = example();
+        catalog.combos[0].input_only = true;
+        catalog.combos[0].name = "combo-1".into();
+        menu.recording_mut().set_catalog(catalog);
+        menu.recording_mut().open_file("nairc".into(), ItemKind::Combo);
+        let file = menu.recording().file_crumb();
+        assert!(file.ends_with("Drills  >  combo-1"));
+        fighter_question_frame(&menu, "Fighter Mismatch", "", &["Keep", "Switch"], 0, &mut frame);
+        assert_eq!(frame.crumb.string_lossy(), format!("{file}  >  Recording  >  Fighter Mismatch"));
+        panel_frame(&menu, "Library", "", &["one"], 0, &mut frame);
+        assert_eq!(frame.crumb.string_lossy(), format!("{file}  >  Recording  >  Library"));
+        hot_list_frame(&menu, "List", "", &[], 0, 0, &mut frame);
+        assert_eq!(frame.crumb.string_lossy(), format!("{file}  >  Recording  >  List"));
+    }
+
     fn one_save_is_bound_and_the_page_opens_it() {
         let mut screens = screens();
         open_popup(&mut screens);
