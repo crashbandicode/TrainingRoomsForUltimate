@@ -3626,3 +3626,11 @@ ceiling = 242768
 date = "2026-12-07"
 reason = "Measured fail-closed launcher check in build.rs (+19 normalized lines). The operator ordered the bypass guard on 2026-12-07 as one of the points in \"yes land it once those points are closed\"."
 approved_by = "tr-primary-4, 2026-12-07, ruling on QUESTION path-normalize-computed size ceiling, approved the measured 242768."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 242868
+date = "2026-12-07"
+reason = "Measured controller-panel menu and Recording pop-up handoff plus the Drill fighter-question title separator together at 4c2baac0."
+approved_by = "tr-primary-4, 2026-12-07: record the exact combined measurement for gating; operator sign-off at merge is pending."
