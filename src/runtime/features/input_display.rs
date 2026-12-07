@@ -61,14 +61,13 @@ static INPUTS: AtomicU64 = AtomicU64::new(0);
 /// The constants resolved once (`ids`).
 static IDS_READY: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn trace_special(status: i32, kind: i32) -> Option<crate::model::egg_names::Special> {
-    use crate::model::{egg_names::Special, frame_strip::Move, move_names::{recorded_identity, PUBLISHED}};
+pub(super) fn trace_special(status: i32, identity: impl FnOnce(usize) -> Option<(u64, u8)>) -> Option<crate::model::egg_names::Special> {
+    use crate::model::{egg_names::Special, frame_strip::Move};
     let slot = match IDS.try_lock()?.as_ref()?.attack(status)? {
         Move::NeutralSpecial => 0, Move::SideSpecial => 1, Move::UpSpecial => 2, Move::DownSpecial => 3,
         _ => return None,
     };
-    let fighter = recorded_identity(PUBLISHED.player(), kind).map(|id| (id.chara, id.specials[slot]));
-    Some(Special { slot: slot as u8, fighter })
+    Some(Special { slot: slot as u8, fighter: identity(slot) })
 }
 static IDS: Mutex<Option<Table>> = Mutex::new(None);
 // Only P1 mutates the live tracker. Reset publishes a new timeline immediately,

@@ -56,7 +56,14 @@ mod replay_capture {
 struct TraceHit;
 // Keep both inputs as the metadata witness; step 3 retires the source after classification.
 mod input_display {
-    pub fn trace_special(status: i32, kind: i32) -> Option<(i32, i32)> { super::interpose(3); Some((status, kind)) }
+    pub fn trace_special(status: i32, identity: impl FnOnce(usize) -> Option<(u64,u8)>) -> Option<(i32, i32)> {
+        Some((status, identity(2)?.0 as i32))
+    }
+}
+mod move_names {
+    pub fn trace_identity(_: usize, kind: i32, _: usize, live: &dyn Fn() -> bool) -> Option<(u64,u8)> {
+        super::interpose(3); live().then_some((kind as u64, 2))
+    }
 }
 #[derive(Default)] struct TraceTake(Vec<(bool, Option<(i32, i32)>)>);
 impl TraceTake {

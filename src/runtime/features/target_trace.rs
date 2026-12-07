@@ -217,7 +217,8 @@ pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, (current, ser
             && [state.x, state.y, z, state.start.facing].iter().all(|value| value.is_finite());
         let pose = TracePose { at: [state.x, state.y], kind: state.start.fighter_kind,
             facing: state.start.facing, motion: state.pose.0 };
-        let special = super::input_display::trace_special(state.start.status, pose.kind);
+        let special = super::input_display::trace_special(state.start.status, |slot|
+            super::move_names::trace_identity(fighter.accessor, pose.kind, slot, &live));
         Some((valid.then_some(pose), fighter.life.id, z, special))
     });
     // Only model/atomic operations from here through the commit. No game getter runs under SESSION.
