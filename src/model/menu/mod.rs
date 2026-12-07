@@ -773,6 +773,7 @@ impl Menu {
     }
 
     fn row_visible(&self, row: &Row) -> bool {
+        if row.id == super::egg_names::KEY { return self.hitbox_game() == Game::Eggs && !self.egg_rules.selections.is_empty(); }
         match row.vis {
             table::Vis::Trace => self.env.btt_trace_available,
             table::Vis::TraceOrChoices => self.env.btt_trace_available || if self.hitbox_game() == Game::Eggs { !self.egg_rules.selections.is_empty() } else { self.env.course_has_choices },
@@ -915,6 +916,20 @@ impl Menu {
         if self.hitbox_options().any_hit { "Any hit" }
         else if self.hitbox_game() == Game::Eggs { self.egg_label.as_str() }
         else { self.env.course_label.as_str() }
+    }
+
+    pub fn egg_name_rows(&self) -> Vec<(super::hitbox_choice::CourseSelection, String)> {
+        let names = self.settings.menu.egg_names(&self.egg_rules);
+        self.egg_rules.selections.iter().map(|&c| (c, names[&c.number].caption(super::move_names::PUBLISHED.table()))).collect()
+    }
+
+    pub fn rename_egg(&mut self, choice: super::hitbox_choice::CourseSelection, alias: &str) {
+        if !self.egg_rules.selections.contains(&choice) { return; }
+        let mut names = self.settings.menu.egg_names(&self.egg_rules);
+        if let Some(entry) = names.get_mut(&choice.number) {
+            entry.rename(alias);
+            self.set_kept(super::egg_names::KEY, serde_json::json!(names));
+        }
     }
 
     fn course_flag<'a>(options: &'a mut super::btt::CourseOptions, id: &str) -> Option<&'a mut bool> {
@@ -1871,6 +1886,7 @@ impl Menu {
     fn reset_setting(&mut self, row: &Row) -> bool {
         let mut changed = false;
         if row.id == "eggsercise_hitboxes" {
+            changed |= self.reset_kept(super::egg_names::KEY);
             changed |= self.reset_row("eggsercise_projectiles");
             if self.reset_kept(settings::Snapshot::EGG_PRECISION_KEY) {
                 self.egg_rules = self.settings.menu.egg_precision();

@@ -202,6 +202,7 @@ pub enum Editor {
     TargetPath(super::super::btt::PathEntry),
     RecordTrace,
     ReviewTrace,
+    EggNames,
     /// Break the Targets: this stage's saved layouts (a file each, the hot five first).
     Layouts,
     /// Stage tech: close into the surface-snapping placing view.
@@ -601,6 +602,8 @@ pub static ROWS: [Row; 204] = [
       "Press your Record chord, then perform the move as Player 1.\nPress Record again to review the hitboxes."),
     Row { vis: Vis::Trace, ..r(TARGET_HITBOXES, "Review Trace", "btt_review_trace", Control::Editor(Editor::ReviewTrace),
       "Step through the trace to choose hitboxes.\nL/R browses selections. A removes one. Y twice clears all.") },
+    r(TARGET_HITBOXES, "Selected names", "eggsercise_names", Control::Editor(Editor::EggNames),
+      "Name your selected hits or restore their move names.\nRenaming leaves the numbered hit and its score group alone."),
     Row { vis: Vis::TraceOrChoices, ..r(TARGET_HITBOXES, "Target requirements", "btt_requirement", Control::Dropdown(&["Any selected", "Random per target", "Any hit"]),
       "Any hit lets ordinary hits break targets and keeps your choices.\nAny selected or Random per target uses them again.") },
     r(TARGET_HITBOXES, "Projectiles break targets", "btt_projectiles", Control::Dropdown(&o::BTT),

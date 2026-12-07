@@ -27,7 +27,7 @@ const TOKEN_BASE: u64 = 1 << 62;
 
 
 pub fn is_layouts(editor: Editor) -> bool {
-    matches!(editor, Editor::Layouts | Editor::ParrySaved | Editor::ParrySave | Editor::DrillSaved(_) | Editor::DrillSave(_))
+    matches!(editor, Editor::EggNames | Editor::Layouts | Editor::ParrySaved | Editor::ParrySave | Editor::DrillSaved(_) | Editor::DrillSave(_))
 }
 
 fn root() -> &'static Path {
@@ -129,6 +129,50 @@ pub struct Ui {
     naming: Option<(u64, String)>,
     serial: u64,
     kind: Option<Box<dyn SavedList>>,
+    eggs: Option<EggPanel>,
+}
+
+#[derive(Default)]
+struct EggPanel {
+    rows: Vec<(crate::model::hitbox_choice::CourseSelection, String)>,
+    selected: Option<usize>,
+    token: Option<u64>,
+}
+
+impl EggPanel {
+    fn show(&self) {
+        let (title, rows) = if let Some((c, name)) = self.selected.and_then(|i| self.rows.get(i)) {
+            (format!("{name} · #{} · issuer {} / slot {}", c.number, c.key.kind, c.key.slot),
+                ["Rename", "Use default"].map(|label| LibraryRow { id: label.into(), label: label.into() }).to_vec())
+        } else {
+            ("Selected names".into(), self.rows.iter().enumerate().map(|(i,(c, name))| LibraryRow {
+                id: i.to_string(), label: format!("{name} · #{}", c.number),
+            }).collect())
+        };
+        named_macros::open_external_library(rows, 0, title, None);
+    }
+    fn tick(&mut self, menu: &mut Menu, serial: &mut u64) {
+        if let Some(token) = self.token {
+            if let Some(name) = named_macros::take_confirmed_name_for(token) {
+                if let Some((c, _)) = self.selected.and_then(|i| self.rows.get(i)) { menu.rename_egg(*c, &name); }
+            } else if named_macros::external_name_open(token) { return; }
+            self.token = None;
+            self.rows = menu.egg_name_rows();
+            self.show();
+        } else if let Some(action) = named_macros::take_list_choice() {
+            if let Some((c, name)) = self.selected.and_then(|i| self.rows.get(i)) {
+                if action == "Rename" {
+                    *serial += 1;
+                    let token = TOKEN_BASE | *serial;
+                    self.token = Some(token);
+                    named_macros::offer_external_name_titled(token, "Rename hitbox", name, &format!("Hitbox #{}", c.number));
+                    return;
+                }
+                if action == "Use default" { menu.rename_egg(*c, ""); self.rows = menu.egg_name_rows(); }
+            } else { self.selected = action.parse().ok().filter(|&i| i < self.rows.len()); }
+            self.show();
+        }
+    }
 }
 
 impl Ui {
@@ -139,8 +183,17 @@ impl Ui {
     }
 
     /// The row was entered: its list opens (true), or the note says why it did not. A "Save this …" row opens the keyboard.
-    pub fn open(&mut self, editor: Editor) -> bool {
+    pub fn open(&mut self, editor: Editor, menu: &Menu) -> bool {
         self.cursor = 0;
+        self.eggs = None;
+        if editor == Editor::EggNames {
+            self.pane = None;
+            self.kind = None;
+            let panel = EggPanel { rows: menu.egg_name_rows(), ..Default::default() };
+            panel.show();
+            self.eggs = Some(panel);
+            return external::panel_up();
+        }
         let mut kind: Box<dyn SavedList> = match editor {
             Editor::Layouts => Box::new(BttLayouts::default()),
             Editor::DrillSaved(drill) | Editor::DrillSave(drill) => Box::new(super::drill_saved::DrillSetups::new(drill)),
@@ -200,6 +253,11 @@ impl Ui {
     /// The list takes Up, Down, A and B itself (one row a step, as Recording's lists); a file's own screen and its question
     /// are the panel's, and B there steps back one pane.
     pub fn press(&mut self, button: Button) {
+        if let Some(eggs) = self.eggs.as_mut() {
+            if button == Button::B && eggs.token.is_none() && eggs.selected.take().is_some() { eggs.show(); }
+            else { external::press_panel(button); }
+            return;
+        }
         match (&self.pane, button) {
             (Some(Pane::List), Button::Up) => self.cursor = crate::model::menu::stepped(self.cursor, self.rows.len(), false),
             (Some(Pane::List), Button::Down) => self.cursor = crate::model::menu::stepped(self.cursor, self.rows.len(), true),
@@ -221,6 +279,12 @@ impl Ui {
 
     /// Every worker poll: a confirmed name, and A on a file's own screen or its question. Returns a note to show.
     pub fn tick(&mut self, mut menu: Option<&mut Menu>) -> Option<String> {
+        if let Some(panel) = self.eggs.as_mut() {
+            if let Some(menu) = menu.filter(|m| matches!(m.screen(), Some(crate::model::menu::Screen::External(Editor::EggNames)))) {
+                panel.tick(menu, &mut self.serial);
+            } else { self.leave_panel(); }
+            return None;
+        }
         if let Some(done) = self.kind.as_mut().and_then(|kind| kind.settled(root(), menu.as_deref_mut())) {
             return Some(self.changed(done));
         }
@@ -304,6 +368,7 @@ impl Ui {
 
     /// The panel left the screen (B, or the menu closed).
     pub fn leave_panel(&mut self) {
+        if let Some(token) = self.eggs.take().and_then(|p| p.token) { named_macros::discard_external_name(token); }
         if !named_macros::suspended() {
             self.pane = None;
         }

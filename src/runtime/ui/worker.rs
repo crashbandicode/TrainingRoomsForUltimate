@@ -212,7 +212,7 @@ pub fn request_egg_zone(stage: i32, bins: [u8; 4]) -> bool {
     true
 }
 
-fn commit_egg_choice(edit: crate::model::hitbox_choice::CourseEdit) {
+fn commit_egg_choice(edit: crate::model::hitbox_choice::CourseEdit, special: Option<crate::model::egg_names::Special>) {
     use crate::model::settings::Snapshot;
     let mut stored = SETTINGS.lock();
     let Some(settings) = stored.as_mut() else { return };
@@ -220,6 +220,8 @@ fn commit_egg_choice(edit: crate::model::hitbox_choice::CourseEdit) {
     edit.apply(&mut rules);
     let Ok(value) = serde_json::to_value(&rules) else { return };
     if settings.menu.set_kept(Snapshot::EGG_PRECISION_KEY, value).is_ok() {
+        let capture = match edit { crate::model::hitbox_choice::CourseEdit::Toggle(c) => special.map(|s| (c.key, s)), _ => None };
+        settings.menu.sync_egg_names(&rules, capture);
         crate::runtime::features::hitbox_choice::publish(&settings.menu);
         writer::request_settings();
     }
@@ -1340,7 +1342,7 @@ fn sync_panels(s: &mut Session) {
             }
         } else if let Some(editor) = entered.filter(|e| layouts::is_layouts(*e)) {
             // Break the Targets' Saved layouts (SPEC V2.5): a list panel, like the saved combos.
-            if s.layouts.open(editor) {
+            if s.menu.as_ref().is_some_and(|menu| s.layouts.open(editor, menu)) {
                 (s.phase, s.panel) = (Phase::Panel, Some(editor));
             } else if let Some(m) = s.menu.as_mut() {
                 m.press(Button::B);

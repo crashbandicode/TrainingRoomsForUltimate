@@ -25,7 +25,7 @@ const MAX_HITS: usize = 8192;
 struct Session {
     epoch: u32,
     owner: Game,
-    egg_edits: Vec<(u32, CourseEdit)>,
+    egg_edits: Vec<EggEdit>,
     pending: Option<TraceTake>,
     take: Option<Arc<TraceTake>>,
     cursor: TraceCursor,
@@ -38,6 +38,8 @@ struct Session {
 }
 
 const EDIT_CAPACITY: usize = crate::model::btt::CourseFence::CAPACITY;
+type Special = crate::model::egg_names::Special;
+type EggEdit = (u32, CourseEdit, Option<Special>);
 static EDITS_PENDING: AtomicBool = AtomicBool::new(false);
 
 impl Session {
@@ -48,10 +50,10 @@ impl Session {
         }
     }
 
-    fn post_edit(&mut self, edit: CourseEdit) -> bool {
+    fn post_edit(&mut self, edit: CourseEdit, special: Option<Special>) -> bool {
         if self.owner == Game::Btt { return super::btt::post_trace_edit(edit); }
         if self.egg_edits.len() == EDIT_CAPACITY { return false; }
-        self.egg_edits.push((super::practice::btt_scene_generation(), edit));
+        self.egg_edits.push((super::practice::btt_scene_generation(), edit, special));
         EDITS_PENDING.store(true, Release);
         worker::wake();
         true
@@ -60,17 +62,17 @@ impl Session {
 
 /// Drain the existing editor session before the worker opens another menu. Only the
 /// owning worker allocates the bounded edit buffer and persists the resulting choices.
-pub(crate) fn service_egg_edits(mut apply: impl FnMut(CourseEdit)) {
+pub(crate) fn service_egg_edits(mut apply: impl FnMut(CourseEdit, Option<Special>)) {
     if !EDITS_PENDING.swap(false, AcqRel) { return; }
-    let batch: [Option<(u32, CourseEdit)>; EDIT_CAPACITY] = {
+    let batch: [Option<EggEdit>; EDIT_CAPACITY] = {
         let mut stored = SESSION.lock();
         let Some(session) = stored.as_mut() else { return };
         let mut edits = session.egg_edits.drain(..);
         core::array::from_fn(|_| edits.next())
     };
-    for (scene, edit) in batch.into_iter().flatten() {
+    for (scene, edit, special) in batch.into_iter().flatten() {
         if scene == super::practice::btt_scene_generation() && facts::fact_practice_enabled() {
-            apply(edit);
+            apply(edit, special);
         }
     }
 }
@@ -215,7 +217,8 @@ pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, (current, ser
             && [state.x, state.y, z, state.start.facing].iter().all(|value| value.is_finite());
         let pose = TracePose { at: [state.x, state.y], kind: state.start.fighter_kind,
             facing: state.start.facing, motion: state.pose.0 };
-        Some((valid.then_some(pose), fighter.life.id, z))
+        let special = super::input_display::trace_special(state.start.status, pose.kind);
+        Some((valid.then_some(pose), fighter.life.id, z, special))
     });
     // Only model/atomic operations from here through the commit. No game getter runs under SESSION.
     let Some(_dispatch) = scene::PRACTICE.reset_dispatch(fighter.origin) else { return; };
@@ -228,12 +231,13 @@ pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, (current, ser
     let Some(take) = stored.as_mut().filter(|s| s.epoch == current & !PHASE)
         .and_then(|s| s.pending.as_mut()) else { return };
     if !owned() { return; }
-    let (pose, body, z) = pose.unwrap_or((None, 0, 0.0));
+    let (pose, body, z, special) = pose.unwrap_or((None, 0, 0.0, None));
     let hits = hits.unwrap_or_default();
     let remaining = push_gaps(take);
     #[cfg(feature = "diag")]
     let index = take.len();
     if remaining && take.push(pose, body, z, hits) {
+        take.mark_special(special);
         CAPTURED.store(take.len() as u32, Release);
         #[cfg(feature = "diag")]
         if let Some(pose) = pose.filter(|_| crate::runtime::diag_reload::path_observing()) {
@@ -593,7 +597,8 @@ pub(crate) fn input(input: ReviewInput) {
         if let Some(edit) = edit.filter(|_| visible()) {
             let queued = match edit {
                 Edit::Toggle { frame: _frame, raw, number } => {
-                    let queued = session.post_edit(CourseEdit::Toggle(CourseSelection { key: raw, number: u32::from(number) }));
+                    let special = session.take.as_ref().and_then(|take| take.special(_frame, raw));
+                    let queued = session.post_edit(CourseEdit::Toggle(CourseSelection { key: raw, number: u32::from(number) }), special);
                     #[cfg(feature = "diag")]
                     {
                         let key = raw.selection();
@@ -604,8 +609,8 @@ pub(crate) fn input(input: ReviewInput) {
                     }
                     queued
                 }
-                Edit::Remove(key) => session.post_edit(CourseEdit::Remove(key)),
-                Edit::Clear => session.post_edit(CourseEdit::Clear),
+                Edit::Remove(key) => session.post_edit(CourseEdit::Remove(key), None),
+                Edit::Clear => session.post_edit(CourseEdit::Clear, None),
             };
             let owner = session.owner;
             drop(stored);

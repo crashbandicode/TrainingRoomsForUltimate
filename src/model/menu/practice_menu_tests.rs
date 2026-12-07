@@ -356,7 +356,10 @@ fn practice_games_share_hitbox_menu_and_route_choices_to_the_owner() {
             assert_eq!(*group_seen.get_or_insert(group), group, "one shared page");
             assert!(frame(&menu).crumb.string_lossy().ends_with(&format!("{}  >  Hitboxes", game.title())));
             let rows: Vec<_> = menu.sub_rows(group).map(|row| ROWS[row].title).collect();
-            assert_eq!(rows, ["Record Trace", "Review Trace", "Target requirements", "Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
+            let mut expected = vec!["Record Trace", "Review Trace"];
+            if game == Game::Eggs { expected.push("Selected names"); }
+            expected.extend(["Target requirements", "Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
+            assert_eq!(rows, expected);
             focus_btt_subrow(&mut menu, "btt_requirement");
             let requirement = menu.sub_rows(group).find(|&r| ROWS[r].id == "btt_requirement").unwrap();
             if game == Game::Eggs {

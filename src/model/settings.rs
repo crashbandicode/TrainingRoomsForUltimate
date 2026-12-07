@@ -279,6 +279,16 @@ pub struct Snapshot {
 impl Snapshot {
     pub const EGG_PRECISION_KEY: &str = "eggsercise_precision";
 
+    pub fn egg_names(&self, rules: &CoursePrecision) -> super::egg_names::Book {
+        super::egg_names::reconcile(self.extra.get(super::egg_names::KEY), &rules.selections, None)
+    }
+
+    pub fn sync_egg_names(&mut self, rules: &CoursePrecision, capture: Option<(super::trace_hit::TraceKey, super::egg_names::Special)>) {
+        let names = super::egg_names::reconcile(self.extra.get(super::egg_names::KEY), &rules.selections, capture);
+        if names.is_empty() { self.extra.remove(super::egg_names::KEY); }
+        else { self.extra.insert(super::egg_names::KEY.to_owned(), serde_json::json!(names)); }
+    }
+
     /// An older settings file starts with ordinary hits and no recorded selections.
     pub fn egg_precision(&self) -> CoursePrecision {
         self.extra.get(Self::EGG_PRECISION_KEY).and_then(decode_egg_precision).unwrap_or_default()
@@ -732,6 +742,7 @@ fn snapshot_from(label: &'static str, nested: Option<Nested>, issues: &mut Vec<I
             snapshot.extra.entry(key).or_insert_with(|| super::state::settings::Buffs::encode(&legacy));
         }
     }
+    snapshot.sync_egg_names(&snapshot.egg_precision(), None);
     snapshot
 }
 
