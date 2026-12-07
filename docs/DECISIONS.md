@@ -6933,12 +6933,12 @@ history.
 | File | What it is | Now |
 | --- | --- | --- |
 | `NEXT.md` | A note of 2026-11-15 about deferred capacity work. Nothing depends on it. | Deleted. |
-| `CARRY-OVER.md` | The record of what was carried over from the earlier fork, by package. | Stays in the root for now: [CARRY-OVER.md](../CARRY-OVER.md). Under `docs/` the docs check reads it as a player page and reports four quoted texts that are no longer in the code. Listing it there as a dated record waits for the operator's word. |
+| `CARRY-OVER.md` | The record of what was carried over from the earlier fork, by package. | [docs/provenance/CARRY-OVER.md](provenance/CARRY-OVER.md). Moved later on 2026-12-07, when the operator agreed to list the three records as dated records in the docs check (`HISTORICAL` in `tools/docs_check.py`); as a player page it had four quoted texts that are no longer in the code. |
 | `MENU-DRAFT.md` | The menu design the operator approved on 2026-11-01. | [docs/decisions/MENU-DRAFT.md](decisions/MENU-DRAFT.md) |
 | `SESSION-GATE-DESIGN.md` | The source audit behind the session gate. | [docs/decisions/SESSION-GATE-DESIGN.md](decisions/SESSION-GATE-DESIGN.md) |
 
-Comments in the source, the tests and the tools that say "MENU-DRAFT.md" name the moved file; only its folder
-changed. Earlier sections of this page that name the files without a link were left as written.
+Comments in `Cargo.toml`, the source, the tests and the tools that say "CARRY-OVER.md" or "MENU-DRAFT.md" name
+the moved files; only their folder changed. Earlier sections of this page that name the files without a link were left as written.
 
 
 {% endraw %}
