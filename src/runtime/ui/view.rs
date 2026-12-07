@@ -1288,7 +1288,25 @@ impl Panes {
         let selected = path.and_then(|path| path.selected);
         let mut occupied = [[0.0; 3]; MAX];
         let mut used = 0;
+        // Quiz owns one egg. A valid player anchor keeps the short label at
+        // that egg; otherwise its full label takes the short one's place.
+        let cue = targets.egg_cue.as_ref().and_then(|(caption, player)| {
+            let (egg, _, _) = targets.label(0)?;
+            let pin = player.and_then(project).filter(|[x, y]| x.abs() <= 960.0 && y.abs() <= 540.0);
+            let point = pin.or_else(|| project(egg))?;
+            let width = 18.0 * caption.units().len() as f32 + 24.0;
+            Some((caption, course_label_position(point, width, &[]), pin.is_some()))
+        });
+        if let Some((_, rect, true)) = cue {
+            occupied[0] = rect;
+            used = 1;
+        }
         for slot in selected.into_iter().chain((0..MAX).filter(|&slot| Some(slot) != selected)) {
+            if slot == 0 && cue.is_some_and(|(_, _, pinned)| !pinned) {
+                self.hide(IDX_TILE);
+                self.hide(IDX_TILE_LABEL);
+                continue;
+            }
             if let Some((world, moving, number)) = targets.label(slot) {
                 if let Some(point) = project(world) {
                     use core::fmt::Write;
@@ -1320,6 +1338,12 @@ impl Panes {
             self.hide(IDX_TILE_LABEL + slot);
         }
 
+        if let Some((caption, [x, y, width], _)) = cue {
+            self.rect_at(IDX_TILE + 1, x, y, width, 36.0, p::PANEL);
+            self.label(IDX_CONN, caption.units(), x, y, width - 8.0, TEXT);
+        } else {
+            self.hide(IDX_CONN);
+        }
         let lines = self.course_panel(path, summary, waiting, shown.notice_bottom);
         if lines == 0 && shown.lines != 0 { self.hide(p::IDX_BUFF_OVERLAY_PANEL); }
         for line in lines..shown.lines { self.hide(p::IDX_BUFF_OVERLAY_LABEL + line); }

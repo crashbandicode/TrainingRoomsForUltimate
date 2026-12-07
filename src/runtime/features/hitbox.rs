@@ -1338,6 +1338,7 @@ struct OverlaySample {
     scene: Option<Scene>,
     pictures: PracticePictures,
     anchors: [Option<WorldAnchor>; hitbox::FIGHTER_SETS],
+    quiz_head: Option<(scene::Session, u32, FighterLife, [f32; 2])>,
 }
 
 // All zero bytes, which keeps the board in `.bss`. No reader accepts a sample before the board's first frame.
@@ -1505,6 +1506,14 @@ pub(crate) unsafe fn target_projector() -> Option<impl Fn([f32; 2]) -> Option<[f
     scene::current()?;
     let half = hud_half()?;
     Some(move |[x, y]: [f32; 2]| project_to_canvas([x, y, 0.0], half))
+}
+
+/// Only the local leader sampled in this practice, run and pose can own the pin.
+pub(crate) fn quiz_p1_head(origin: scene::Session) -> Option<[f32; 2]> {
+    if !hitbox_choice::quiz_pin() { return None; }
+    let (owner, generation, life, point) = read_overlay_sample(origin.scene())?.quiz_head?;
+    (owner == origin && generation == EGG_GENERATION.load(Ordering::Acquire)
+        && FIGHTER_GENERATIONS.is_current(life)).then_some(point)
 }
 
 /// Fit the held native P1 pose and all recorded collision shapes, including
@@ -2217,11 +2226,14 @@ unsafe fn sample_overlay(origin: Option<scene::Session>) {
     let Some(mut articles) = ARTICLES.try_lock() else { return };
     drain_commands(&mut store, &mut articles, None);
     store.table.forget_retired(&FIGHTER_GENERATIONS);
-    let OverlaySample { board, scene: sampled_scene, pictures, anchors } = &mut *sample;
+    let OverlaySample { board, scene: sampled_scene, pictures, anchors, quiz_head } = &mut *sample;
     board.begin_frame(sample_id);
     *sampled_scene = scene::current();
     let active = sampled_scene.is_some();
     anchors.fill(None);
+    *quiz_head = None;
+    let quiz_player = origin.filter(|_| active && hitbox_choice::quiz_pin() && egg_keys_needed())
+        .and_then(|_| natives::module_accessor(0));
     let enabled = active && SETTING.load(Ordering::Acquire);
     if CLEAR_ARTICLES.swap(false, Ordering::AcqRel) {
         articles.forget_all(Some(board));
@@ -2238,6 +2250,12 @@ unsafe fn sample_overlay(origin: Option<scene::Session>) {
             continue;
         }
         let drawable = active && visualizes(accessor);
+        if Some(accessor) == quiz_player {
+            let actor = CollisionFighter { origin, accessor, life };
+            *quiz_head = collision_joint(accessor, hash40("head"), &[0.0; 3], &|| actor.collision_live())
+                .filter(|p| p.iter().all(|v| v.is_finite()))
+                .map(|[x, y, _]| (origin, EGG_GENERATION.load(Ordering::Acquire), life, [x, y]));
+        }
         if drawable {
             anchors[slot] = natives::joint_position(accessor, hash40("top"), &[0.0; 3])
                 .filter(|point| point.iter().all(|x| x.is_finite()))
