@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use hos_lock::Mutex;
 use crate::model::{
     btt::{CourseOptions, CoursePrecision},
-    btt_precision::{Attempt, ContactTarget, NumberedRule, ScoringFrame, Summary, Verdict},
+    btt_precision::{Attempt, ContactTarget, ScoringFrame, Summary, Verdict},
     cpu::rng::Rng,
     trace_hit::{TraceHit, POST_SIM_HITS},
 };
@@ -45,23 +45,18 @@ pub(super) unsafe fn visit_candidates(at: usize, projectiles: &[TraceHit], mut v
 impl PrecisionRun {
     pub(super) fn leave_eggs(&mut self) -> bool { self.egg_generation.take().is_some() }
 
-    pub(super) fn prepare_egg(&mut self, generation: u32, serial: u32, rules: &CoursePrecision) {
+    pub(super) fn prepare_egg(&mut self, generation: u32, serial: u32, rules: &mut super::hitbox_choice::EggRules) {
         if self.egg_generation != Some(generation) {
             self.attempt.start(0, false, 1, 0, |_| unreachable!());
             self.egg_generation = Some(generation);
             self.egg_serial = None;
-            self.options = rules.options;
+            self.options = rules.definition.options;
         }
         if self.egg_serial != Some(serial) {
             self.finish_egg_frame();
             self.impact = None;
             self.egg_serial = Some(serial);
-            let selections = rules.required_hits();
-            self.attempt.ensure_target(0, serial, || {
-                if !rules.options.random || selections.is_empty() { return None; }
-                let picked = selections[self.rng.below(selections.len() as u32) as usize];
-                Some(NumberedRule { key: picked.key, number: picked.number })
-            });
+            self.attempt.assign_egg(serial, &rules.definition, &mut rules.draw, &mut self.rng);
         }
     }
 

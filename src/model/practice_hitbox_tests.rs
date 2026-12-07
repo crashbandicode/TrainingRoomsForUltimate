@@ -110,4 +110,37 @@ fn a_replacement_egg_draws_once_and_keeps_attempt_totals() {
     assert_eq!(run.contact(0, true, []), Verdict::Valid);
     assert_eq!((draws, run.summary()), (2, Summary { valid: 2, wrong: 0 }));
 }
+
+#[test]
+fn quiz_draws_and_expiry() {
+    let rules = CoursePrecision { selections: (1..=3).map(|slot| CourseSelection {
+        key: body(slot).key, number: 10 * u32::from(slot),
+    }).collect(), options: CourseOptions { random: true, ..Default::default() } };
+    for policy in [QuizDraw::Any, QuizDraw::Bag, QuizDraw::Keep] {
+        let mut attempt = Attempt::new(2);
+        attempt.start(0, false, 1, 0, |_| unreachable!());
+        let mut deal = QuizDeal::prepare(policy, 3);
+        let mut rng = Rng::new(0);
+        let mut legacy = rng.clone();
+        let mut kept = None;
+        let mut completed = Vec::new();
+        for serial in 0..48 {
+            attempt.assign_egg(serial, &rules, &mut deal, &mut rng);
+            let asked = attempt.requirement(0).unwrap();
+            let state = rng.clone();
+            attempt.assign_egg(serial, &rules, &mut deal, &mut rng);
+            assert_eq!(rng, state, "two contacts on one egg must not draw twice");
+            assert_eq!(attempt.requirement(0), Some(asked));
+            if policy == QuizDraw::Any { assert_eq!(asked.number, rules.selections[legacy.below(3) as usize].number); }
+            if policy == QuizDraw::Keep { if let Some(previous) = kept { assert_eq!(asked, previous, "expired choice"); } }
+            if serial % 4 == 1 || serial % 4 == 2 { kept = Some(asked); continue; }
+            assert_eq!(attempt.contact(0, true, []), Verdict::Valid);
+            completed.push(asked.number);
+            kept = None;
+        }
+        if policy == QuizDraw::Bag { for cycle in completed.chunks_exact_mut(3) {
+            cycle.sort(); assert_eq!(cycle, [10, 20, 30], "an expiry must not spend a choice");
+        } }
+    }
+}
 }

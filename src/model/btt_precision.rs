@@ -4,6 +4,21 @@ use super::{btt::{CoursePrecision, MAX}, cpu::rng::Rng, eggs, trace_hit::{TraceH
 
 pub const FLASH_TICKS: u32 = 30;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QuizDraw { #[default] Any, Bag, Keep }
+
+/// Index into the latched selection list. A serial is assigned once, by `ensure_target`.
+#[derive(Default)]
+pub struct QuizDeal { pub policy: QuizDraw }
+
+impl QuizDeal {
+    pub fn prepare(policy: QuizDraw, _count: usize) -> Self { Self { policy } }
+
+    fn next(&mut self, count: usize, _broken: bool, rng: &mut Rng) -> usize {
+        rng.below(count as u32) as usize
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NumberedRule {
     pub key: TraceKey,
@@ -203,6 +218,16 @@ impl Attempt {
             part.contacted &= !bit;
             part.last_wrong[index] = f32::NAN;
         }
+    }
+
+    pub fn assign_egg(&mut self, serial: u32, rules: &CoursePrecision, deal: &mut QuizDeal, rng: &mut Rng) {
+        let broken = self.broken & 1 != 0;
+        self.ensure_target(0, serial, || {
+            let choices = rules.required_hits();
+            if !rules.options.random || choices.is_empty() { return None; }
+            let picked = choices[deal.next(choices.len(), broken, rng)];
+            Some(NumberedRule { key: picked.key, number: picked.number })
+        });
     }
 
     /// None permits any approved rule. An unrestricted course approves every

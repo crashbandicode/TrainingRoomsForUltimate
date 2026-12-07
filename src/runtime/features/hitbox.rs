@@ -386,16 +386,16 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
             if let Some((_, body)) = owner { streak.projectile(body, hit.object, || true); }
         }
         let fighter_id = natives::battle_object_id(at);
-        hitbox_choice::with_egg_run(|rules| {
+        hitbox_choice::with_egg_run(|mut rules| {
             let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
             let result = run.pass_contact(pass, |serial, position| {
                 if !tick { return None; }
-                let rules = rules?;
+                let rules = rules.as_deref_mut()?;
                 let tracker = tracker.as_mut()?;
                 tracker.prepare_egg(generation, serial, rules);
                 // A target created inside this pass did not exist when the preceding sample was taken.
                 let articles = if serial == previous_target { (&post_sim[..count], complete) } else { (&[][..], !projectiles) };
-                tracker.egg_frame(at, rules, (rule, aerial), Some(position), articles);
+                tracker.egg_frame(at, &rules.definition, (rule, aerial), Some(position), articles);
                 let contact = tracker.resolve_egg(position);
                 tracker.finish_egg_frame();
                 let (object, depth) = contact?;
@@ -625,6 +625,7 @@ unsafe fn capture_egg_cpu_contact(entry: usize, slot: u8, generation: u32) -> Op
         let rules = rules?;
         let mut live = target_precision::PRECISION.get()?.try_lock()?;
         live.prepare_egg(generation, run.target_id(), rules);
+        let rules = &rules.definition;
         live.begin_native_hit();
         if rules.required_hits().is_empty() {
             let hit = egg_player_body(attacker, p1).and_then(|at| {
@@ -691,16 +692,16 @@ unsafe fn eggs_cpu(
             let position = run.egg_at();
             let projectiles = hitbox_choice::eggs_projectiles();
             let mut post_sim = [TraceHit::EMPTY; trace_hit::POST_SIM_HITS];
-            hitbox_choice::with_egg_run(|rules| {
+            hitbox_choice::with_egg_run(|mut rules| {
                 let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
-                let observed = if let Some(((live, rules), owner)) = tracker.as_mut().zip(rules).zip(natives::module_accessor(0)) {
+                let observed = if let Some(((live, rules), owner)) = tracker.as_mut().zip(rules.as_deref_mut()).zip(natives::module_accessor(0)) {
                     live.prepare_egg(generation, run.target_id(), rules);
                     let (count, complete) = egg_post_sim_attempt().and_then(|attempt| take_btt_projectiles(owner, attempt, &mut post_sim))
                         .unwrap_or((0, !projectiles));
                     let missed = MISSED_CPU_SAMPLE.swap(u64::MAX, Ordering::AcqRel);
                     let lost = missed != u64::MAX && missed >> 32 == u64::from(generation)
                         && trace_tick().wrapping_sub(missed as u32) <= 1;
-                    live.egg_frame(owner, rules, (eggs::ANY, false), None, (&post_sim[..count], complete && !lost));
+                    live.egg_frame(owner, &rules.definition, (eggs::ANY, false), None, (&post_sim[..count], complete && !lost));
                     true
                 } else { false };
                 let moved = run.cpu_pass_contact(damage, stopped, &egg_clearance, recovery, |_| {
