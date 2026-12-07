@@ -5430,7 +5430,7 @@
    "dest": "src/runtime/macros/named_macros.rs",
    "crate": "root",
    "src_sha256": "737474479d5f05b064ab645d850ceb189cad3943097ae4fdb5fc74d2fcda0809",
-   "dest_sha256": "449e1c725011e7625c5e9a8bd7caa2d9fef9cb322fa0cce6568fa84ee45122ac",
+   "dest_sha256": "63171d3b3d67642407de94c5dc3bc6a11b7063501b501e4880e75ed5f9080a0c",
    "edits": [
     {
      "old": "use training_mod_sync::*;",
@@ -6673,6 +6673,11 @@
      "reason": "Keep the retained recording question on the cache-only first-frame path",
      "old": "    lock_write(&RECORDING_FIGHTER).take()\n}\n\nfn recording_drill_question_live(ticket: u64, recheck_file: bool) -> bool {\n    crate::engine::rr_host::drill_question_live(std::path::Path::new(crate::model::storage::ROOT), ticket, recheck_file)\n}\n\nfn retire_stale_recording_drill_question() {\n",
      "new": "    lock_write(&RECORDING_FIGHTER).take()\n}\n\nfn recording_drill_question_live(ticket: u64) -> bool {\n    crate::engine::rr_host::drill_question_live(std::path::Path::new(crate::model::storage::ROOT), ticket)\n}\n\nfn retire_stale_recording_drill_question() {\n"
+    },
+    {
+     "reason": "Keep the worker query revision captured before draining practice retirement",
+     "old": "\n/// The menu worker is the sole publisher. Publish after draining layer events and\n/// after panel mutations, before servicing a potentially blocking native applet.\npub fn publish_queries() {\n    observe_loaded();\n    let (browser_pending, browser_release) = crate::runtime::macros::replay_capture::browser_queries();\n    let clip_previewing = crate::runtime::macros::replay_capture::clip_view().is_some_and(|v| v.playing)\n        || crate::engine::rr_host::preview_away();\n    QUERIES.publish(crate::model::macro_handoff::MacroQueries {\n        session: session_revision(),\n        panel_visible: panel_visible(),\n        clip_foreground: clip_foreground(), naming_pending: naming_pending(),\n        clip_editor_open: crate::runtime::macros::replay_capture::editor_open(),\n",
+     "new": "\n/// The menu worker is the sole publisher. Publish after draining layer events and\n/// after panel mutations, before servicing a potentially blocking native applet.\npub fn publish_queries(session: u64) {\n    observe_loaded();\n    let (browser_pending, browser_release) = crate::runtime::macros::replay_capture::browser_queries();\n    let clip_previewing = crate::runtime::macros::replay_capture::clip_view().is_some_and(|v| v.playing)\n        || crate::engine::rr_host::preview_away();\n    QUERIES.publish(crate::model::macro_handoff::MacroQueries {\n        session,\n        panel_visible: panel_visible(),\n        clip_foreground: clip_foreground(), naming_pending: naming_pending(),\n        clip_editor_open: crate::runtime::macros::replay_capture::editor_open(),\n"
     }
    ]
   },

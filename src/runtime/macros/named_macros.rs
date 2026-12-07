@@ -524,13 +524,13 @@ pub fn hook_queries() -> crate::model::macro_handoff::MacroQueries {
 
 /// The menu worker is the sole publisher. Publish after draining layer events and
 /// after panel mutations, before servicing a potentially blocking native applet.
-pub fn publish_queries() {
+pub fn publish_queries(session: u64) {
     observe_loaded();
     let (browser_pending, browser_release) = crate::runtime::macros::replay_capture::browser_queries();
     let clip_previewing = crate::runtime::macros::replay_capture::clip_view().is_some_and(|v| v.playing)
         || crate::engine::rr_host::preview_away();
     QUERIES.publish(crate::model::macro_handoff::MacroQueries {
-        session: session_revision(),
+        session,
         panel_visible: panel_visible(),
         clip_foreground: clip_foreground(), naming_pending: naming_pending(),
         clip_editor_open: crate::runtime::macros::replay_capture::editor_open(),

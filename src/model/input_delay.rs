@@ -348,7 +348,7 @@ mod tests {
         assert!(macros.contains("let held = (replay_capture::panel_visible() && !replay_capture::fighter_load()) || replay_capture::browser_visible();"));
         assert!(macros.contains("(Owners::REPLAY_EDITOR, held)"));
         assert!(macros.contains("published::INPUT_OWNERS.fetch_or(owner.bits()"));
-        assert!(include_str!("../runtime/macros/port.rs").contains("super::sync_owner();"));
+        assert!(include_str!("../runtime/macros/port.rs").contains("super::sync_owner(origin);"));
         assert!(include_str!("../runtime/features/input_delay.rs").contains("adapter.poll_with(&published::INPUT_OWNERS"));
         let capture = include_str!("../runtime/macros/replay_capture.rs");
         let panel = capture.split("pub fn panel_visible() -> bool").nth(1).unwrap()
