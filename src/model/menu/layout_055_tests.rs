@@ -6,6 +6,53 @@ fn visible(m: &Menu) -> Vec<String> {
 fn presses(m: &mut Menu, keys: &[Button]) { for &key in keys { m.press(key); } }
 
 #[test]
+fn quiz_trial_root_visibility_focus_and_retention() {
+    use Button::{A, Down, Right};
+    for waiting_room in [false, true] {
+        let mut m = Menu::new(Settings::factory(), Env { waiting_room, ..Env::default() });
+        on_list(&mut m, Game::Eggs);
+        m.press(A);
+        let basic = ["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Target flight", "Run settings"];
+        let labels = |m: &Menu| m.sub_rows(table::game_group(Game::Eggs)).map(|r| ROWS[r].title).collect::<Vec<_>>();
+        assert_eq!(labels(&m), basic);
+        focus_btt_subrow(&mut m, "egg_requirement");
+        m.press(Right);
+        assert_eq!(labels(&m), ["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Pin name above P1", "Quiz draw", "Target flight", "Run settings"]);
+        presses(&mut m, &[Down, Right, Down, Right]);
+        assert_eq!(m.help_row().unwrap().title, "Quiz draw");
+        m.put_one_hot("egg_requirement", 2);
+        assert_eq!(m.help_row().unwrap().title, "Hit rule");
+        assert_eq!(labels(&m), basic);
+        m.press(Down);
+        m.put_one_hot("egg_requirement", 1);
+        assert_eq!(m.help_row().unwrap().title, "Target flight");
+        assert_eq!(m.get("eggsercise_quiz_pin"), [0, 1]);
+        assert_eq!(m.get("eggsercise_quiz_draw"), [0, 1, 0]);
+        focus_btt_subrow(&mut m, "eggsercise_quiz_pin");
+        m.press(A);
+        m.put_one_hot("egg_requirement", 0);
+        assert!(matches!(m.screen(), Some(Screen::Rows { .. })));
+        assert_eq!(m.help_row().unwrap().title, "Hit rule");
+    }
+}
+
+#[test]
+fn quiz_trial_names_follow_review_without_requiring_a_trace() {
+    for waiting_room in [false, true] {
+        for trace in [false, true] {
+            let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"key":{"kind":8,"motion":12345,"slot":2,"part":1,"line":26,"ordinal":1},"number":7}]}}}"#).settings;
+            let mut m = Menu::new(settings, Env { waiting_room, btt_trace_available: trace, ..Env::default() });
+            on_list(&mut m, Game::Eggs); m.press(Button::A);
+            focus_btt_subrow(&mut m, "eggsercise_hitboxes"); m.press(Button::A);
+            let mut expected = vec!["Record Trace"];
+            if trace { expected.push("Review Trace"); }
+            expected.extend(["Selected names", "Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
+            assert_eq!(visible(&m), expected);
+        }
+    }
+}
+
+#[test]
 fn review_reset_eggs_hitboxes_and_hit_rule_independently() {
     use Button::{A, B, Down, Right, Up, Y};
     let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"key":{"kind":8,"motion":12345,"slot":2,"part":1,"line":26,"ordinal":1},"number":7}],"options":{"flash":true}}},"defaults_menu":{"eggsercise_precision":{"options":{"random":true}}}}"#).settings;
