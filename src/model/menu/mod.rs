@@ -773,6 +773,10 @@ impl Menu {
     }
 
     fn row_visible(&self, row: &Row) -> bool {
+        if matches!(row.id, "eggsercise_quiz_draw" | "eggsercise_quiz_pin") {
+            return self.hitbox_game() == Game::Eggs && self.egg_rules.options.random;
+        }
+        if row.id == "btt_requirement" && self.hitbox_game() == Game::Eggs { return true; }
         if row.id == super::egg_names::KEY { return self.hitbox_game() == Game::Eggs && !self.egg_rules.selections.is_empty(); }
         match row.vis {
             table::Vis::Trace => self.env.btt_trace_available,
@@ -916,6 +920,21 @@ impl Menu {
         if self.hitbox_options().any_hit { "Any hit" }
         else if self.hitbox_game() == Game::Eggs { self.egg_label.as_str() }
         else { self.env.course_label.as_str() }
+    }
+
+    pub fn empty_egg_quiz(&self) -> bool { self.egg_rules.options.random && self.egg_rules.selections.is_empty() }
+
+    pub fn egg_requirement_help(&self) -> (&'static str, &'static str, &'static str) {
+        let rule = match self.get("eggsercise_break").iter().position(|&b| b == 1) {
+            Some(1) => "Aerials", Some(2) => "Hits of 12%+", _ => "Any attack",
+        };
+        let projectiles = self.get("eggsercise_projectiles").get(1) == Some(&1);
+        let hits = self.egg_rules.required_hits();
+        let tip = if self.egg_rules.selections.is_empty() { "Add choices in Hitboxes › Record Trace." }
+            else if !projectiles && hits.iter().any(|c| super::egg_names::article(c.key)) {
+                "Projectile choices cannot break eggs while projectiles are Off."
+            } else { "Quiz asks for one exact choice. Any hit keeps your choices saved." };
+        (rule, if projectiles { "On" } else { "Off" }, tip)
     }
 
     pub fn egg_name_rows(&self) -> Vec<(super::hitbox_choice::CourseSelection, String)> {
@@ -1150,6 +1169,7 @@ impl Menu {
     /// Shared label resolver for the page value and popup. The second part is a
     /// move qualifier; ordinary dropdowns return an empty second part.
     pub fn dropdown_label(&self, row: usize, option: usize) -> Option<(&'static str, &'static str)> {
+        if ROWS[row].id == "btt_requirement" && self.hitbox_game() == Game::Eggs && option == 1 { return Some(("Quiz", "")); }
         if let Control::Dropdown(labels) = ROWS[row].control {
             labels.get(option).map(|label| (*label, ""))
         } else {

@@ -358,7 +358,9 @@ fn practice_games_share_hitbox_menu_and_route_choices_to_the_owner() {
             let rows: Vec<_> = menu.sub_rows(group).map(|row| ROWS[row].title).collect();
             let mut expected = vec!["Record Trace", "Review Trace"];
             if game == Game::Eggs { expected.push("Selected names"); }
-            expected.extend(["Target requirements", "Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
+            expected.push("Target requirements");
+            if game == Game::Eggs { expected.extend(["Quiz draw", "Pin name above P1"]); }
+            expected.extend(["Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
             assert_eq!(rows, expected);
             focus_btt_subrow(&mut menu, "btt_requirement");
             let requirement = menu.sub_rows(group).find(|&r| ROWS[r].id == "btt_requirement").unwrap();

@@ -285,6 +285,8 @@ pub static DEFS: [Def; COUNT] = [
 
     row!("btt_projectiles", Single, 2, [1]),
     row!("eggsercise_projectiles", Single, 2, [1]),
+    row!("eggsercise_quiz_draw", Single, 3, [0]),
+    row!("eggsercise_quiz_pin", Single, 2, [0]),
     row!("spacing_grader", Single, 2, [1]),
 
     // rc.15 per-game Hit streak: Off / On.
