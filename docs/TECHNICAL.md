@@ -866,7 +866,7 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 | License | [MIT](../LICENSE). |
 | Inspiration | [UltimateTrainingModpack](https://github.com/jugeeya/UltimateTrainingModpack), distributed without a published license. |
 | Clean-room design | Features were specified from observable behavior, independently of upstream code, layouts and artwork. |
-| Dependencies and earlier project code | [Provenance](../PROVENANCE.md) and [carry-over](../CARRY-OVER.md). |
+| Dependencies and earlier project code | [Provenance](../PROVENANCE.md) and [carry-over](provenance/CARRY-OVER.md). |
 
 | Topic | Details |
 | --- | --- |
