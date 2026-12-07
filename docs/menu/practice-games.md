@@ -57,7 +57,7 @@ On Fighters & Stages, A opens game settings.
 
 ### Hitboxes
 
-Open each game’s Hitboxes to edit its choices. **Target requirements** is here in Break the Targets; in Eggs-ercise use **Hit rule** on the game’s first screen.
+Break the Targets keeps **Target requirements** here; Eggs-ercise has **Hit rule** on its first screen.
 
 | Row | Use |
 | --- | --- |
@@ -135,7 +135,7 @@ Keep the CPU off stage, or in the air ([Guard the Edge](../guide/guard-the-edge.
 | Saved set-ups | Opens this game's set-ups on this stage | Load, rename, duplicate or delete; also made from a replay frame. Loading checks the floor. |
 | Save this set-up… | Opens the name keyboard | In all three games: saves the starts, percent and start options. |
 | Session (Juggler: Attempts) | **10**, 20, Free | How many attempts are scored. |
-| <a id="zoom-landing-window"></a>Zoom landing window | 1–30 frames, **10** | Hit or grab Hero during descent or within this many frames of landing. In Guard this appears directly below the fighter picker, only for Zoom. |
+| <a id="zoom-landing-window"></a>Zoom landing window | 1–30 frames, **10**; in Guard, below the fighter picker only for Zoom | Hit or grab Hero during descent or within this many frames after landing. |
 | Guard the Edge: Start conditions ▸ | CPU percent, CPU midair jumps, Under the stage | Loading a set-up updates the summary and the editable rows. |
 | Guard the Edge: CPU percent | 0 to 300%, **100%** | The CPU's damage at the start of each attempt. |
 | Guard the Edge: CPU midair jumps | **Kept**, Used | Used: the CPU starts with every midair jump already spent. |
