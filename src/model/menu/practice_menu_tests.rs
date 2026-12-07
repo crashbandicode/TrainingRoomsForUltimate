@@ -108,7 +108,7 @@ fn bridge_page_list_counts_only_cursor_stops_and_writes_drawn_values() {
 fn bridge_game_lists_match_in_training_and_waiting_rooms() {
     use crate::model::bridge_state::list_view;
     for (game, group, count, want) in [
-        (Game::GuardEdge, table::EDGE, 11, &["Start", "CPU fighter and mode", "Reaction", "Set up…", "Saved set-ups", "Save this set-up…", "Under the stage", "CPU percent", "CPU midair jumps", "Attempts", "Zoom landing window"][..]),
+        (Game::GuardEdge, table::EDGE, 7, &["Start", "CPU fighter and mode", "Set up…", "Saved set-ups", "Save this set-up…", "Session", "Start conditions"][..]),
         (Game::Juggler, table::JUGGLE, 8, &["Start", "CPU fighter and mode", "Reaction", "Set up…", "Saved set-ups", "Save this set-up…", "Attempts", "Zoom landing window"][..]),
     ] {
         for waiting_room in [false, true] {
@@ -131,13 +131,12 @@ fn bridge_game_lists_match_in_training_and_waiting_rooms() {
 
 #[test]
 fn guard_the_edge_lists_its_two_start_options() {
-    assert_eq!(titles(table::EDGE), ["Start", "CPU fighter and mode", "Reaction", "Set up…", "Saved set-ups", "Save this set-up…", "Under the stage", "CPU percent",
-        "CPU midair jumps", "Attempts", "Zoom landing window"]);
-    let under = &ROWS[row("Under the stage", table::EDGE)];
+    assert_eq!(titles(table::EDGE_START), ["CPU percent", "CPU midair jumps", "Under the stage"]);
+    let under = &ROWS[row("Under the stage", table::EDGE_START)];
     assert_eq!(under.id, "edge_under");
     assert!(matches!(under.control, Control::Toggle));
     assert_eq!(under.help, "Off (default): the CPU start must be beside the stage.\nOn: A also takes a point under the stage.");
-    let jumps = &ROWS[row("CPU midair jumps", table::EDGE)];
+    let jumps = &ROWS[row("CPU midair jumps", table::EDGE_START)];
     assert_eq!(jumps.id, "edge_jumps");
     assert!(matches!(jumps.control, Control::Dropdown(["Kept", "Used"])));
     assert_eq!(jumps.help, "Kept (default): the CPU starts with its midair jumps.\nUsed: it starts with every midair jump already spent.");
@@ -154,13 +153,13 @@ fn guard_the_edge_lists_its_two_start_options() {
 fn bridge_dropdown_and_slider_follow_the_active_screen() {
     use crate::model::bridge_state::{list_view, ListView};
     let mut m = opened(Game::GuardEdge);
-    let index = m.sub_rows(table::EDGE).position(|r| ROWS[r].title == "Attempts").unwrap();
+    let index = m.sub_rows(table::EDGE).position(|r| ROWS[r].title == "Session").unwrap();
     for _ in 0..index { m.press(Button::Down); }
     let row = m.sub_rows(table::EDGE).nth(index).unwrap();
     let before = list_view(&m).value;
     m.press(Button::Right);
     let after = list_view(&m).value;
-    assert_eq!((before.as_str(), after.as_str()), ("<  10  >", "<  20  >"));
+    assert_eq!((before.as_str(), after.as_str()), ("<  10 attempts  >", "<  20 attempts  >"));
     let chosen = match m.value(row) { RowValue::Choice(Some(index)) => index, other => panic!("{other:?}") };
     m.press(Button::A);
     let popup = list_view(&m);
@@ -168,9 +167,8 @@ fn bridge_dropdown_and_slider_follow_the_active_screen() {
     assert_eq!((popup.count, popup.index, popup.value.as_str()), (m.option_count(row), Some(chosen), ""));
 
     let mut m = opened(Game::Tech);
-    let slider = m.sub_rows(table::game_group(Game::Tech)).position(|r| ROWS[r].title == "Damage range").unwrap();
-    for _ in 0..slider { m.press(Button::Down); }
-    m.press(Button::A);
+    focus_btt_subrow(&mut m, "tech_launch_settings");
+    presses(&mut m, &[Button::A, Button::A, Button::Down, Button::A]);
     assert!(matches!(m.screen(), Some(Screen::Slider { .. })));
     assert_eq!(m.focus_list(), None);
     assert_eq!(list_view(&m), ListView::default());
@@ -232,15 +230,14 @@ fn guard_the_edge_and_juggler_show_in_a_waiting_room() {
 #[test]
 fn trap_options_list_normal_first() {
     assert_eq!(titles(table::TRAP), [
-        "Start", "CPU fighter and level", "Set up…", "Saved set-ups", "Save this set-up…", "Ledge options", "Ledge Delay",
-        "Fail after", "Round time", "CPU percent", "Attempts",
+        "Start", "CPU level", "Set up…", "Saved set-ups", "Save this set-up…", "Ledge options", "Session", "CPU fighter", "Round rules",
     ]);
     let mut m = opened(Game::LedgeTrap);
     let options = row("Ledge options", table::TRAP);
     let Control::MultiSelect(labels) = ROWS[options].control else { panic!("not a checklist") };
     assert_eq!(labels, ["Neutral Getup", "Roll", "Jump", "Getup Attack"]);
     assert_eq!(m.get("trap_options"), &[1, 1, 1, 1]);
-    let delay = row("Ledge Delay", table::TRAP);
+    let delay = row("Ledge Delay", table::TRAP_RULES);
     assert_eq!(ROWS[delay].id, "ledge_delay");
     m.activate(delay);
     assert!(matches!(m.screen(), Some(Screen::Delay { .. })));
@@ -312,14 +309,9 @@ fn a_game_row_opens_its_sub_screen_on_start() {
 /// Today's rows of each game, labels, controls and order, from `c212bc50`'s table: Start, then these.
 #[test]
 fn each_sub_screen_has_start_first_then_todays_rows() {
-    let eggs = ["Start", "Eggs-ercise", "Breaks on", "Hitboxes", "Target", "Target speed", "Spawn area", "Off-stage zone…", "Moving paths", "Target expiry", "Hit streak", "CPU during a game"];
+    let eggs = ["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Target flight", "Run settings"];
     let btt = ["Start", "Place targets", "Paths", "Hitboxes", "Saved layouts", "Run settings"];
-    let tech = [
-        "Start", "Tech practice", "Tech wizard", "Surface", "Tech point", "Damage", "Damage range", "Launch speed",
-        "Launch speed range", "Hit damage", "Hit damage range", "Angle", "Angle range", "Start position", "Start range",
-        "Time to contact", "Time range", "DI", "DI direction", "Facing", "Delay before launch", "Delay range", "Camera",
-        "Skip wizard preview",
-    ];
+    let tech = ["Start", "Session", "Set up…", "Surface", "Tech point", "Launch settings", "Attempt settings"];
     for (game, want) in [(Game::Eggs, &eggs[..]), (Game::Btt, &btt[..]), (Game::Tech, &tech[..])] {
         let group = table::game_group(game);
         assert_eq!(titles(group), want, "{game:?}");
@@ -357,18 +349,22 @@ fn practice_games_share_hitbox_menu_and_route_choices_to_the_owner() {
             assert_eq!(*group_seen.get_or_insert(group), group, "one shared page");
             assert!(frame(&menu).crumb.string_lossy().ends_with(&format!("{}  >  Hitboxes", game.title())));
             let rows: Vec<_> = menu.sub_rows(group).map(|row| ROWS[row].title).collect();
-            assert_eq!(rows, ["Record Trace", "Review Trace", "Target requirements", "Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
-            focus_btt_subrow(&mut menu, "btt_requirement");
-            let requirement = menu.sub_rows(group).find(|&r| ROWS[r].id == "btt_requirement").unwrap();
             if game == Game::Eggs {
+                assert_eq!(rows, ["Record Trace", "Review Trace", "Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
                 assert!(menu.hitbox_label().starts_with("#7"));
-                assert_eq!(menu.value(requirement), RowValue::Choice(Some(1)));
+                menu.press(Button::B);
+                menu.press(Button::Down);
+                assert_eq!(menu.help_row().unwrap().title, "Hit rule");
+                assert_eq!(crate::model::bridge_state::list_view(&menu).value, "<  Quiz  >");
                 menu.press(Button::Right);
                 assert_eq!(menu.hitbox_label(), "Any hit");
                 assert!(menu.settings().menu.egg_precision().options.any_hit);
                 assert_eq!(menu.settings().menu.egg_precision().selections[0].number, 7);
                 assert!(menu.outbox().course_options.is_none());
+                presses(&mut menu, &[Button::Up, Button::A]);
             } else {
+                assert_eq!(rows, ["Record Trace", "Review Trace", "Target requirements", "Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
+                let requirement = menu.sub_rows(group).find(|&r| ROWS[r].id == "btt_requirement").unwrap();
                 assert_eq!(menu.value(requirement), RowValue::Choice(Some(0)));
                 assert!(!menu.hitbox_label().contains("#7"));
             }
@@ -725,8 +721,8 @@ fn a_refused_start_ends_the_game_so_the_menu_reads_start() {
 
 #[test]
 fn mode_rows_have_no_off_and_a_stored_off_reads_as_the_first_mode() {
-    let eggs = row("Eggs-ercise", table::game_group(Game::Eggs));
-    let tech = row("Tech practice", table::game_group(Game::Tech));
+    let eggs = row("Session", table::game_group(Game::Eggs));
+    let tech = row("Session", table::game_group(Game::Tech));
     assert!(matches!(ROWS[eggs].control, Control::Dropdown(["1 minute", "10 targets", "20 targets", "Free practice"])));
     assert!(matches!(ROWS[tech].control, Control::Dropdown(["20 attempts", "10 attempts", "1 minute", "3 minutes", "Free practice"])));
     let mut m = menu();
@@ -761,7 +757,7 @@ fn mode_rows_have_no_off_and_a_stored_off_reads_as_the_first_mode() {
 
 #[test]
 fn cpu_during_a_game_is_one_setting_in_two_screens() {
-    let (in_eggs, in_btt) = (row("CPU during a game", table::game_group(Game::Eggs)), row("CPU during a game", table::BTT_RUN));
+    let (in_eggs, in_btt) = (row("CPU during a game", table::EGG_RUN), row("CPU during a game", table::BTT_RUN));
     assert_eq!((ROWS[in_eggs].id, ROWS[in_btt].id), ("practice_cpu", "practice_cpu"));
     let mut m = menu();
     m.cycle(in_eggs, true);
@@ -799,13 +795,13 @@ fn an_old_settings_file_loads_without_loss() {
     // The menu shows the stored modes: 10 targets and 3 minutes; nothing is running.
     let m = Menu::new(s.clone(), Env::default());
     assert_eq!(m.page(), Page::FightersStages);
-    assert_eq!(m.value(row("Eggs-ercise", table::game_group(Game::Eggs))), RowValue::Choice(Some(1)));
-    assert_eq!(m.value(row("Tech practice", table::game_group(Game::Tech))), RowValue::Choice(Some(3)));
+    assert_eq!(m.value(row("Session", table::game_group(Game::Eggs))), RowValue::Choice(Some(1)));
+    assert_eq!(m.value(row("Session", table::game_group(Game::Tech))), RowValue::Choice(Some(3)));
     assert_eq!(m.running(), None);
     // A file's Off reads as the first mode, and the runtime runs it as that mode.
     let off = settings::parse(r#"{"menu": {"eggsercise": [1,0,0,0,0], "tech_practice": [1,0,0,0,0,0]}}"#).settings;
     let m = Menu::new(off, Env::default());
-    assert_eq!(m.value(row("Eggs-ercise", table::game_group(Game::Eggs))), RowValue::Choice(Some(0)));
+    assert_eq!(m.value(row("Session", table::game_group(Game::Eggs))), RowValue::Choice(Some(0)));
     assert_eq!(crate::model::practice_games::effective(Game::Eggs, 0, Some(Game::Eggs)), 1);
 }
 
@@ -825,7 +821,7 @@ fn legacy_spawn_area_preserves_menu_and_defaults() {
 #[test]
 fn spawn_area_checklist_preserves_independent_bits() {
     let mut m = opened(Game::Eggs);
-    let area = row("Spawn area", table::game_group(Game::Eggs));
+    let area = row("Spawn area", table::EGG_FLIGHT);
     m.activate(area);
     assert_eq!(m.screen(), Some(&Screen::Checklist { row: area, cursor: 0 }));
     assert_eq!(m.get("eggsercise_area"), &[1, 0, 0]);
@@ -845,7 +841,7 @@ fn spawn_area_checklist_preserves_independent_bits() {
 #[test]
 fn offstage_zone_is_a_menu_action_and_does_not_start_eggs() {
     let mut m = opened(Game::Eggs);
-    let zone = row("Off-stage zone…", table::game_group(Game::Eggs));
+    let zone = row("Off-stage zone…", table::EGG_FLIGHT);
     m.activate(zone);
     assert!(m.is_closed());
     let outbox = m.take_outbox();
@@ -856,8 +852,8 @@ fn offstage_zone_is_a_menu_action_and_does_not_start_eggs() {
 #[test]
 fn moving_paths_checklist_and_expiry_options_save_independently() {
     let mut m = opened(Game::Eggs);
-    let paths = row("Moving paths", table::game_group(Game::Eggs));
-    let expiry = row("Target expiry", table::game_group(Game::Eggs));
+    let paths = row("Moving paths", table::EGG_FLIGHT);
+    let expiry = row("Target expiry", table::EGG_FLIGHT);
     let Control::MultiSelect(labels) = table::ROWS[paths].control else {
         panic!("the paths row should be a checklist");
     };
@@ -986,7 +982,7 @@ fn sub_screen_keys_match_the_page() {
     let mut m = opened(Game::Eggs);
     // Up from Start wraps to the last row; Down comes back.
     m.press(Button::Up);
-    assert_eq!(m.help_row().map(|r| r.title), Some("CPU during a game"));
+    assert_eq!(m.help_row().map(|r| r.title), Some("Run settings"));
     m.press(Button::Down);
     m.press(Button::Down);
     m.press(Button::Down);
@@ -1005,19 +1001,18 @@ fn sub_screen_keys_match_the_page() {
     assert!(frame(&m).crumb.string_lossy().ends_with("Eggs-ercise  >  Breaks on"), "{:?}", frame(&m).crumb);
     m.press(Button::B);
     assert!(matches!(m.screen(), Some(Screen::Rows { cursor: 2, .. })));
-    // ZL + Up / Down jump a window in the long Tech screen.
+    // A jump stops at the last row of this short screen, then wraps.
     let mut m = opened(Game::Tech);
     assert!(m.takes_jumps());
     m.press(Button::JumpDown);
-    assert!(matches!(m.screen(), Some(Screen::Rows { cursor: 12, .. })));
-    assert_eq!(frame(&m).row_count as usize, crate::model::panes::ROWS, "the long screen scrolls in one window");
+    assert!(matches!(m.screen(), Some(Screen::Rows { cursor: 6, .. })));
     m.press(Button::JumpDown);
-    assert!(matches!(m.screen(), Some(Screen::Rows { cursor: 23, .. })), "the window stops on the last row");
-    m.press(Button::JumpDown);
-    assert!(matches!(m.screen(), Some(Screen::Rows { cursor: 0, .. })), "then wraps to the first");
+    assert!(matches!(m.screen(), Some(Screen::Rows { cursor: 0, .. })));
     // A greyed row says why.
     let mut m = running(Game::Btt);
     on_list(&mut m, Game::Eggs);
+    m.press(Button::A);
+    focus_btt_subrow(&mut m, "egg_flight");
     m.press(Button::A);
     focus_btt_subrow(&mut m, "eggsercise_speed");
     assert_eq!(frame(&m).help[1].string_lossy(), "Targets stay still");
@@ -1324,7 +1319,7 @@ fn case_table() {
 #[test]
 fn grey_rules_read_the_running_game() {
     let speed = row("Target speed", table::game_group(Game::Eggs));
-    let cpu = [row("CPU during a game", table::game_group(Game::Eggs)), row("CPU during a game", table::BTT_RUN)];
+    let cpu = [row("CPU during a game", table::EGG_RUN), row("CPU during a game", table::BTT_RUN)];
     let mut m = menu();
     // The rows of other games no longer grey anything.
     m.put("btt", &[0, 1]);

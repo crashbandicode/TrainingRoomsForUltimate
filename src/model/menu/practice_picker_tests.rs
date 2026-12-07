@@ -143,7 +143,7 @@ fn practice_cpu_picker_restores_the_committed_form_after_reboot() {
         let mut editor = open(&mut menu, editor_kind, use_);
         editor.apply(&mut menu, cell, Button::X);
         editor.apply(&mut menu, cell, Button::A);
-        assert_eq!(menu.practice_cpu_popup(), Some(cell));
+        assert_eq!(menu.practice_cpu_popup(), (game != Drill::LedgeTrap).then_some(cell));
 
         let mut rebooted = Menu::new(parse(&menu.settings().to_json()).settings, Env::default());
         let editor = open(&mut rebooted, editor_kind, use_);

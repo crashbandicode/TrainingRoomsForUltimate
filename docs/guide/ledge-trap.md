@@ -27,7 +27,7 @@
 |---|---|
 | Kept off · KO | The CPU is KO'd after it was hit or grabbed. [A getup caught](../media/tut-ledge-trap-catch.mp4) |
 | Kept off · time | **Round time** runs out before a KO or On stage. |
-| On stage | The CPU's standing time within your floor's ends reaches **Fail after**. |
+| On stage | The CPU's standing time within your floor's ends reaches **Time allowed on stage**. |
 | P1 KO | You are KO'd before the CPU is. |
 | Unresolved | The CPU is KO'd untouched. |
 | Unresolved after 2 seconds | Since release, the CPU hasn't touched ground, hung, been hit or been grabbed. |
@@ -36,13 +36,13 @@
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ceaa2531e8c3fbebeee94cbb3ef967b73c7d4059" autoplay muted loop playsinline controls></video>
 
-*Fail after and Round time, changed with Left and Right.* [Open the clip](../media/tut-ledge-trap-timers.mp4)
+*The earlier menu called Time allowed on stage “Fail after”. Both timers are now under Round rules.* [Open the clip](../media/tut-ledge-trap-timers.mp4)
 
 | Timer | Values (default in bold) | What it does |
 |---|---|---|
-| Fail after | **2.0 s**, 2.5 s, 3.0 s | How long the CPU may stand within your floor's ends. |
-| Fail after, paused | | Within the floor's ends: airborne, hitlag, hitstun or down after a hit. |
-| Fail after, reset | | A grab, a ledge hang, or going beyond the floor's ends restarts it. |
+| Time allowed on stage | **2.0 s**, 2.5 s, 3.0 s | How long the CPU may stand within your floor's ends. |
+| Standing timer, paused | | Within the floor's ends: airborne, hitlag, hitstun or down after a hit. |
+| Standing timer, reset | | A grab, a ledge hang, or going beyond the floor's ends restarts it. |
 | Round time | 20 s, **30 s**, 60 s, Until KO | When it ends, the round counts as kept off. |
 | The hang | | Once caught, the CPU stays hanging through Set up… and Ready. |
 
@@ -55,10 +55,11 @@
 | Setting | Values (default in bold) | What it does |
 |---|---|---|
 | Ledge options | **Neutral Getup, Roll, Jump, Getup Attack** | Random among ticked options. With none ticked, all four are available. |
-| Ledge Delay | 0 to 300 frames in steps of 10, **no wait** | Frames before the option; shared with [CPU → Ledge Delay](../menu/cpu.md#ledge-delay). |
-| CPU percent | 0 to 300%, **60%** | The CPU's damage at the start of each attempt. |
-| Attempts | **10**, 20, Free | How many attempts are scored; Unresolved ones aren't counted. |
-| CPU fighter and level | **Current CPU**, or a fighter; level 1 to **9** | X changes the level in the fighter popup. |
+| Round rules → Ledge Delay | 0 to 300 frames in steps of 10, **no wait** | Frames before the option; shared with [CPU → Ledge Delay](../menu/cpu.md#ledge-delay). |
+| Round rules → CPU percent | 0 to 300%, **60%** | The CPU's damage at the start of each attempt. |
+| Session | **10 attempts**, 20 attempts, Free practice | How many attempts are scored; Unresolved ones aren't counted. |
+| CPU level | 1 to **9** | Press Left/Right below Start, or A to open the level list. |
+| CPU fighter | **Current CPU**, or a fighter | X previews forms. A selects the highlighted portrait. |
 
 ## Good to know
 

@@ -1,5 +1,9 @@
 # Decisions for the operator
 
+## Four practice menus (2026-12-07, layout choice 1A)
+
+This reverses the **labels and order** part of the 2026-11-18 rc.15 practice-menu decision for Eggs-ercise, Ledge Trap, Tech practice and Guard the Edge. Q1–Q4 still govern Start/Stop, storage, shared settings and opening focus. Each game now describes its own goal as Session. Trap has a direct level dropdown and a portrait-only fighter pick. Guard keeps the mode popup and shows the corresponding Reaction or Zoom field. Tech groups its seven launch parameters, retaining their stored endpoints. Eggs keeps Hitboxes after Breaks on, as decided on 2026-12-04; Hit rule moves to the root and the random requirement is called Quiz. The 2026-11-28 adjacent set-up actions, count-free file rows and named file formats stand. Controls follow MENU-DRAFT §2.
+
 ## Eggs-ercise hitbox selection (2026-12-04)
 
 The operator requested specific move parts for Eggs-ercise and assigned the change to v0.5.1. The pre-release design uses the same trace recorder, editor, selected list, contact rules and precision display as Break the Targets. Each game's settings identify its own selections.

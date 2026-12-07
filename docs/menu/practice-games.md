@@ -12,9 +12,15 @@ On Fighters & Stages, A opens game settings.
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
 | Start, Stop | | Starts and closes the menu. [A target hit](../media/tut-eggs-hit.mp4) |
-| Eggs-ercise | **1 minute**, 10 targets, 20 targets, Free practice | Goal or time limit. |
+| Session | **1 minute**, 10 targets, 20 targets, Free practice | Goal or time limit. |
 | Breaks on | **Any attack**, Aerials, Hits of 12%+ | Filters attacks. |
 | Hitboxes ▸ |  | [Choose the move parts that count](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
+| Hit rule | **Any selected**, Quiz, Any hit | Quiz asks for one selected part. Any hit keeps the choices for later. |
+| Target flight ▸ | Target and speed summary | Target, Target speed, Spawn area, Off-stage zone (with Off stage checked), Moving paths and Target expiry. |
+| Run settings ▸ | | Hit streak and CPU during a game. |
+
+| Group setting | Values (default bold) | Use |
+| --- | --- | --- |
 | Target | **Disc**, CPU | CPU flies like a disc. [Hide CPU](cpu.md#hide-cpu) substitutes a disc. |
 | Target speed | **Normal**, Slow, Fast | Slow is ½×. Fast is 1½×. |
 | Spawn area | **In view**, Whole stage, Off stage | Equal chance per checked area. |
@@ -83,24 +89,32 @@ Purple-banded targets with dark rings restart the course when broken.
 
 *A tech lands and is graded Perfect.* [Open the clip](../media/tut-tech-lands.mp4)
 
-Tech a launch at a chosen or random surface; Set uses the low end of a range ([guide](../guide/tech-practice.md)).
+Tech a launch at a chosen or random surface ([guide](../guide/tech-practice.md)).
 
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
 | Start, Stop | | Start launches practice. Tech wizard and Tech point open separate setup views. |
-| Tech practice | **20 attempts**, 10 attempts, 1 minute, 3 minutes, Free practice | How long a session lasts. |
-| Tech wizard | Opens the wizard | Choose a spot, angle, start distance and hit. |
+| Session | **20 attempts**, 10 attempts, 1 minute, 3 minutes, Free practice | How long a session lasts. |
+| Set up… | Tech wizard | Choose a spot, angle, start distance and hit. |
 | Surface | **Any**, Floor, Wall, Ceiling (underside), Chosen point | Where each launch is aimed. |
 | Tech point | Opens the crosshair | Stick moves, A sets the point, X starts. |
-| Damage, Damage range | **Set**, Random; 0 to 150% by 5, **60%** | Your percent before the hit. |
-| Launch speed, its range | **Set**, Random; knockback 80 to 250 by 10, **100** | The launch's strength. |
-| Hit damage, its range | **Set**, Random; 1 to 30%, **12%** | The percent the hit adds. It also sets the freeze. |
-| Angle, Angle range | **Auto (approximate)**, Set, Random; **0 to 355°**, steps of 5° | World launch angle: right is 0°, up is 90°. |
-| Start position, Start range | **Auto (approximate)**, Set, Random; -120 to 120 units, **-40 to 40** | Your start offset from the point. |
-| Time to contact, Time range | Set, **Random**; 10 to 60 frames, **20 to 40** | With Auto start, knockback limits the random draw: 20–38 frames at factory settings. |
-| DI, DI direction | **Off**, Player, Set, Random; a direction, **Neutral** | Off is neutral. Player reads your stick. |
+| Launch settings ▸ | Starting percent and knockback summary | Open a parameter: **Mode**, then **Value** (Set) or **Range** (Random). Auto keeps the saved endpoints hidden. |
+| Attempt settings ▸ | DI and camera summary | DI, DI direction (when Set), Facing, Camera and Skip wizard preview. |
+
+| Launch setting | Values (default bold) | Use |
+| --- | --- | --- |
+| Starting percent | **Set**, Random; 0 to 150% by 5, **60%** | Your percent before the hit. |
+| Knockback | **Set**, Random; 80 to 250 KB by 10, **100 KB** | The launch's strength. |
+| Hit damage | **Set**, Random; 1 to 30%, **12%** | The percent the hit adds. It also sets the freeze. |
+| Angle | **Auto (approximate)**, Set, Random; **0 to 355°**, steps of 5° | World launch angle: right is 0°, up is 90°. |
+| Start position | **Auto (approximate)**, Set, Random; -120 to 120 units, **-40 to 40** | Your start offset from the point. |
+| Time to contact | Set, **Random**; 10 to 60 frames, **20 to 40** | With Auto start, knockback limits the random draw: 20–38 frames at factory settings. |
+| Delay before launch | **Set**, Random; 10 to 90 frames, **30** | The wait at the start. Player 1 is held meanwhile. |
+
+| Attempt setting | Values (default bold) | Use |
+| --- | --- | --- |
+| DI, DI direction | **Off**, Player, Set, Random; a direction, **Neutral** | Off is neutral. Player reads your stick. Set shows the direction grid. |
 | Facing | **Toward the point**, Left, Right, Random | Which way you face at the start. |
-| Delay before launch, Delay range | **Set**, Random; 10 to 90 frames, **30** | The wait at the start. Player 1 is held meanwhile. |
 | Camera | **Follow**, Whole stage | Follow the attempt, or frame the whole stage. |
 | Skip wizard preview | On, **Off** | On: A after Hit starts at once, without the Preview step. |
 
@@ -133,16 +147,20 @@ Keep the CPU off stage, or in the air ([Guard the Edge](../guide/guard-the-edge.
 | --- | --- | --- |
 | <a id="guard-the-edge"></a><a id="juggler"></a>Start, Stop | | Reuses your set-up on the floor it was made on. Otherwise the set-up opens. |
 | CPU fighter and mode | **Current CPU**, or a fighter; **CPU 9**, CPU 1 to 8, Perfect, Hero's Zoom | The CPU's fighter and how it recovers or escapes. |
-| Reaction | Frame-perfect, **Human 12 f**, Custom 1 to 30 frames | The CPU's reaction delay. Greyed unless the mode is Perfect. |
+| Reaction | Frame-perfect, **Human 12 f**, Custom 1 to 30 frames | In Guard the Edge, shown for Perfect; in Juggler, grey outside Perfect. |
 | Set up… ([Clip](../media/tut-place-crosshair.mp4)) | Opens the set-up | Place the CPU first, then yourself. [Juggler](../guide/juggler.md) also asks for CPU percent. |
 | Saved set-ups | Opens this game's set-ups on this stage | Load, rename, duplicate or delete; also made from a replay frame. Loading checks the floor. |
 | Save this set-up… | Opens the name keyboard | In all three games: saves the starts, percent and start options. |
-| Attempts | **10**, 20, Free | How many attempts are scored. |
-| <a id="zoom-landing-window"></a>Zoom landing window | 1 to 30 frames, **10** | Hit or grab Hero during descent or within this many frames after touchdown. |
+| Session (Juggler: Attempts) | **10**, 20, Free | How many attempts are scored. |
+| <a id="zoom-landing-window"></a>Zoom landing window | 1 to 30 frames, **10** | Hit or grab Hero during descent or within this many frames after touchdown. In Guard the Edge this row appears below the picker in Hero’s Zoom mode. |
+| Guard the Edge: Start conditions ▸ | CPU percent, CPU midair jumps, Under the stage | Loading a set-up updates the summary and the editable rows. |
 | Guard the Edge: Under the stage | On, **Off** | On: the CPU's start may be under the stage. |
 | Guard the Edge: CPU percent | 0 to 300%, **100%** | The CPU's damage at the start of each attempt. |
 | Guard the Edge: CPU midair jumps | **Kept**, Used | Used: the CPU starts with every midair jump already spent. |
-| <a id="ledge-trap"></a>Ledge Trap | A practice game | The CPU takes ledge options; keep it off stage. |
+
+## Ledge Trap
+
+Below Start, change **CPU level** with Left/Right or open its list with A. **Set up…**, **Saved set-ups** and **Save this set-up…** stay together. Choose the CPU’s **Ledge options**, set the **Session** goal, or open **CPU fighter** (X previews forms; A picks). **Round rules** holds CPU percent, Ledge Delay, Time allowed on stage and Round time. See [Ledge Trap](../guide/ledge-trap.md) for the timer and scoring rules.
 
 ## Good to know
 

@@ -15,12 +15,10 @@ fn tech_rows_follow_break_the_targets() {
     assert_eq!(ROWS[start + 2].id, "tech_wizard");
     let group = &GROUPS[usize::from(ROWS[start].group)];
     assert_eq!((group.title, group.page, group.sub), ("Tech practice", Page::FightersStages, true));
-    let expected = ["tech_surface", "tech_point", "tech_damage", "tech_damage_range", "tech_speed", "tech_speed_range", "tech_hit_damage", "tech_hit_damage_range", "tech_angle", "tech_angle_range", "tech_start", "tech_start_range", "tech_time", "tech_time_range", "tech_di", "tech_di_direction", "tech_facing", "tech_delay", "tech_delay_range", "tech_camera", "tech_wizard_skip"];
-    let end = start + 3 + expected.len();
-    assert_eq!(&ROWS[start + 3..end].iter().map(|r| r.id).collect::<Vec<_>>(), &expected);
-    for r in &ROWS[start..end] { assert!(r.help.contains('\n') && r.group == ROWS[start].group); }
-    // Mash out's sub-screen follows (rc15/mashout-int): Start, then the fighter grid picker (rc15/mashout-grid-picker).
-    let mash: Vec<_> = ROWS[end..].iter().take_while(|r| r.group == table::game_group(Game::Mashout)).map(|r| (r.title, r.id)).collect();
+    assert_eq!(ROWS.iter().filter(|r| r.group == ROWS[start].group).map(|r| r.id).collect::<Vec<_>>(),
+        ["", "tech_practice", "tech_wizard", "tech_surface", "tech_point", "tech_launch_settings", "tech_attempt_settings"]);
+    assert!(ROWS.iter().filter(|r| r.group == ROWS[start].group).all(|r| r.help.contains('\n')));
+    let mash: Vec<_> = ROWS.iter().filter(|r| r.group == table::game_group(Game::Mashout)).map(|r| (r.title, r.id)).collect();
     assert_eq!(mash, [("Start", ""), ("Fighter and move", "")]);
 }
 
@@ -175,7 +173,7 @@ fn tech_file_conflicts_load_as_they_are() {
 #[test]
 fn tech_slider_edits_and_draws_public_units() {
     let mut m=menu();
-    m.put("tech_start", &[0,1,0]);
+    m.put("tech_start", &[0,0,1]);
     m.put("tech_start_range", &[0,240]);
     m.activate(row("tech_start_range"));
     m.press(Button::Down);

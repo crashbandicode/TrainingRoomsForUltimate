@@ -10,7 +10,7 @@ impl Menu {
 
     pub fn egg_choice_count(&self) -> usize { self.egg_rules.selections.len() }
 
-    fn practice_visible(&self, row: &Row) -> bool {
+    pub(super) fn practice_visible(&self, row: &Row) -> bool {
         match row.id {
             "edge_reaction" => self.practice_cpu_pick(Drill::GuardEdge).mode() == cpu_picker::Mode::Perfect,
             "edge_zoom_window" => matches!(self.practice_cpu_pick(Drill::GuardEdge).mode(), cpu_picker::Mode::Drill(cpu_picker::DrillId::Zoom)),
@@ -22,7 +22,7 @@ impl Menu {
         }
     }
 
-    fn row_position(&self, group: u8, row: usize) -> (usize, bool) {
+    pub(super) fn row_position(&self, group: u8, row: usize) -> (usize, bool) {
         if let Some(cursor) = self.sub_rows(group).position(|r| r == row) { return (cursor, true); }
         let controller = match ROWS[row].id {
             "edge_reaction" | "edge_zoom_window" => "edge_difficulty",
@@ -33,7 +33,7 @@ impl Menu {
         (self.sub_rows(group).position(|r| ROWS[r].id == controller).unwrap_or(0), false)
     }
 
-    fn changing_layout(&self, id: &str) -> Option<(usize, usize)> {
+    pub(super) fn changing_layout(&self, id: &str) -> Option<(usize, usize)> {
         self.stack.iter().enumerate().rev().find_map(|(at, screen)| {
             let Screen::Rows { group, cursor } = *screen else { return None };
             let changes = match group {
@@ -47,7 +47,7 @@ impl Menu {
         })
     }
 
-    fn restore_layout_focus(&mut self, focus: Option<(usize, usize)>) {
+    pub(super) fn restore_layout_focus(&mut self, focus: Option<(usize, usize)>) {
         if let Some((at, row)) = focus {
             let group = ROWS[row].group;
             let (cursor, retained) = self.row_position(group, row);

@@ -774,7 +774,7 @@ pub static ROWS: [Row; 219] = [
       "Frames after touchdown that still count as a Zoom win. Hero starts each Zoom with enough MP."),
     r(TRAP, "Start", "", Control::Start(Game::LedgeTrap),
       "Starts with the last setup for this stage or opens the wizard.\nWhile it runs, this row reads Stop."),
-    r(TRAP, "CPU level", "trap_cpu_level", Control::Number { first: 1, step: 1 },
+    r(TRAP, "CPU level", "trap_cpu_level", Control::Dropdown(&["1", "2", "3", "4", "5", "6", "7", "8", "9"]),
       "Choose the stock CPU level, from 1 to 9.\nLeft or Right changes it; A opens the level list."),
     r(TRAP, "Set up…", "", Control::Editor(Editor::EdgeJuggleSetup(Game::LedgeTrap)),
       "Pick the CPU's ledge, then your own start, then preview both.\nOn the ledge page, Y takes the other ledge."),
