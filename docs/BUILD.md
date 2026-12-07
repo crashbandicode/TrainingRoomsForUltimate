@@ -66,7 +66,8 @@ After the remote gate collects both NROs, check them before using either file:
 python3 -I tools/nro_path_check.py <release.nro> <diagnostic.nro>
 ```
 
-A build-machine path fails this check. The host suite exercises the failure with seeded paths.
+The checker scans the whole file for build-machine paths and requires a readable Rust source path in the NRO's
+read-only segment. The host suite tests both checks with small fixtures.
 
 ### Match the Linux release on native Windows
 

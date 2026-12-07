@@ -6939,16 +6939,38 @@ history.
 Comments in `Cargo.toml`, the source, the tests and the tools that say "CARRY-OVER.md" or "MENU-DRAFT.md" name
 the moved files; only their folder changed. Earlier sections of this page that name the files without a link were left as written.
 
+## Release files rebuilt at the new commits (operator, 2026-12-07)
+
+Removing the handoff notes gave every commit a new id, so the menu footer of each published file named a commit that
+no longer exists. The operator chose to rebuild the release files. On 2026-12-07 all 18 releases were rebuilt at their
+new commits and the files on both release pages were replaced. No source file differs.
+
+- **What changed in a file:** the commit id, and what follows from it. The build stores the eight-character id among
+  other eight-byte constants in an order that depends on its value, so a new id lands at another place, the constants
+  between the two places sit eight bytes away, and each instruction or pointer that addresses them changes by exactly
+  that. A checker had to explain every differing byte or the release was refused. v0.5.4: 1,939 bytes, all explained.
+- **The five earliest releases** (v0.1.0 and v0.2.0-rc.1 to rc.3.1) hold no commit id. Their rebuilt files are
+  byte-identical to the published ones, which stay; only the manifest and the release text name the new commit.
+- **Build host:** v0.5.3, v0.5.1, v0.5.0, v0.4.1 and v0.4.0 were first built on the Windows host. A release file
+  embeds the source paths of the machine that built it, so those five were rebuilt on the same host; a Linux build of
+  them is about 2.5 KB larger. The other releases were built on Linux.
+- **v0.5.4:** the rebuilt file is `6cb4988555d4c28e7abac41c119bff182c381d0359c4e3dcd6beac090791d194` (5,939,200 B),
+  footer `0.5.4 · release 1e571152`. It was booted once in Eden with the full card lineup. The Switch card still holds
+  the file the operator tested on 2026-12-06 (`bb7bb3b7…`, footer `0.5.4 · release d2424726`): the same code, built
+  from the same sources under the old commit id.
+- **Follow-up ordered by the operator:** a build setting that keeps the build machine's paths out of the file, so any
+  host builds the same file. It ships with the next release.
 
 ## Build-machine paths in Switch artifacts (operator, 2026-12-07)
 
 Published files embedded the build host's standard-library and registry locations. The operator said "add the path
 remap setting". Both Switch builds use Cargo's release path trimming so a panic location keeps its source file.
 
-The Yoga and Ally probes had the same commit and each produced a 5,935,104-byte release file with zero build-user
-name matches. The standard-library, registry and project paths on the Ally still used backslashes. The two files had
-different SHA-256 digests. See the [artifact path check](BUILD.md#source-paths-in-switch-artifacts).
-
+At commit `05f9c041` the Yoga and XPS release files were byte-identical. Both were 5,935,104 bytes, 4,096 bytes
+smaller than the XPS build with path trimming turned off. The three release files and the Yoga diagnostic file
+contained no build username. The Ally release had the same size but used backslashes in its source paths.
+Its code, read-only data and writable data also differed byte for byte from the Linux releases. The comparison
+did not establish what caused all of those differences. See the [artifact path check](BUILD.md#source-paths-in-switch-artifacts).
 
 ## Native Windows release matching (operator, 2026-12-07)
 
