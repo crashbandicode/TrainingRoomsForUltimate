@@ -10,10 +10,12 @@ mod model {
         }
     }
     pub mod input_delay {
-        pub struct Owners;
+        pub struct Owners(u8);
         impl Owners {
-            pub const MENU: Self = Self;
-            pub fn bits(self) -> u8 { 1 }
+            pub const MENU: Self = Self(1);
+            pub const REPLAY_EDITOR: Self = Self(8);
+            pub const REPLAY_LOADING: Self = Self(32);
+            pub fn bits(self) -> u8 { self.0 }
         }
     }
     pub mod chords {
@@ -44,13 +46,23 @@ mod model {
 }
 
 mod runtime {
-    pub mod scene { pub use crate::model::scene::session::PRACTICE; }
+    pub mod scene { pub use crate::model::scene::session::{Session, PRACTICE}; }
     pub mod published {
         use std::sync::atomic::AtomicU8;
         pub static INPUT_OWNERS: AtomicU8 = AtomicU8::new(0);
     }
     pub mod features {
         pub mod input_delay { pub fn retire_native_pause() {} }
+    }
+    pub mod macros {
+        use super::published;
+        mod replay_capture {
+            pub fn panel_visible() -> bool { true }
+            pub fn fighter_load() -> bool { false }
+            pub fn browser_visible() -> bool { false }
+            pub fn loading() -> bool { false }
+        }
+        // CLIP_OWNER
     }
     pub mod ui {
         use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -136,6 +148,29 @@ fn a_worker_finishing_a_popup_poll_cannot_repossess_the_new_practice() {
 #[test]
 fn a_worker_finishing_a_clip_frame_cannot_repaint_in_the_new_practice() {
     check_handback(Surface::Clip, true);
+}
+
+#[test]
+fn a_delayed_clip_owner_cannot_neutralize_the_reassigned_pad() {
+    use runtime::{macros, published::INPUT_OWNERS, scene::PRACTICE};
+    use std::sync::atomic::Ordering::{Acquire, Release};
+    let scene = Some(model::scene::Scene::Lobby);
+    if let Some(end) = PRACTICE.sample(PRACTICE.observe(), None, false, false) { PRACTICE.finish(end); }
+    PRACTICE.sample(PRACTICE.observe(), scene, true, true);
+    let origin = PRACTICE.current();
+    assert!(origin.is_some());
+    // SYNC_OWNER
+    assert_eq!(INPUT_OWNERS.load(Acquire), 8);
+    runtime::ui::report_visibility(true);
+    let departed = PRACTICE.sample(PRACTICE.observe(), scene, true, false).unwrap();
+    INPUT_OWNERS.store(0, Release); // features::input_delay::end_practice
+    PRACTICE.finish(departed);
+    runtime::ui::report_visibility(false);
+    PRACTICE.sample(PRACTICE.observe(), scene, true, false);
+    assert_ne!(PRACTICE.current().unwrap(), origin.unwrap());
+    // SYNC_OWNER
+    let raw = INPUT_OWNERS.swap(0, std::sync::atomic::Ordering::AcqRel);
+    assert_eq!(raw, 0, "late clip worker reclaimed raw P1 ownership after reassignment");
 }
 
 fn check_handback(surface: Surface, delayed: bool) {

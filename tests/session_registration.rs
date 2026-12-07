@@ -980,6 +980,8 @@ fn idle_plugin_surfaces_do_not_return_after_the_stock_controller_panel() {
             flow.lines().find(|line| line.starts_with("pub const CLOSE_HELD_START:")).unwrap(),
             item(flow, "pub fn popup_closed("), item(flow, "pub fn menu_owns_input(")))
         .replace("// RING", include_str!("../src/model/ui/events.rs"))
+        .replace("// CLIP_OWNER", item(include_str!("../src/runtime/macros/mod.rs"), "pub(crate) fn sync_owner("))
+        .replace("// SYNC_OWNER", "macros::sync_owner();")
         .replace("// RELEASE", item(state, "pub fn release_menu()"))
         .replace("// CLEAR", item(ui, "pub fn clear_session_state()"))
         .replace("// OBSERVE", item(tick, "fn observe_controller_panel("))
