@@ -104,6 +104,7 @@ fn set_metadata(args: &mut [OsString], version: &str) -> (String, String) {
                 .is_some_and(|arg| arg.starts_with("metadata=")))
         .then_some(index + 1)
     });
+    // restriction: switch-build-identity
     let index = indices.next().expect("target compile requires -C metadata");
     assert!(indices.next().is_none(), "multiple -C metadata flags");
     let (id, identity) = metadata(args, version);

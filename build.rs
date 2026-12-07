@@ -36,6 +36,7 @@ fn require_switch_wrapper() {
     println!("cargo:rerun-if-env-changed=RUSTC_WRAPPER");
     let proof = std::env::var_os("RUSTC_WRAPPER")
         .and_then(|wrapper| Command::new(wrapper).arg("--trainingrooms-switch-wrapper").output().ok());
+    // restriction: switch-build-identity
     assert!(
         proof.is_some_and(|output| output.status.success() && output.stdout == b"trainingrooms-switch-wrapper\n"),
         "Switch release and diagnostic builds require ./tools/build_switch.ps1 (use -Diagnostic for diagnostics)"
