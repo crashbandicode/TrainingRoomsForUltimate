@@ -964,6 +964,32 @@ mod tests {
     }
 
     #[test]
+    fn quiz_names_preserve_full_legacy_record_and_wildcard() {
+        let choices: Vec<_> = (0..65).map(|i| serde_json::json!({"number":100-i,
+            "key":{"kind":7,"motion":8,"slot":0,"part":0,"line":100+i}})).collect();
+        let rules = serde_json::json!({"selections":choices,"options":{"random":true}});
+        assert!(rules.to_string().len() > 4096);
+        let source = serde_json::json!({"menu":{"eggsercise_precision":rules},"defaults_menu":{"eggsercise_precision":rules}});
+        let loaded = parse(&source.to_string());
+        assert!(loaded.issues.is_empty());
+        let mut settings = loaded.settings;
+        let current = settings.menu.egg_precision();
+        let mut book = settings.menu.egg_names(&current);
+        book.get_mut(&100).unwrap().rename("kept wildcard");
+        settings.menu.set_kept(super::super::egg_names::KEY, serde_json::json!(book)).unwrap();
+        let saved: Value = serde_json::from_str(&settings.to_json()).unwrap();
+        for slot in ["menu", "defaults_menu"] { assert_eq!(saved[slot]["eggsercise_precision"], rules); }
+        let restored = parse(&saved.to_string()).settings;
+        let restored_rules = restored.menu.egg_precision();
+        let wildcard = restored_rules.selections[0];
+        assert_eq!(wildcard.number, 100);
+        assert!(wildcard.key.matches(super::super::trace_hit::TraceKey { line: (17 << 48) | 100, ordinal: 4, ..wildcard.key }));
+        assert!(!wildcard.key.matches(super::super::trace_hit::TraceKey { line: 101, ..wildcard.key }));
+        assert_eq!(restored.menu.egg_names(&restored_rules)[&100].caption(None), "kept wildcard");
+        assert_eq!(restored.defaults.egg_names(&restored.defaults.egg_precision())[&100].caption(None), "move 65");
+    }
+
+    #[test]
     fn eggs_hitbox_settings_default_to_unrestricted_with_projectiles_on() {
         let old = parse(r#"{"menu":{"eggsercise":[0,1,0,0,0]},"defaults_menu":{}}"#);
         assert!(old.issues.is_empty());

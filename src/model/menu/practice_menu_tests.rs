@@ -420,6 +420,11 @@ fn selected_name_keyboard_edits_caption_only() {
     let saved = menu.commit_onto(&settings);
     assert_eq!(saved.menu.egg_precision(), settings.menu.egg_precision());
     assert_eq!(saved.defaults, settings.defaults);
+    for stale in [super::super::hitbox_choice::CourseSelection { number: 14, ..choice },
+        super::super::hitbox_choice::CourseSelection { key: super::super::trace_hit::TraceKey { line: 18, ..choice.key }, ..choice }] {
+        menu.rename_egg(stale, "other");
+        assert_eq!(menu.egg_name_rows(), [(choice, "tip".into())]);
+    }
     menu.rename_egg(choice, "");
     assert_eq!(menu.egg_name_rows(), [(choice, default)]);
 }
@@ -438,6 +443,21 @@ fn quiz_menu_in_both_rooms() {
         assert!(!rows.contains(&"Selected names"));
         focus_btt_subrow(&mut menu, "btt_requirement");
         assert!(frame(&menu).rows.iter().any(|r| r.value.string_lossy().contains("No choices · plays Any hit")));
+    }
+}
+
+#[test]
+fn quiz_projectile_conflict_in_both_rooms() {
+    for waiting_room in [false, true] {
+        let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"number":9,"key":{"kind":-3,"motion":9,"line":5,"part":0,"slot":1}}],"options":{"random":true}},"eggsercise_projectiles":[1,0]}}"#).settings;
+        let mut menu = Menu::new(settings.clone(), Env { waiting_room, ..Env::default() });
+        on_list(&mut menu, Game::Eggs); menu.press(Button::A);
+        focus_btt_subrow(&mut menu, "eggsercise_hitboxes"); menu.press(Button::A);
+        focus_btt_subrow(&mut menu, "btt_requirement");
+        let f = frame(&menu);
+        assert!(f.help[0].string_lossy().contains("Projectiles: Off"));
+        assert!(f.help[1].string_lossy().contains("cannot break eggs"));
+        assert_eq!(menu.commit_onto(&settings).menu.egg_precision(), settings.menu.egg_precision());
     }
 }
 

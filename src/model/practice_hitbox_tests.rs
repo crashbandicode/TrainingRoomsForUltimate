@@ -145,6 +145,26 @@ fn quiz_draws_and_expiry() {
 }
 
 #[test]
+fn quiz_single_choice_survives_expiry_break_and_retry() {
+    let rule = CourseSelection { key: body(2).key, number: 19 };
+    let rules = CoursePrecision { selections: vec![rule], options: CourseOptions { random: true, ..Default::default() } };
+    for policy in [QuizDraw::Any, QuizDraw::Keep, QuizDraw::Bag] {
+        let mut deal = QuizDeal::prepare(policy, 1);
+        let mut run = Attempt::new(2);
+        let mut rng = Rng::new(6);
+        for _ in 0..2 {
+            deal.restart(); run.start(0, false, 1, 0, |_| unreachable!());
+            assert_eq!(run.summary(), Summary::default());
+            for serial in 1..=3 {
+                run.assign_egg(serial, &rules, &mut deal, &mut rng);
+                assert_eq!(run.requirement(0), Some(NumberedRule { number: 19, key: rule.key }));
+                if serial == 2 { assert_eq!(run.contact(0, true, []), Verdict::Valid); }
+            }
+        }
+    }
+}
+
+#[test]
 fn quiz_filters_and_exact_hits() {
     let rules = CoursePrecision { selections: [1, 2].map(|slot| CourseSelection { key: body(slot).key, number: slot.into() }).to_vec(),
         options: CourseOptions { random: true, ..Default::default() } };

@@ -61,6 +61,30 @@ fn texts(entries: &[(&str, &str)]) -> Vec<u8> {
     message(&entries.iter().map(|(label, text)| ((*label).to_owned(), text.encode_utf16().collect())).collect::<Vec<_>>())
 }
 
+#[test]
+fn quiz_captured_special_keeps_recorded_variant_and_issuer() {
+    use crate::model::{egg_names::{reconcile, Special}, hitbox_choice::CourseSelection, target_trace::{TracePose, TraceTake}, trace_hit::{TraceHit, TraceKey}};
+    let raw = TraceKey { kind: 2, motion: 0x0912345678, slot: 2, part: 0, line: (7 << 48) | 20, ordinal: 3 };
+    let pose = TracePose { at: [0.; 2], facing: 1., kind: 2, motion: [0x12345678, 9] };
+    let body = TraceHit { key: raw, object: 27, execution: 3, motion_frame: 7.,
+        pill: crate::model::eggs::Hit::default(), rehit: 0, stopped: false };
+    let article = TraceHit { key: TraceKey { kind: -1, ..raw }, object: 28, ..body };
+    let mut take = TraceTake::new(2, 3).unwrap();
+    assert!(take.push(Some(pose), 27, 0., &[body, article]));
+    let first = Special { slot: 2, fighter: Some((key("alpha"), 1)) };
+    take.mark_special(Some(first));
+    assert!(take.push(Some(pose), 27, 0., &[body]));
+    take.mark_special(Some(Special { slot: 2, fighter: Some((key("beta"), 0)) }));
+    assert_eq!(take.special(0, article.key), None);
+    let found = take.special(0, raw).unwrap();
+    assert_eq!(found, first);
+    let table = Names::build(&texts(&[("nam_special_upper_01_alpha", "Test Variant"), ("nam_special_upper_00_beta", "Other")])).unwrap();
+    let choice = CourseSelection { key: raw.selection(), number: 21 };
+    let book = reconcile(None, &[choice], Some((raw, found)));
+    assert_eq!(book[&21].caption(Some(&table)), "Test Variant 1");
+    assert_eq!(book[&21].caption(None), "up special 1");
+}
+
 pub(crate) fn shared_file() -> Vec<u8> {
     texts(&[
         ("nam_special_upper_00_alpha", "Test Rising Kick"),
