@@ -11,7 +11,7 @@ use super::menu::chord::Chord;
 use super::menu::options::{ACTIONS, CHORD_ROWS, DIRECTIONS, SITUATIONS, SWAP_GROUPS, YES_NO_RANDOM};
 use super::catalog::ITEMS;
 use super::menu::grid::{GridKind, GridLayout, RosterUse};
-use super::menu::table::{Control, Editor, Row, GROUPS, ROWS};
+use super::menu::table::{Control, Editor, GROUPS, ROWS};
 use super::menu::{ChordCapture, ChordTarget, Grey, Menu, Screen, SliderState, DELAY_ROWS, LOOP_ROW, OVERRIDE_COLUMN};
 use super::panes::ROWS as ROW_LINES;
 
@@ -33,13 +33,13 @@ pub fn window_start(cursor: usize, total: usize) -> usize {
     }
 }
 
-fn row_of(screen: &Screen) -> Option<&'static Row> {
+fn row_of(screen: &Screen) -> Option<usize> {
     match screen {
         Screen::List { row, .. }
         | Screen::Checklist { row, .. }
         | Screen::Delay { row, .. }
         | Screen::Slider { row, .. }
-        | Screen::Directions { row, .. } => Some(&ROWS[*row]),
+        | Screen::Directions { row, .. } => Some(*row),
         _ => None,
     }
 }
@@ -48,7 +48,7 @@ fn row_of(screen: &Screen) -> Option<&'static Row> {
 fn crumb(menu: &Menu, screen: &Screen, out: &mut Text<120>) {
     let _ = write!(out, "{}", menu.page().title());
     if let Some(row) = row_of(screen) {
-        let _ = write!(out, "  >  {}  >  {}", GROUPS[usize::from(row.group)].title, row.title);
+        let _ = write!(out, "  >  {}  >  {}", GROUPS[usize::from(ROWS[row].group)].title, super::frame::row_title(menu, row));
         return;
     }
     let _ = match screen {
@@ -301,7 +301,7 @@ fn slider_frame(menu: &Menu, screen: &Screen, row: usize, state: SliderState, fr
         push(frame, name, &label, if selected && (i == 0) == lower { Tone::On } else { Tone::Normal });
     }
     frame.focus = Some(u8::from(!lower));
-    let _ = frame.hint.write_str(if selected { HINT_SLIDER_EDIT } else { HINT_SLIDER });
+    let _ = frame.hint.write_str(if selected { HINT_SLIDER_EDIT } else if handles.len() == 1 { "A edit   B back" } else { HINT_SLIDER });
 }
 
 fn directions_frame(menu: &Menu, screen: &Screen, row: usize, chip: usize, frame: &mut Frame) {
