@@ -16,6 +16,8 @@ impl Menu {
             "edge_zoom_window" => matches!(self.practice_cpu_pick(Drill::GuardEdge).mode(), cpu_picker::Mode::Drill(cpu_picker::DrillId::Zoom)),
             "eggsercise_zone" => self.get("eggsercise_area").get(2).is_some_and(|v| *v != 0),
             "btt_requirement" => self.hitbox_game() != Game::Eggs,
+            "eggsercise_quiz_pin" | "eggsercise_quiz_draw" => self.egg_rules.options.random,
+            super::super::egg_names::KEY => self.hitbox_game() == Game::Eggs && self.egg_choice_count() != 0,
             "tech_di_direction" => tech_settings::selected(&self.settings.menu, "tech_di") == 2,
             id if matches!(row.control, Control::Slider) => !tech_settings::scale(id).is_some_and(|s| tech_settings::mode(&self.settings.menu, s.mode) == Mode::Auto),
             _ => true,
@@ -27,6 +29,7 @@ impl Menu {
         let controller = match ROWS[row].id {
             "edge_reaction" | "edge_zoom_window" => "edge_difficulty",
             "eggsercise_zone" => "eggsercise_area",
+            "eggsercise_quiz_pin" | "eggsercise_quiz_draw" => "egg_requirement",
             "tech_di_direction" => "tech_di",
             id => tech_settings::scale(id).map_or("", |s| s.mode),
         };
@@ -38,6 +41,7 @@ impl Menu {
             let Screen::Rows { group, cursor } = *screen else { return None };
             let changes = match group {
                 table::EDGE => matches!(id, "edge_difficulty" | "edge_cpu_fighter"),
+                g if g == game_group(Game::Eggs) => id == "btt_requirement",
                 table::EGG_FLIGHT => id == "eggsercise_area",
                 table::TECH_ATTEMPT => id == "tech_di",
                 table::LAUNCH_DAMAGE..=table::LAUNCH_DELAY => ROWS.iter().any(|r| r.group == group && r.id == id && r.title == "Mode"),

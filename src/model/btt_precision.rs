@@ -4,6 +4,49 @@ use super::{btt::{CoursePrecision, MAX}, cpu::rng::Rng, eggs, trace_hit::{TraceH
 
 pub const FLASH_TICKS: u32 = 30;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QuizDraw { #[default] Any, Bag, Keep }
+
+/// Index into the latched selection list. A serial is assigned once, by `ensure_target`.
+pub struct QuizDeal {
+    pub policy: QuizDraw,
+    order: Vec<usize>,
+    remaining: usize,
+    current: Option<usize>,
+}
+
+impl QuizDeal {
+    pub const EMPTY: Self = Self { policy: QuizDraw::Any, order: Vec::new(), remaining: 0, current: None };
+
+    /// Only the worker creates storage. Retry makes the entire permutation available again.
+    pub fn prepare(policy: QuizDraw, count: usize) -> Self {
+        let order = if policy == QuizDraw::Bag { (0..count).collect() } else { Vec::new() };
+        Self { policy, remaining: order.len(), order, current: None }
+    }
+
+    pub fn restart(&mut self) { self.current = None; self.remaining = self.order.len(); }
+
+    pub fn current(&self) -> Option<usize> { self.current }
+
+    fn next(&mut self, count: usize, broken: bool, rng: &mut Rng) -> usize {
+        if self.policy == QuizDraw::Keep && !broken {
+            if let Some(i) = self.current { return i; }
+        }
+        let i = if self.policy == QuizDraw::Bag {
+            // [0, remaining) is the bag. The just-drawn index sits at `remaining`,
+            // so undoing an expired draw is O(1), even for the last choice in a bag.
+            if !broken && self.current.is_some() { self.remaining += 1; }
+            if self.remaining == 0 { self.remaining = self.order.len(); }
+            let slot = rng.below(self.remaining as u32) as usize;
+            self.remaining -= 1;
+            self.order.swap(slot, self.remaining);
+            self.order[self.remaining]
+        } else { rng.below(count as u32) as usize };
+        self.current = Some(i);
+        i
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NumberedRule {
     pub key: TraceKey,
@@ -203,6 +246,16 @@ impl Attempt {
             part.contacted &= !bit;
             part.last_wrong[index] = f32::NAN;
         }
+    }
+
+    pub fn assign_egg(&mut self, serial: u32, rules: &CoursePrecision, deal: &mut QuizDeal, rng: &mut Rng) {
+        let broken = self.broken & 1 != 0;
+        self.ensure_target(0, serial, || {
+            let choices = rules.required_hits();
+            if !rules.options.random || choices.is_empty() { return None; }
+            let picked = choices[deal.next(choices.len(), broken, rng)];
+            Some(NumberedRule { key: picked.key, number: picked.number })
+        });
     }
 
     /// None permits any approved rule. An unrestricted course approves every

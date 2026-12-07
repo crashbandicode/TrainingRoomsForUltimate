@@ -80,7 +80,7 @@ fn eggs_rows_and_help() {
     assert_eq!((GROUPS[g].title, GROUPS[g].page, GROUPS[g].advanced, GROUPS[g].sub), ("Eggs-ercise", Page::FightersStages, false, true));
     assert_eq!(GROUPS[usize::from(crate::model::menu::table::GAMES)].title, "Practice games");
     let ids = |group| ROWS.iter().filter(move |r| r.group == group).map(|r| r.id);
-    assert!(ids(rows[0].group).eq(["", ROW, ROW_BREAK, "eggsercise_hitboxes", "egg_requirement", "egg_flight", "egg_run"]));
+    assert!(ids(rows[0].group).eq(["", ROW, ROW_BREAK, "eggsercise_hitboxes", "egg_requirement", "eggsercise_quiz_pin", "eggsercise_quiz_draw", "egg_flight", "egg_run"]));
     for (link, keys) in [
         ("egg_flight", &[ROW_TARGET, ROW_SPEED, ROW_AREA, "eggsercise_zone", "eggsercise_paths", "eggsercise_expiry"][..]),
         ("egg_run", &["eggsercise_hit_streak", ROW_PRACTICE_CPU][..]),

@@ -37,7 +37,7 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose which part of a mov
 | Edit the list | L/R browses choices. A removes the focused choice. Y twice clears. |  |
 | Play or review | B pauses playback or returns when paused. **Start** plays. **Review Trace** edits. |  |
 | Hit rule → Any selected | Any chosen hitbox breaks the egg if **Breaks on** also allows it. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3c43e79dc163fa7978f18cff30fa035b70a08587" autoplay muted loop playsinline controls></video> [Clip](../media/eggs-hitbox-disc.mp4) |
-| Quiz | Each egg requests one selected hitbox. Older Random per target settings use Quiz. |  |
+| Quiz (formerly Random per target) | Only the requested hitbox can break this egg. |  |
 | Any hit | Allows ordinary hits and keeps your choices. |  |
 | Projectiles break targets | Allows eligible projectiles from Player 1. |  |
 | Wrong hit flash | Wrong hits leave the egg in play. The optional flash marks contact. |  |
@@ -49,3 +49,33 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose which part of a mov
 | Session best | Fighter, goal, chosen hitboxes, requirement and projectile setting determine which scores compete. |  |
 | Recording | Available until you leave the practice session. |  |
 | Run settings | Change Hit streak or CPU during a game. |  |
+
+### Read and name a Quiz choice
+
+| What you see | What it means |
+|---|---|
+| `bair 1 · #4` | Your first selected back-air hitbox, numbered `#4` in the trace. |
+| `bair 2` | A second back-air hitbox. Removing `bair 1` leaves this name alone. |
+| `move 1` or `projectile 1` | The trace couldn’t identify the move. |
+| **Hitboxes → Selected names → Rename** | Pick a choice and type a reminder like `tip`. The same hit still counts. |
+| **Use default** | Restore the move name and suffix. |
+
+### Choose when Quiz draws again
+
+Choose **Quiz** under **Hit rule** to show **Pin name above P1** and **Quiz draw**.
+
+| Quiz draw | After a break | After an egg expires |
+|---|---|---|
+| **Any, repeats allowed** (default) | Draw from all choices. | Draw from all choices. |
+| **No repeats** | Draw from what remains; refill when every choice has been used. | Put the choice back before drawing. |
+| **Keep until hit** | Draw from all choices. | Ask for the same hit again. |
+
+| While playing Quiz | Result |
+|---|---|
+| Breaks on and projectile settings | Both still apply to the requested hit. |
+| No choices | Start plays ordinary Eggs. |
+| Best scores | Each draw policy scores separately. Changing the caption or pin keeps your best. |
+| Pin off (default) | Read the name and trace number at the egg. |
+| **Pin name above P1** | Read the full cue above your fighter. The egg still shows its number. |
+| P1 outside the view | Look at the egg for the full cue again. |
+| Lobby Practice | Only the local player sees the pin. |

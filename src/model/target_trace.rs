@@ -11,6 +11,7 @@ pub(crate) struct TracePose {
 
 struct Frame {
     pose: Option<TracePose>,
+    special: Option<super::egg_names::Special>,
     end: u16,
 }
 
@@ -258,6 +259,17 @@ impl TraceTake {
     pub(crate) fn anchor(&self) -> Option<TracePose> { self.anchor }
     pub(crate) fn pose(&self, at: usize) -> Option<TracePose> { self.frames.get(at)?.pose }
 
+    pub(crate) fn mark_special(&mut self, special: Option<super::egg_names::Special>) {
+        if let Some(frame) = self.frames.last_mut() { frame.special = special; }
+    }
+    pub(crate) fn special(&self, at: usize, raw: TraceKey) -> Option<super::egg_names::Special> {
+        let frame = self.frames.get(at)?;
+        let pose = frame.pose?;
+        let motion = u64::from(pose.motion[0]) | (u64::from(pose.motion[1] & 255) << 32);
+        (raw.kind == pose.kind && raw.motion == motion && self.frame_hits(at).iter().any(|h| h.body && h.raw == raw))
+            .then_some(frame.special).flatten()
+    }
+
     fn first_hit(&self, at: usize) -> usize {
         at.checked_sub(1).map_or(0, |prev| usize::from(self.frames[prev].end))
     }
@@ -337,7 +349,7 @@ impl TraceTake {
             }
             self.anchor.get_or_insert(frame);
         }
-        self.frames.push(Frame { pose, end: self.hits.len() as u16 });
+        self.frames.push(Frame { pose, end: self.hits.len() as u16, special: None });
         true
     }
 

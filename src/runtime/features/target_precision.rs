@@ -3,8 +3,9 @@ use std::sync::OnceLock;
 use hos_lock::Mutex;
 use crate::model::{
     btt::{CourseOptions, CoursePrecision},
-    btt_precision::{Attempt, ContactTarget, NumberedRule, ScoringFrame, Summary, Verdict},
+    btt_precision::{Attempt, ContactTarget, ScoringFrame, Summary, Verdict},
     cpu::rng::Rng,
+    frame::Text,
     trace_hit::{TraceHit, POST_SIM_HITS},
 };
 
@@ -17,7 +18,7 @@ pub(super) fn prepare() {
         attempt: Attempt::new(MAX_PARTS), frame: ScoringFrame::new(MAX_PARTS),
         rng: Rng::new(Rng::seed_from(crate::runtime::clock::uptime_ms(), 0xcfb5_a63c_9d42_86d0)),
         tick: 0, signature: 0, options: CourseOptions::default(), egg_generation: None,
-        egg_serial: None, impact: None, native_tick: None, native_complete: true,
+        egg_serial: None, caption: None, impact: None, native_tick: None, native_complete: true,
     })));
 }
 
@@ -30,6 +31,7 @@ pub(super) struct PrecisionRun {
     pub(super) options: CourseOptions,
     egg_generation: Option<u32>,
     egg_serial: Option<u32>,
+    caption: Option<Text<64>>,
     impact: Option<[f32; 2]>,
     native_tick: Option<u32>,
     native_complete: bool,
@@ -45,23 +47,20 @@ pub(super) unsafe fn visit_candidates(at: usize, projectiles: &[TraceHit], mut v
 impl PrecisionRun {
     pub(super) fn leave_eggs(&mut self) -> bool { self.egg_generation.take().is_some() }
 
-    pub(super) fn prepare_egg(&mut self, generation: u32, serial: u32, rules: &CoursePrecision) {
+    pub(super) fn prepare_egg(&mut self, generation: u32, serial: u32, rules: &mut super::hitbox_choice::EggRules) {
         if self.egg_generation != Some(generation) {
+            rules.draw.restart();
             self.attempt.start(0, false, 1, 0, |_| unreachable!());
             self.egg_generation = Some(generation);
             self.egg_serial = None;
-            self.options = rules.options;
+            self.options = rules.definition.options;
         }
         if self.egg_serial != Some(serial) {
             self.finish_egg_frame();
             self.impact = None;
             self.egg_serial = Some(serial);
-            let selections = rules.required_hits();
-            self.attempt.ensure_target(0, serial, || {
-                if !rules.options.random || selections.is_empty() { return None; }
-                let picked = selections[self.rng.below(selections.len() as u32) as usize];
-                Some(NumberedRule { key: picked.key, number: picked.number })
-            });
+            self.attempt.assign_egg(serial, &rules.definition, &mut rules.draw, &mut self.rng);
+            self.caption = rules.draw.current().and_then(|i| rules.captions.get(i)).copied();
         }
     }
 
@@ -130,8 +129,14 @@ impl PrecisionRun {
         let current = self.egg_serial == Some(serial);
         let number = position.filter(|_| current).zip(self.attempt.requirement(0).map(|rule| rule.number));
         let impact = self.impact.filter(|_| current && self.options.flash && self.attempt.flashing(0));
-        Some((number, impact, self.options.counters.then(|| self.attempt.summary())))
+        Some(EggFeedback { number, impact, caption: number.and(self.caption),
+            summary: self.options.counters.then(|| self.attempt.summary()) })
     }
 }
 
-pub(crate) type EggFeedback = (Option<([f32; 2], u32)>, Option<[f32; 2]>, Option<Summary>);
+pub(crate) struct EggFeedback {
+    pub(crate) number: Option<([f32; 2], u32)>,
+    pub(crate) impact: Option<[f32; 2]>,
+    pub(crate) caption: Option<Text<64>>,
+    pub(crate) summary: Option<Summary>,
+}

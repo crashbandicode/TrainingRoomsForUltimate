@@ -59,13 +59,17 @@ fn review_reset_eggs_hitboxes_and_hit_rule_independently() {
     let mut m = Menu::new(settings, Env::default());
     on_list(&mut m, Game::Eggs);
     m.press(A);
+    let choice = m.egg_name_rows()[0].0;
+    m.rename_egg(choice, "tip");
     focus_btt_subrow(&mut m, "egg_requirement");
     m.press(Y);
     assert_eq!(m.egg_choice_count(), 1);
+    assert_eq!(m.egg_name_rows()[0].1, "tip");
     assert!(m.egg_rules.options.random && m.egg_rules.options.flash);
     presses(&mut m, &[Right, Up, Y]); // Any hit, then reset only Hitboxes
     let saved = m.settings().menu.egg_precision();
     assert!(saved.selections.is_empty() && !saved.options.flash);
+    assert!(m.kept(crate::model::egg_names::KEY).is_none_or(|book| book.get("7").is_none()));
     assert!(saved.options.any_hit && !saved.options.random, "Hitboxes must not reset its sibling Hit rule");
     presses(&mut m, &[Down, B]);
     m.reset_page();

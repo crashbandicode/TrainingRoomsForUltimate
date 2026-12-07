@@ -16,6 +16,8 @@ On Fighters & Stages, A opens game settings.
 | Breaks on | **Any attack**, Aerials, Hits of 12%+ | Filters attacks. |
 | Hitboxes ▸ |  | [Choose the move parts that count](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
 | Hit rule | **Any selected**, Quiz, Any hit | Quiz requests one selected part. Any hit keeps your choices. |
+| Pin name above P1 | **Off**, On | In Quiz, show the requested name above your fighter. |
+| Quiz draw | **Any, repeats allowed**, No repeats, Keep until hit | In Quiz, choose when to draw another hitbox. |
 | Target flight ▸ | Target and speed | Choose flight settings below. Off stage reveals Off-stage zone. |
 | Run settings ▸ | | Hit streak and CPU during a game. |
 
@@ -63,7 +65,8 @@ Break the Targets keeps **Target requirements** here; Eggs-ercise has **Hit rule
 | --- | --- |
 | Record Trace | Record chord toggles Player 1 capture. |
 | Review Trace | Trace required. L/R browses. A removes focused choice. Y twice clears. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ffd7d17951873fbd00dec20648557031ace6928a" autoplay muted loop playsinline controls></video> [Clip](../media/path-review.mp4) |
-| Target requirements | **Any selected**, Random per target (#N), Any hit (keep choices). |
+| Selected names (Eggs) | Rename retained choices, even without a trace. |
+| Target requirements (Break the Targets) | **Any selected**, Random per target (#N), Any hit (keep choices). |
 | Projectiles break targets | Off, **On**. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7f2e7e5b8f40cf7d35520fef9afbf1e2dd1cf19a" autoplay muted loop playsinline controls></video> [Clip](../media/path-projectile.mp4) |
 | Wrong hit flash | Off, On. Flashes at wrong hits. |
 | Accuracy tracking | Off, On. Valid/wrong hits and precision. |

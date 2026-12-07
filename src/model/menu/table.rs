@@ -228,6 +228,7 @@ pub enum Editor {
     TargetPath(super::super::btt::PathEntry),
     RecordTrace,
     ReviewTrace,
+    EggNames,
     /// Break the Targets: this stage's saved layouts (a file each, the hot five first).
     Layouts,
     /// Stage tech: close into the surface-snapping placing view.
@@ -336,7 +337,7 @@ const fn delay(group: u8, title: &'static str, id: &'static str, step: u16, rang
 const TOGGLE: Control = Control::Toggle;
 
 /// The rows in page order, then group order, then the order they appear in (MENU-DRAFT §2).
-pub static ROWS: [Row; 219] = [
+pub static ROWS: [Row; 222] = [
     // CPU > Reactions
     r(REACT, "Mash", "mash_state", Control::MultiSelect(&o::ACTIONS),
       "Actions the CPU performs as soon as it can.\nWith several ticked it picks one at random."),
@@ -591,6 +592,10 @@ pub static ROWS: [Row; 219] = [
     hitboxes(EGGS, "eggsercise_hitboxes"),
     r(EGGS, "Hit rule", "egg_requirement", Control::Dropdown(&["Any selected", "Quiz", "Any hit"]),
       "Quiz asks for one selected hit per egg. Breaks on still applies.\nHitboxes controls whether projectiles can count."),
+    r(EGGS, "Pin name above P1", "eggsercise_quiz_pin", Control::Dropdown(&o::BTT),
+      "On: the name follows P1 and the egg keeps its number.\nIf P1 is outside the view, read the name on the egg."),
+    r(EGGS, "Quiz draw", "eggsercise_quiz_draw", Control::Dropdown(&["Any, repeats allowed", "No repeats", "Keep until hit"]),
+      "Draw for each egg, deal each hit once, or keep it until a break.\nWith No repeats, an expired choice goes back in the bag."),
     r(EGGS, "Target flight", "egg_flight", Control::SubRows(EGG_FLIGHT),
       "Choose the target, its speed, spawn area and path.\nSet how long an unbroken egg stays up."),
     r(EGGS, "Run settings", "egg_run", Control::SubRows(EGG_RUN),
@@ -633,6 +638,8 @@ pub static ROWS: [Row; 219] = [
       "Press your Record chord, then perform the move as Player 1.\nPress Record again to review the hitboxes."),
     Row { vis: Vis::Trace, ..r(TARGET_HITBOXES, "Review Trace", "btt_review_trace", Control::Editor(Editor::ReviewTrace),
       "Step through the trace to choose hitboxes.\nL/R browses selections. A removes one. Y twice clears all.") },
+    r(TARGET_HITBOXES, "Selected names", "eggsercise_names", Control::Editor(Editor::EggNames),
+      "Name your selected hits or restore their move names.\nRenaming leaves the numbered hit and its score group alone."),
     Row { vis: Vis::TraceOrChoices, ..r(TARGET_HITBOXES, "Target requirements", "btt_requirement", Control::Dropdown(&["Any selected", "Random per target", "Any hit"]),
       "Any hit lets ordinary hits break targets and keeps your choices.\nAny selected or Random per target uses them again.") },
     r(TARGET_HITBOXES, "Projectiles break targets", "btt_projectiles", Control::Dropdown(&o::BTT),

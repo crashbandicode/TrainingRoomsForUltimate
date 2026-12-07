@@ -592,6 +592,10 @@ fn named(out: &mut Text<72>, name: &str) -> fmt::Result {
 /// How a row's value reads on the page (the mockups' right-hand column).
 pub fn write_value(menu: &Menu, row: usize, out: &mut Text<72>) {
     let r = &ROWS[row];
+    if r.id == "egg_requirement" && menu.empty_egg_quiz() {
+        let _ = out.write_str("<  Quiz · No choices · plays Any hit  >");
+        return;
+    }
     if let Control::SubRows(group) = r.control {
         use super::menu::{options as o, table};
         let settings = &menu.settings().menu;
@@ -761,6 +765,10 @@ fn write_help(menu: &Menu, row: usize, help: &mut [Text<160>; 2]) {
     help.iter_mut().for_each(Text::clear);
     let r = &ROWS[row];
     let _ = match r.control {
+        _ if r.id == "egg_requirement" => {
+            let (rule, proj, tip) = menu.egg_requirement_help();
+            write!(help[0], "Breaks on: {rule} · Projectiles: {proj}").and_then(|()| help[1].write_str(tip))
+        }
         Control::Game(game) | Control::Start(game) if menu.session_status(game) == Some(SessionStatus::Finished) => {
             let action = if matches!(r.control, Control::Start(_)) { "A stops it." } else { "A opens it." };
             write!(help[0], "{} finished. {action}", game.title())

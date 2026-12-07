@@ -110,4 +110,101 @@ fn a_replacement_egg_draws_once_and_keeps_attempt_totals() {
     assert_eq!(run.contact(0, true, []), Verdict::Valid);
     assert_eq!((draws, run.summary()), (2, Summary { valid: 2, wrong: 0 }));
 }
+
+#[test]
+fn quiz_draws_and_expiry() {
+    let rules = CoursePrecision { selections: (1..=3).map(|slot| CourseSelection {
+        key: body(slot).key, number: 10 * u32::from(slot),
+    }).collect(), options: CourseOptions { random: true, ..Default::default() } };
+    for policy in [QuizDraw::Any, QuizDraw::Bag, QuizDraw::Keep] {
+        let mut attempt = Attempt::new(2);
+        attempt.start(0, false, 1, 0, |_| unreachable!());
+        let mut deal = QuizDeal::prepare(policy, 3);
+        let mut rng = Rng::new(0);
+        let mut legacy = rng.clone();
+        let mut kept = None;
+        let mut completed = Vec::new();
+        for serial in 0..48 {
+            attempt.assign_egg(serial, &rules, &mut deal, &mut rng);
+            let asked = attempt.requirement(0).unwrap();
+            let state = rng.clone();
+            attempt.assign_egg(serial, &rules, &mut deal, &mut rng);
+            assert_eq!(rng, state, "two contacts on one egg must not draw twice");
+            assert_eq!(attempt.requirement(0), Some(asked));
+            if policy == QuizDraw::Any { assert_eq!(asked.number, rules.selections[legacy.below(3) as usize].number); }
+            if policy == QuizDraw::Keep { if let Some(previous) = kept { assert_eq!(asked, previous, "expired choice"); } }
+            if serial % 4 == 1 || serial % 4 == 2 { kept = Some(asked); continue; }
+            assert_eq!(attempt.contact(0, true, []), Verdict::Valid);
+            completed.push(asked.number);
+            kept = None;
+        }
+        if policy == QuizDraw::Bag { for cycle in completed.as_chunks_mut::<3>().0 {
+            cycle.sort(); assert_eq!(*cycle, [10, 20, 30], "an expiry must not spend a choice");
+        } }
+    }
+}
+
+#[test]
+fn quiz_single_choice_survives_expiry_break_and_retry() {
+    let rule = CourseSelection { key: body(2).key, number: 19 };
+    let rules = CoursePrecision { selections: vec![rule], options: CourseOptions { random: true, ..Default::default() } };
+    for policy in [QuizDraw::Any, QuizDraw::Keep, QuizDraw::Bag] {
+        let mut deal = QuizDeal::prepare(policy, 1);
+        let mut run = Attempt::new(2);
+        let mut rng = Rng::new(6);
+        for _ in 0..2 {
+            deal.restart(); run.start(0, false, 1, 0, |_| unreachable!());
+            assert_eq!(run.summary(), Summary::default());
+            for serial in 1..=3 {
+                run.assign_egg(serial, &rules, &mut deal, &mut rng);
+                assert_eq!(run.requirement(0), Some(NumberedRule { number: 19, key: rule.key }));
+                if serial == 2 { assert_eq!(run.contact(0, true, []), Verdict::Valid); }
+            }
+        }
+    }
+}
+
+#[test]
+fn quiz_filters_and_exact_hits() {
+    let rules = CoursePrecision { selections: [1, 2].map(|slot| CourseSelection { key: body(slot).key, number: slot.into() }).to_vec(),
+        options: CourseOptions { random: true, ..Default::default() } };
+    for cpu in [false, true] {
+        let mut deal = QuizDeal::prepare(QuizDraw::Keep, 2);
+        let mut attempt = Attempt::new(4);
+        attempt.start(0, false, 1, 0, |_| unreachable!());
+        attempt.assign_egg(1, &rules, &mut deal, &mut Rng::new(7));
+        let want = attempt.requirement(0).unwrap();
+        let other = body(3 - want.key.slot);
+        let right = body(want.key.slot);
+        let mut frame = ScoringFrame::new(4);
+        for (tick, hits, aerial, valid) in [(1, &[other][..], true, false), (2, &[right][..], false, false),
+            (3, &[other, right][..], true, true)] {
+            frame.begin();
+            for &hit in hits {
+                let target = if cpu { ContactTarget::Defender { object: hit.object, slot: hit.key.slot } } else { ContactTarget::Disc([0.0; 2]) };
+                frame.candidate(&attempt, &rules, hit, (eggs::AERIALS, aerial), [(0, target)], |_, _, _| {});
+            }
+            frame.observe(&mut attempt, tick, tick, true);
+            assert_eq!(frame.resolve(&mut attempt, 0).0.is_some(), valid);
+            assert_eq!(attempt.requirement(0), Some(want));
+        }
+        assert_eq!(attempt.summary(), Summary { valid: 1, wrong: 1 });
+        deal.restart(); attempt.start(0, false, 1, 0, |_| unreachable!());
+        assert_eq!(deal.current(), None); assert_eq!(attempt.summary(), Summary::default());
+        attempt.assign_egg(1, &rules, &mut deal, &mut Rng::new(7));
+        assert_eq!(attempt.requirement(0), Some(want));
+    }
+}
+
+#[test]
+fn quiz_score_groups() {
+    let mut rules = CoursePrecision { selections: vec![CourseSelection { key: body(1).key, number: 7 }],
+        options: CourseOptions { random: true, ..Default::default() } };
+    let groups = |r: &CoursePrecision| [QuizDraw::Any, QuizDraw::Bag, QuizDraw::Keep].map(|p| r.egg_best_group(true, p));
+    let [a,b,c] = groups(&rules); assert!(a != b && b != c && a != c);
+    rules.selections[0].number = 9; assert_eq!(groups(&rules), [a,b,c]);
+    rules.options.random = false; let ordinary = groups(&rules)[0]; assert_eq!(groups(&rules), [ordinary;3]);
+    rules.options.any_hit = true; assert_eq!(groups(&rules), [0;3]);
+    rules.options = CourseOptions { random: true, ..Default::default() }; rules.selections.clear(); assert_eq!(groups(&rules), [0;3]);
+}
 }

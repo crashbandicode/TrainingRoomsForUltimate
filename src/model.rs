@@ -185,6 +185,8 @@ pub mod spacing;
 pub mod btt;
 #[path = "model/hitbox_choice.rs"]
 pub mod hitbox_choice;
+#[path = "model/egg_names.rs"]
+pub mod egg_names;
 #[cfg(any(test, target_os = "switch"))]
 #[path = "model/btt_terrain.rs"]
 pub(crate) mod btt_terrain;

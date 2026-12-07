@@ -309,7 +309,7 @@ fn a_game_row_opens_its_sub_screen_on_start() {
 /// Today's rows of each game, labels, controls and order, from `c212bc50`'s table: Start, then these.
 #[test]
 fn each_sub_screen_has_start_first_then_todays_rows() {
-    let eggs = ["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Target flight", "Run settings"];
+    let eggs = ["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Pin name above P1", "Quiz draw", "Target flight", "Run settings"];
     let btt = ["Start", "Place targets", "Paths", "Hitboxes", "Saved layouts", "Run settings"];
     let tech = ["Start", "Session", "Set up…", "Surface", "Tech point", "Launch settings", "Attempt settings"];
     for (game, want) in [(Game::Eggs, &eggs[..]), (Game::Btt, &btt[..]), (Game::Tech, &tech[..])] {
@@ -317,7 +317,7 @@ fn each_sub_screen_has_start_first_then_todays_rows() {
         assert_eq!(titles(group), want, "{game:?}");
         let first = ROWS.iter().find(|r| r.group == group).unwrap();
         assert!(matches!(first.control, Control::Start(g) if g == game));
-        assert_eq!(menu().sub_rows(group).count(), want.len());
+        assert_eq!(menu().sub_rows(group).count(), if game == Game::Eggs { want.len() - 2 } else { want.len() });
         for r in ROWS.iter().filter(|r| r.group == group) {
             let (a, b) = r.help_lines();
             assert!(!b.is_empty() && a.chars().count() <= 67 && b.chars().count() <= 67, "{}", r.title);
@@ -350,7 +350,7 @@ fn practice_games_share_hitbox_menu_and_route_choices_to_the_owner() {
             assert!(frame(&menu).crumb.string_lossy().ends_with(&format!("{}  >  Hitboxes", game.title())));
             let rows: Vec<_> = menu.sub_rows(group).map(|row| ROWS[row].title).collect();
             if game == Game::Eggs {
-                assert_eq!(rows, ["Record Trace", "Review Trace", "Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
+                assert_eq!(rows, ["Record Trace", "Review Trace", "Selected names", "Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
                 assert!(menu.hitbox_label().starts_with("#7"));
                 menu.press(Button::B);
                 menu.press(Button::Down);
@@ -394,6 +394,61 @@ fn practice_games_share_hitbox_menu_and_route_choices_to_the_owner() {
             assert!(menu.is_closed());
             assert_eq!((menu.hitbox_game(), out.target_trace, out.start), (Game::Eggs, Some(action), None));
         }
+    }
+}
+
+#[test]
+fn selected_name_keyboard_edits_caption_only() {
+    let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"key":{"kind":1,"motion":123,"slot":1,"part":0,"line":17},"number":4}]}}}"#).settings;
+    let mut menu = Menu::new(settings.clone(), Env { btt_trace_available: false, ..Env::default() });
+    on_list(&mut menu, Game::Eggs);
+    menu.press(Button::A);
+    focus_btt_subrow(&mut menu, "eggsercise_hitboxes"); menu.press(Button::A);
+    focus_btt_subrow(&mut menu, "eggsercise_names"); menu.press(Button::A);
+    assert_eq!(menu.screen(), Some(&Screen::External(Editor::EggNames)));
+    let (choice, default) = menu.egg_name_rows().remove(0);
+    menu.rename_egg(choice, "tip");
+    assert_eq!(menu.egg_name_rows(), [(choice, "tip".into())]);
+    let saved = menu.commit_onto(&settings);
+    assert_eq!(saved.menu.egg_precision(), settings.menu.egg_precision());
+    assert_eq!(saved.defaults, settings.defaults);
+    for stale in [super::super::hitbox_choice::CourseSelection { number: 14, ..choice },
+        super::super::hitbox_choice::CourseSelection { key: super::super::trace_hit::TraceKey { line: 18, ..choice.key }, ..choice }] {
+        menu.rename_egg(stale, "other");
+        assert_eq!(menu.egg_name_rows(), [(choice, "tip".into())]);
+    }
+    menu.rename_egg(choice, "");
+    assert_eq!(menu.egg_name_rows(), [(choice, default)]);
+}
+
+#[test]
+fn quiz_menu_in_both_rooms() {
+    for waiting_room in [false, true] {
+        let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"options":{"random":true}}}}"#).settings;
+        let mut menu = Menu::new(settings, Env { waiting_room, ..Env::default() });
+        on_list(&mut menu, Game::Eggs); menu.press(Button::A);
+        let Some(Screen::Rows { group, .. }) = menu.screen().copied() else { panic!("Eggs root") };
+        let rows: Vec<_> = menu.sub_rows(group).map(|r| ROWS[r].title).collect();
+        assert!(rows.contains(&"Quiz draw"), "empty Quiz retains its visible draw setting: {rows:?}");
+        assert!(rows.contains(&"Pin name above P1"));
+        focus_btt_subrow(&mut menu, "egg_requirement");
+        assert!(frame(&menu).rows.iter().any(|r| r.value.string_lossy().contains("No choices · plays Any hit")));
+        focus_btt_subrow(&mut menu, "eggsercise_hitboxes"); menu.press(Button::A);
+        assert_eq!(visible(&menu), ["Record Trace", "Projectiles break targets"]);
+    }
+}
+
+#[test]
+fn quiz_projectile_conflict_in_both_rooms() {
+    for waiting_room in [false, true] {
+        let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"number":9,"key":{"kind":-3,"motion":9,"line":5,"part":0,"slot":1}}],"options":{"random":true}},"eggsercise_projectiles":[1,0]}}"#).settings;
+        let mut menu = Menu::new(settings.clone(), Env { waiting_room, ..Env::default() });
+        on_list(&mut menu, Game::Eggs); menu.press(Button::A);
+        focus_btt_subrow(&mut menu, "egg_requirement");
+        let f = frame(&menu);
+        assert!(f.help[0].string_lossy().contains("Projectiles: Off"));
+        assert!(f.help[1].string_lossy().contains("cannot break eggs"));
+        assert_eq!(menu.commit_onto(&settings).menu.egg_precision(), settings.menu.egg_precision());
     }
 }
 

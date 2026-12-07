@@ -744,6 +744,34 @@ fn numbered_egg_and_wrong_impact_feed_the_existing_precision_panes() {
 }
 
 #[test]
+fn quiz_cue_lifecycle_and_anchor() {
+    use core::fmt::Write;
+    use nn::ui2d::{Picture, TextBox};
+    let mut panes = absent();
+    let mut plate: Picture = unsafe { core::mem::zeroed() };
+    let mut full: TextBox = unsafe { core::mem::zeroed() };
+    let mut short: TextBox = unsafe { core::mem::zeroed() };
+    panes.all[p::IDX_TILE + 1] = &mut plate.pane;
+    panes.all[p::IDX_CONN] = &mut full.pane;
+    panes.all[p::IDX_TILE_LABEL] = &mut short.pane;
+    let mut shown = view::CoursePanes::EMPTY;
+    for waiting in [false, true] {
+        for (player, x, y, numbered) in [(None, 10.0, 68.0, false), (Some([50.0,100.0]), 50.0,148.0,true),
+            (Some([80.0,150.0]),80.0,198.0,true), (Some([970.0, 80.0]),10.0,68.0,false)] {
+            let mut hud = view::TargetHud::egg(Some(([10.0,20.0], 4)), None);
+            let mut caption = model::frame::Text::new(); write!(caption, "bair 1 · #4").unwrap();
+            hud.egg_cue = Some((caption, player));
+            unsafe { panes.draw_precision(&mut shown, &hud, None, None, waiting) };
+            assert_ne!(full.pane.flags & 1, 0, "required name is visible");
+            assert_eq!((plate.pane.pos_x, plate.pane.pos_y), (x,y));
+            assert_eq!(short.pane.flags & 1 != 0, numbered);
+        }
+        unsafe { panes.draw_precision(&mut shown, &view::TargetHud::EMPTY, None, None, waiting) };
+        assert_eq!((full.pane.flags & 1, short.pane.flags & 1, plate.pane.flags & 1), (0,0,0));
+    }
+}
+
+#[test]
 fn target_hud_switches_owners_before_another_fighter_pass() {
     use model::practice_games::{Game, TargetHudOwner};
     use std::cell::Cell;

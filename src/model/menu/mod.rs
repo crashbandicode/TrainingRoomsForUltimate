@@ -931,6 +931,35 @@ impl Menu {
         else { self.env.course_label.as_str() }
     }
 
+    pub fn empty_egg_quiz(&self) -> bool { self.egg_rules.options.random && self.egg_rules.selections.is_empty() }
+
+    pub fn egg_requirement_help(&self) -> (&'static str, &'static str, &'static str) {
+        let rule = match self.get("eggsercise_break").iter().position(|&b| b == 1) {
+            Some(1) => "Aerials", Some(2) => "Hits of 12%+", _ => "Any attack",
+        };
+        let projectiles = self.get("eggsercise_projectiles").get(1) == Some(&1);
+        let hits = self.egg_rules.required_hits();
+        let tip = if self.egg_rules.selections.is_empty() { "Add choices in Hitboxes › Record Trace." }
+            else if !projectiles && hits.iter().any(|c| super::egg_names::article(c.key)) {
+                "Projectile choices cannot break eggs while projectiles are Off."
+            } else { "Quiz asks for one exact choice. Any hit keeps your choices saved." };
+        (rule, if projectiles { "On" } else { "Off" }, tip)
+    }
+
+    pub fn egg_name_rows(&self) -> Vec<(super::hitbox_choice::CourseSelection, String)> {
+        let names = self.settings.menu.egg_names(&self.egg_rules);
+        self.egg_rules.selections.iter().map(|&c| (c, names[&c.number].caption(super::move_names::PUBLISHED.table()))).collect()
+    }
+
+    pub fn rename_egg(&mut self, choice: super::hitbox_choice::CourseSelection, alias: &str) {
+        if !self.egg_rules.selections.contains(&choice) { return; }
+        let mut names = self.settings.menu.egg_names(&self.egg_rules);
+        if let Some(entry) = names.get_mut(&choice.number) {
+            entry.rename(alias);
+            self.set_kept(super::egg_names::KEY, serde_json::json!(names));
+        }
+    }
+
     fn course_flag<'a>(options: &'a mut super::btt::CourseOptions, id: &str) -> Option<&'a mut bool> {
         match id {
             "btt_wrong_flash" => Some(&mut options.flash),
@@ -1899,6 +1928,7 @@ impl Menu {
                 (saved.options, self.egg_rules.clone())
             } else {
                 changed = self.reset_row("eggsercise_projectiles");
+                changed |= self.reset_kept(super::egg_names::KEY);
                 (self.egg_rules.options, saved)
             };
             target.options.random = rule.random;
@@ -1992,6 +2022,7 @@ impl Menu {
 
     /// Factory JSON of a kept key. A missing key already means this. `None` when this menu does not own it.
     fn kept_page_default(id: &str) -> Option<serde_json::Value> {
+        if id == super::egg_names::KEY { return Some(serde_json::json!({})); }
         if id == "lobby_stage_order" {
             // `custom_stages::StageOrder::default()` (the Waiting Room alone; its test pins this form).
             return Some(serde_json::json!({"all": false, "entries": [{"stage": 311}]}));

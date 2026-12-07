@@ -126,9 +126,10 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     if origin.is_none() && practice_layout { hitbox::retire_layout_orbs(layout); }
     if !crate::runtime::scene::layout_write_admitted() { return; }
     let egg_summary = course_hud.as_mut().and_then(|hud| {
-        let (number, impact, summary) = target_owner.eggs(hitbox::egg_precision_feedback).flatten()?;
-        hud.targets = super::view::TargetHud::egg(number, impact);
-        summary
+        let feedback = target_owner.eggs(hitbox::egg_precision_feedback).flatten()?;
+        hud.targets = super::view::TargetHud::egg(feedback.number, feedback.impact);
+        hud.targets.egg_cue = feedback.caption.map(|caption| (caption, origin.and_then(hitbox::quiz_p1_head)));
+        feedback.summary
     });
     // The zone editor's crop window, left by this layout's hitbox draw (`egg_zone::draw`). Taken on every pass,
     // before any early return, so a set this pass does not use never reaches a later one.

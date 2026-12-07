@@ -386,16 +386,16 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
             if let Some((_, body)) = owner { streak.projectile(body, hit.object, || true); }
         }
         let fighter_id = natives::battle_object_id(at);
-        hitbox_choice::with_egg_run(|rules| {
+        hitbox_choice::with_egg_run(|mut rules| {
             let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
             let result = run.pass_contact(pass, |serial, position| {
                 if !tick { return None; }
-                let rules = rules?;
+                let rules = rules.as_deref_mut()?;
                 let tracker = tracker.as_mut()?;
                 tracker.prepare_egg(generation, serial, rules);
                 // A target created inside this pass did not exist when the preceding sample was taken.
                 let articles = if serial == previous_target { (&post_sim[..count], complete) } else { (&[][..], !projectiles) };
-                tracker.egg_frame(at, rules, (rule, aerial), Some(position), articles);
+                tracker.egg_frame(at, &rules.definition, (rule, aerial), Some(position), articles);
                 let contact = tracker.resolve_egg(position);
                 tracker.finish_egg_frame();
                 let (object, depth) = contact?;
@@ -625,6 +625,7 @@ unsafe fn capture_egg_cpu_contact(entry: usize, slot: u8, generation: u32) -> Op
         let rules = rules?;
         let mut live = target_precision::PRECISION.get()?.try_lock()?;
         live.prepare_egg(generation, run.target_id(), rules);
+        let rules = &rules.definition;
         live.begin_native_hit();
         if rules.required_hits().is_empty() {
             let hit = egg_player_body(attacker, p1).and_then(|at| {
@@ -691,16 +692,16 @@ unsafe fn eggs_cpu(
             let position = run.egg_at();
             let projectiles = hitbox_choice::eggs_projectiles();
             let mut post_sim = [TraceHit::EMPTY; trace_hit::POST_SIM_HITS];
-            hitbox_choice::with_egg_run(|rules| {
+            hitbox_choice::with_egg_run(|mut rules| {
                 let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
-                let observed = if let Some(((live, rules), owner)) = tracker.as_mut().zip(rules).zip(natives::module_accessor(0)) {
+                let observed = if let Some(((live, rules), owner)) = tracker.as_mut().zip(rules.as_deref_mut()).zip(natives::module_accessor(0)) {
                     live.prepare_egg(generation, run.target_id(), rules);
                     let (count, complete) = egg_post_sim_attempt().and_then(|attempt| take_btt_projectiles(owner, attempt, &mut post_sim))
                         .unwrap_or((0, !projectiles));
                     let missed = MISSED_CPU_SAMPLE.swap(u64::MAX, Ordering::AcqRel);
                     let lost = missed != u64::MAX && missed >> 32 == u64::from(generation)
                         && trace_tick().wrapping_sub(missed as u32) <= 1;
-                    live.egg_frame(owner, rules, (eggs::ANY, false), None, (&post_sim[..count], complete && !lost));
+                    live.egg_frame(owner, &rules.definition, (eggs::ANY, false), None, (&post_sim[..count], complete && !lost));
                     true
                 } else { false };
                 let moved = run.cpu_pass_contact(damage, stopped, &egg_clearance, recovery, |_| {
@@ -1337,6 +1338,7 @@ struct OverlaySample {
     scene: Option<Scene>,
     pictures: PracticePictures,
     anchors: [Option<WorldAnchor>; hitbox::FIGHTER_SETS],
+    quiz_head: Option<(scene::Session, u32, FighterLife, [f32; 2])>,
 }
 
 // All zero bytes, which keeps the board in `.bss`. No reader accepts a sample before the board's first frame.
@@ -1504,6 +1506,14 @@ pub(crate) unsafe fn target_projector() -> Option<impl Fn([f32; 2]) -> Option<[f
     scene::current()?;
     let half = hud_half()?;
     Some(move |[x, y]: [f32; 2]| project_to_canvas([x, y, 0.0], half))
+}
+
+/// Only the local leader sampled in this practice, run and pose can own the pin.
+pub(crate) fn quiz_p1_head(origin: scene::Session) -> Option<[f32; 2]> {
+    if !hitbox_choice::quiz_pin() { return None; }
+    let (owner, generation, life, point) = read_overlay_sample(origin.scene())?.quiz_head?;
+    (owner == origin && generation == EGG_GENERATION.load(Ordering::Acquire)
+        && FIGHTER_GENERATIONS.is_current(life)).then_some(point)
 }
 
 /// Fit the held native P1 pose and all recorded collision shapes, including
@@ -2216,11 +2226,14 @@ unsafe fn sample_overlay(origin: Option<scene::Session>) {
     let Some(mut articles) = ARTICLES.try_lock() else { return };
     drain_commands(&mut store, &mut articles, None);
     store.table.forget_retired(&FIGHTER_GENERATIONS);
-    let OverlaySample { board, scene: sampled_scene, pictures, anchors } = &mut *sample;
+    let OverlaySample { board, scene: sampled_scene, pictures, anchors, quiz_head } = &mut *sample;
     board.begin_frame(sample_id);
     *sampled_scene = scene::current();
     let active = sampled_scene.is_some();
     anchors.fill(None);
+    *quiz_head = None;
+    let quiz_player = origin.filter(|_| active && hitbox_choice::quiz_pin() && egg_keys_needed())
+        .and_then(|_| natives::module_accessor(0));
     let enabled = active && SETTING.load(Ordering::Acquire);
     if CLEAR_ARTICLES.swap(false, Ordering::AcqRel) {
         articles.forget_all(Some(board));
@@ -2237,6 +2250,12 @@ unsafe fn sample_overlay(origin: Option<scene::Session>) {
             continue;
         }
         let drawable = active && visualizes(accessor);
+        if Some(accessor) == quiz_player {
+            let actor = CollisionFighter { origin, accessor, life };
+            *quiz_head = collision_joint(accessor, hash40("head"), &[0.0; 3], &|| actor.collision_live())
+                .filter(|p| p.iter().all(|v| v.is_finite()))
+                .map(|[x, y, _]| (origin, EGG_GENERATION.load(Ordering::Acquire), life, [x, y]));
+        }
         if drawable {
             anchors[slot] = natives::joint_position(accessor, hash40("top"), &[0.0; 3])
                 .filter(|point| point.iter().all(|x| x.is_finite()))
