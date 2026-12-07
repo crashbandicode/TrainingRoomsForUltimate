@@ -940,7 +940,7 @@ impl Menu {
         let projectiles = self.get("eggsercise_projectiles").get(1) == Some(&1);
         let hits = self.egg_rules.required_hits();
         let tip = if self.egg_rules.selections.is_empty() { "Add choices in Hitboxes › Record Trace." }
-            else if !projectiles && hits.iter().any(|c| super::egg_names::article(c.key)) {
+            else if !projectiles && hits.iter().any(|c| super::egg_names::article(c.key)) { // restriction: eggs-quiz-projectiles-off
                 "Projectile choices cannot break eggs while projectiles are Off."
             } else { "Quiz asks for one exact choice. Any hit keeps your choices saved." };
         (rule, if projectiles { "On" } else { "Off" }, tip)

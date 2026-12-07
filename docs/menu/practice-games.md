@@ -16,9 +16,9 @@ On Fighters & Stages, A opens game settings.
 | Breaks on | **Any attack**, Aerials, Hits of 12%+ | Filters attacks. |
 | Hitboxes ▸ |  | [Choose the move parts that count](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
 | Hit rule | **Any selected**, Quiz, Any hit | Quiz requests one selected part. Any hit keeps your choices. |
-| Pin name above P1 | **Off**, On | In Quiz, show the requested name above your fighter. |
-| Quiz draw | **Any, repeats allowed**, No repeats, Keep until hit | In Quiz, choose when to draw another hitbox. |
-| Target flight ▸ | Target and speed | Choose flight settings below. Off stage reveals Off-stage zone. |
+| Pin name above P1 | **Off**, On | Quiz: moves the cue above P1. |
+| Quiz draw | **Any, repeats allowed**, No repeats, Keep until hit | Quiz only. |
+| Target flight ▸ | Target and speed | Off stage reveals Off-stage zone. |
 | Run settings ▸ | | Hit streak and CPU during a game. |
 
 | Group setting | Values (default bold) | Use |
@@ -59,7 +59,7 @@ On Fighters & Stages, A opens game settings.
 
 ### Hitboxes
 
-Break the Targets keeps **Target requirements** here; Eggs-ercise has **Hit rule** on its first screen.
+Eggs keeps **Hit rule** on its first screen.
 
 | Row | Use |
 | --- | --- |
