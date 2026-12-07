@@ -80,7 +80,7 @@ The wrapper computes the target crate metadata from the crate name, package vers
 edition, enabled configurations and Cargo-remapped crate root. It replaces only the `-C metadata` value.
 On Windows it makes a dependency-only pass, replacing only the `--emit` value for that pass. The final compile
 adds a response file that maps each native source name to its readable forward-slash spelling.
-The wrapper retains every other argument. Host crates and compiler queries use Cargo's original command lines.
+It reads both `--edition=2021` and `--edition 2021` as the same edition. The wrapper retains every other argument. Host crates and compiler queries use Cargo's original command lines.
 
 There is no per-crate data to regenerate. After a dependency or toolchain update, rerun the release comparison
 across Linux and Windows. The wrapper tests cover identical metadata when machine paths differ and exact argument

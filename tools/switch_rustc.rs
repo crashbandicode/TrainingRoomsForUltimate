@@ -13,9 +13,14 @@ use std::{
 const TARGET: &str = "aarch64-skyline-switch.json";
 
 fn values<'a>(args: &'a [OsString], name: &'a str) -> impl Iterator<Item = &'a str> {
-    args.windows(2)
-        .filter(move |pair| pair[0] == name)
-        .filter_map(|pair| pair[1].to_str())
+    args.iter().enumerate().filter_map(move |(i, arg)| {
+        if arg == name {
+            let value = args.get(i + 1).and_then(|value| value.to_str());
+            Some(value.expect("missing UTF-8 rustc option value"))
+        } else {
+            arg.to_str()?.strip_prefix(name)?.strip_prefix('=')
+        }
+    })
 }
 
 fn source_location(file: &str, args: &[OsString]) -> String {
@@ -75,13 +80,7 @@ fn metadata(args: &[OsString], version: &str) -> (String, String) {
 
 fn target_link(args: &[OsString]) -> Option<usize> {
     let option_strings = args.iter().filter_map(|arg| arg.to_str());
-    let targets = values(args, "--target").chain(
-        option_strings
-            .clone()
-            .filter_map(|arg| arg.strip_prefix("--target=")),
-    );
-    if !targets
-        .into_iter()
+    if !values(args, "--target")
         .any(|arg| arg.rsplit(['/', '\\']).next() == Some(TARGET))
         || option_strings
             .clone()
@@ -248,6 +247,16 @@ mod tests {
         .into_iter()
         .map(OsString::from)
         .collect()
+    }
+
+    #[test]
+    fn cargo_joined_edition_is_part_of_the_unit_identity() {
+        let separate = invocation("/path with spaces/build=1");
+        let mut joined = separate.clone();
+        joined.splice(2..4, [OsString::from("--edition=2024")]);
+        assert_eq!(metadata(&separate, "1.0.0"), metadata(&joined, "1.0.0"));
+        joined[2] = "--edition=2021".into();
+        assert_ne!(metadata(&separate, "1.0.0").0, metadata(&joined, "1.0.0").0);
     }
 
     #[test]

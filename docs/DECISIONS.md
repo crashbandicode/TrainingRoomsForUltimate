@@ -6974,10 +6974,10 @@ did not establish what caused all of those differences. See the [artifact path c
 
 ## Native Windows release matching (operator, 2026-12-07)
 
-The operator asked for matching builds with readable relative paths. “there should be a way to write things in a
-path normalized way”
+The release must have the same bytes on the Yoga, XPS and native Windows Ally and keep readable source paths.
+The first three-host comparison retained all 336 source locations with forward slashes. All three files were
+5,935,104 bytes and reserved 1,732,608 bytes of BSS, the same sizes as main before this change.
 
-Exact source-file remaps retained all 336 source locations and changed their separators to forward slashes.
-Matching Linux's target crate metadata then produced the same 5,935,104-byte NRO on native Windows.
-The release launcher now computes that identity from portable compiler inputs on every host. The pinned Linux
-release changes once with the new identity. See [Match release and diagnostic builds across hosts](BUILD.md#match-release-and-diagnostic-builds-across-hosts).
+Cargo spells the edition as `--edition=2021` for TrainingRooms. Review found that the first wrapper omitted it
+from the crate identity. The wrapper now reads both joined and separate option values. See the
+[build commands and crate identity inputs](BUILD.md#match-release-and-diagnostic-builds-across-hosts).
