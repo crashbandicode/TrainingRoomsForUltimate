@@ -7,7 +7,7 @@ struct Table;
 impl Table { fn attack(&self, _: i32) -> Option<model::frame_strip::Move> { Some(model::frame_strip::Move::UpSpecial) } }
 struct Tables;
 static IDS: Tables = Tables;
-enum C { CustomNeutral, CustomSide, CustomUp, CustomDown }
+#[derive(Clone, Copy)] enum C { CustomNeutral, CustomSide, CustomUp, CustomDown }
 const UNRESOLVED: i32 = -1;
 mod cpu { pub fn konst(c: crate::C) -> i32 { c as i32 } }
 mod game {
