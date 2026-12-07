@@ -6881,4 +6881,10 @@ Two stock crash repairs remain installed process-wide outside practice. `native_
 
 Opening **Edit placement** (feature 70) leaves the saved spot unchanged. The first horizontal crosshair step puts the spot on the traced floor line at the new X. On Battlefield's left platform, the saved standing height was 24.129 and the traced floor line was 24.119, a one-time change of 0.010 units. Accepted as designed, with no product change.
 
+## Release-page source archives (operator, 2026-12-06)
+
+> going forward for source code archives can we just include source code and not mp4s
+
+The **Source code** downloads on a release page are built with `git archive`. `.gitattributes` marks `*.mp4` as `export-ignore`, so those downloads leave out the documentation clips. Clones, the docs and the docs site keep the clips. At v0.5.4 the clips were 300 files and 1,428,853,760 B of a 1,662,074,292 B tree. The rule applies to every tag after v0.5.4.
+
 {% endraw %}
