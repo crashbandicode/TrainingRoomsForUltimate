@@ -20,7 +20,7 @@ impl EggRules {
     const DEFAULT: Self = Self { definition: CoursePrecision {
         selections: Vec::new(),
         options: CourseOptions { flash: false, counters: false, random: false, any_hit: false },
-    }, projectiles: true, draw: QuizDeal { policy: QuizDraw::Any } };
+    }, projectiles: true, draw: QuizDeal::EMPTY };
 }
 
 static EDITING: Mutex<EggRules> = Mutex::new(EggRules::DEFAULT);
@@ -44,7 +44,7 @@ pub(crate) fn latch_eggs() {
     live.definition.clone_from(&editing.definition);
     live.draw = QuizDeal::prepare(editing.draw.policy, live.definition.required_hits().len());
     live.projectiles = editing.projectiles;
-    BEST_GROUP.store(live.definition.egg_best_group(live.projectiles), Ordering::Release);
+    BEST_GROUP.store(live.definition.egg_best_group(live.projectiles, live.draw.policy), Ordering::Release);
     PROJECTILES.store(live.projectiles, Ordering::Release);
     RESTRICTED.store(!live.definition.required_hits().is_empty(), Ordering::Release);
 }

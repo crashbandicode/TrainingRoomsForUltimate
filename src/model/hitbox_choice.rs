@@ -97,11 +97,14 @@ impl CoursePrecision {
     }
 
     /// Eggs bests compare playable requirements. The display number and feedback settings do not affect scoring.
-    pub fn egg_best_group(&self, projectiles: bool) -> u64 {
+    pub fn egg_best_group(&self, projectiles: bool, draw: super::btt_precision::QuizDraw) -> u64 {
         let keys = self.required_hits();
         if keys.is_empty() && projectiles { return 0; }
         let mut mode = DefaultHasher::new();
         (projectiles, !keys.is_empty() && self.options.random).hash(&mut mode);
+        if !keys.is_empty() && self.options.random && draw != super::btt_precision::QuizDraw::Any {
+            (draw as u8).hash(&mut mode);
+        }
         keys.iter().fold(mode.finish(), |sum, choice| {
             let mut key = DefaultHasher::new();
             choice.key.hash(&mut key);

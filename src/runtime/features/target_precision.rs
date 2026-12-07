@@ -47,6 +47,7 @@ impl PrecisionRun {
 
     pub(super) fn prepare_egg(&mut self, generation: u32, serial: u32, rules: &mut super::hitbox_choice::EggRules) {
         if self.egg_generation != Some(generation) {
+            rules.draw.restart();
             self.attempt.start(0, false, 1, 0, |_| unreachable!());
             self.egg_generation = Some(generation);
             self.egg_serial = None;

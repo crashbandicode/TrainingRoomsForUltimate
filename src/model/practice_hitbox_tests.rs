@@ -143,4 +143,48 @@ fn quiz_draws_and_expiry() {
         } }
     }
 }
+
+#[test]
+fn quiz_filters_and_exact_hits() {
+    let rules = CoursePrecision { selections: [1, 2].map(|slot| CourseSelection { key: body(slot).key, number: slot.into() }).to_vec(),
+        options: CourseOptions { random: true, ..Default::default() } };
+    for cpu in [false, true] {
+        let mut deal = QuizDeal::prepare(QuizDraw::Keep, 2);
+        let mut attempt = Attempt::new(4);
+        attempt.start(0, false, 1, 0, |_| unreachable!());
+        attempt.assign_egg(1, &rules, &mut deal, &mut Rng::new(7));
+        let want = attempt.requirement(0).unwrap();
+        let other = body(3 - want.key.slot);
+        let right = body(want.key.slot);
+        let mut frame = ScoringFrame::new(4);
+        for (tick, hits, aerial, valid) in [(1, &[other][..], true, false), (2, &[right][..], false, false),
+            (3, &[other, right][..], true, true)] {
+            frame.begin();
+            for &hit in hits {
+                let target = if cpu { ContactTarget::Defender { object: hit.object, slot: hit.key.slot } } else { ContactTarget::Disc([0.0; 2]) };
+                frame.candidate(&attempt, &rules, hit, (eggs::AERIALS, aerial), [(0, target)], |_, _, _| {});
+            }
+            frame.observe(&mut attempt, tick, tick, true);
+            assert_eq!(frame.resolve(&mut attempt, 0).0.is_some(), valid);
+            assert_eq!(attempt.requirement(0), Some(want));
+        }
+        assert_eq!(attempt.summary(), Summary { valid: 1, wrong: 1 });
+        deal.restart(); attempt.start(0, false, 1, 0, |_| unreachable!());
+        assert_eq!(deal.current(), None); assert_eq!(attempt.summary(), Summary::default());
+        attempt.assign_egg(1, &rules, &mut deal, &mut Rng::new(7));
+        assert_eq!(attempt.requirement(0), Some(want));
+    }
+}
+
+#[test]
+fn quiz_score_groups() {
+    let mut rules = CoursePrecision { selections: vec![CourseSelection { key: body(1).key, number: 7 }],
+        options: CourseOptions { random: true, ..Default::default() } };
+    let groups = |r: &CoursePrecision| [QuizDraw::Any, QuizDraw::Bag, QuizDraw::Keep].map(|p| r.egg_best_group(true, p));
+    let [a,b,c] = groups(&rules); assert!(a != b && b != c && a != c);
+    rules.selections[0].number = 9; assert_eq!(groups(&rules), [a,b,c]);
+    rules.options.random = false; let ordinary = groups(&rules)[0]; assert_eq!(groups(&rules), [ordinary;3]);
+    rules.options.any_hit = true; assert_eq!(groups(&rules), [0;3]);
+    rules.options = CourseOptions { random: true, ..Default::default() }; rules.selections.clear(); assert_eq!(groups(&rules), [0;3]);
+}
 }
