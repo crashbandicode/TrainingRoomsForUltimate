@@ -89,6 +89,9 @@ fn launch_editor_retains_both_ends() {
     assert_eq!(visible(&m), ["Mode", "Value"]);
     presses(&mut m, &[D,A]);
     assert_eq!(visible(&m), ["Value"]);
+    let f = frame(&m);
+    assert!(f.crumb.string_lossy().ends_with("Start position  >  Value"), "{:?}", f.crumb);
+    assert_eq!(f.hint.string_lossy(), "A edit   B back");
     presses(&mut m, &[A,Up,Up]);
     assert_eq!(m.get("tech_start_range"), &[81,81]);
     presses(&mut m, &[D,B,B,Up,R]);
