@@ -44,7 +44,8 @@ On 2026-11-02 the Surface’s default rustup home lacked that toolchain, and the
 
 | Output on the build host | Command |
 | --- | --- |
-| Shipped plugin | `cargo skyline build --release` |
+| Shipped plugin on Linux | `cargo skyline build --release` |
+| Matching release on native Windows | `./tools/build_native_release.ps1 -TargetDir <new directory>` |
 | Diagnostics | `cargo skyline build --release --features diag` |
 
 For campaign builds, run `remote-gate.ps1 -BuildHost auto` from the Surface to book a free build host;
@@ -66,6 +67,24 @@ python3 -I tools/nro_path_check.py <release.nro> <diagnostic.nro>
 ```
 
 A build-machine path fails this check. The host suite exercises the failure with seeded paths.
+
+### Match the Linux release on native Windows
+
+Run `build_native_release.ps1` from a clean checkout with PowerShell 7 and the pinned `skyline-v3` toolchain.
+It prints the NRO at `<new directory>/aarch64-skyline-switch/release/libtraining_rooms.nro`.
+`cargo skyline build --release` on Linux remains the reference command for that release.
+
+The Windows command wraps rustc before it emits the target code. It reads the files rustc found during a
+dependency-only pass and submits an exact remap for each Windows-style location. The output preserves readable
+forward-slash paths. The release unit recipe supplies the same target crate metadata as Linux. Cargo uses the
+linker-script path in the generated target specification, and the host spelling of relative path packages, when
+deriving those values.
+
+Refresh the recipe when the toolchain, Cargo dependency graph or release profile changes. Build on Linux with
+`CARGO_TERM_VERBOSE=true` and a fresh `CARGO_TARGET_DIR`, retaining the complete release log. From the
+repository root run `python3 -I tools/native_release_units.py <release.log> tools/native_release_units.tsv`.
+Compare the Windows release SHA-256 to the Linux release built from the same commit and run the artifact path
+check on both files.
 
 ## Evidence
 

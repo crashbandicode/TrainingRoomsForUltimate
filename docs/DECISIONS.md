@@ -6948,3 +6948,13 @@ remap setting". Both Switch builds use Cargo's release path trimming so a panic 
 The Yoga and Ally probes had the same commit and each produced a 5,935,104-byte release file with zero build-user
 name matches. The standard-library, registry and project paths on the Ally still used backslashes. The two files had
 different SHA-256 digests. See the [artifact path check](BUILD.md#source-paths-in-switch-artifacts).
+
+
+## Native Windows release matching (operator, 2026-12-07)
+
+The operator asked for matching builds with readable relative paths. “there should be a way to write things in a
+path normalized way”
+
+Exact source-file remaps retained all 336 source locations and changed their separators to forward slashes.
+Matching Linux's target crate metadata then produced the same 5,935,104-byte NRO on native Windows.
+See [Match the Linux release on native Windows](BUILD.md#match-the-linux-release-on-native-windows).
