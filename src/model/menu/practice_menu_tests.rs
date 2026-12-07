@@ -404,6 +404,42 @@ fn practice_games_share_hitbox_menu_and_route_choices_to_the_owner() {
 }
 
 #[test]
+fn selected_name_keyboard_edits_caption_only() {
+    let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"key":{"kind":1,"motion":123,"slot":1,"part":0,"line":17},"number":4}]}}}"#).settings;
+    let mut menu = Menu::new(settings.clone(), Env { btt_trace_available: false, ..Env::default() });
+    on_list(&mut menu, Game::Eggs);
+    menu.press(Button::A);
+    focus_btt_subrow(&mut menu, "eggsercise_hitboxes"); menu.press(Button::A);
+    focus_btt_subrow(&mut menu, "eggsercise_names"); menu.press(Button::A);
+    assert_eq!(menu.screen(), Some(&Screen::External(Editor::EggNames)));
+    let (choice, default) = menu.egg_name_rows().remove(0);
+    menu.rename_egg(choice, "tip");
+    assert_eq!(menu.egg_name_rows(), [(choice, "tip".into())]);
+    let saved = menu.commit_onto(&settings);
+    assert_eq!(saved.menu.egg_precision(), settings.menu.egg_precision());
+    assert_eq!(saved.defaults, settings.defaults);
+    menu.rename_egg(choice, "");
+    assert_eq!(menu.egg_name_rows(), [(choice, default)]);
+}
+
+#[test]
+fn quiz_menu_in_both_rooms() {
+    for waiting_room in [false, true] {
+        let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"options":{"random":true}}}}"#).settings;
+        let mut menu = Menu::new(settings, Env { waiting_room, ..Env::default() });
+        on_list(&mut menu, Game::Eggs); menu.press(Button::A);
+        focus_btt_subrow(&mut menu, "eggsercise_hitboxes"); menu.press(Button::A);
+        let Some(Screen::Rows { group, .. }) = menu.screen().copied() else { panic!("Hitboxes") };
+        let rows: Vec<_> = menu.sub_rows(group).map(|r| ROWS[r].title).collect();
+        assert!(rows.contains(&"Quiz draw"), "empty Quiz retains its visible draw setting: {rows:?}");
+        assert!(rows.contains(&"Pin name above P1"));
+        assert!(!rows.contains(&"Selected names"));
+        focus_btt_subrow(&mut menu, "btt_requirement");
+        assert!(frame(&menu).rows.iter().any(|r| r.value.string_lossy().contains("No choices · plays Any hit")));
+    }
+}
+
+#[test]
 fn btt_groups_are_reachable_from_practice_games() {
     use crate::model::bridge_state::list_view;
     for waiting_room in [false, true] {
