@@ -45,6 +45,12 @@ fn state_sites_are_the_elfs_bytes_at_unique_names() {
     }
     assert!(STATE_SITES.iter().any(|s| s.offset == 0x1224bd0 && s.feature == Feature::StateBuff && matches!(s.kind, SeamKind::Called)), "stock dragon-arm activation");
     assert!(STATE_SITES.iter().any(|s| s.offset == 0xc5c064 && matches!(s.kind, SeamKind::Relied)), "guard the live Lucario table loads");
+    for (name, offset) in [
+        ("state_set_damage_lock_2nd", sites_pkg3::STATE_SET_DAMAGE_LOCK_2ND_OFFSET),
+        ("state_read_damage_lock_2nd", sites_pkg3::STATE_READ_DAMAGE_LOCK_2ND_OFFSET),
+    ] {
+        assert!(STATE_SITES.iter().any(|site| site.name == name && site.offset == offset && site.kind == SeamKind::Called));
+    }
     let mut names: Vec<&str> = STATE_SITES.iter().map(|s| s.name).collect();
     names.sort_unstable();
     names.dedup();
@@ -65,6 +71,7 @@ fn state_sites_the_symbols_they_name() {
         ("state_req_quake", "_ZN3app8lua_bind28CameraModule__req_quake_implEPNS_26BattleObjectModuleAccessorEi"),
         ("state_effect_req", "_ZN3app8lua_bind22EffectModule__req_implEPNS_26BattleObjectModuleAccessorEN3phx6Hash40ERKNS3_8Vector3fES7_fjibi"),
         ("state_stage_id", "_ZN3app14sv_information8stage_idEv"),
+        ("state_set_damage_lock_2nd", "_ZN3app8lua_bind38DamageModule__set_damage_lock_2nd_implEPNS_26BattleObjectModuleAccessorEb"),
         ("state_status_request", "_ZN3app8lua_bind40StatusModule__change_status_request_implEPNS_26BattleObjectModuleAccessorEib"),
         ("state_init_pos", "_ZN3app8lua_bind28PostureModule__init_pos_implEPNS_26BattleObjectModuleAccessorERKN3phx8Vector3fEbb"),
         ("state_hero_set_sp", "_ZN3app24FighterSpecializer_Brave6set_spERNS_7FighterEfb"),

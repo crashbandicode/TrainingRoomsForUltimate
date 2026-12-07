@@ -1511,9 +1511,10 @@ unsafe fn apply_damage_preset(origin: scene::Session, accessor: usize, kind: i32
         let outcome = buff_damage::adjust(Some(preset), before, target);
         (preset, outcome)
     });
-    if let Some(target) = adjustment.map_or(base, |(_, outcome)| outcome.load_damage(base)) {
+    let outcome = adjustment.map_or(buff_damage::Outcome::Unchanged, |(_, outcome)| outcome);
+    if let Some(write) = outcome.damage_write(base) {
         if !origin_live(origin) { return; }
-        state_effects::set_damage(origin, accessor, target);
+        write.apply(|| n::second_damage_lock(accessor), |target| state_effects::set_damage(origin, accessor, target));
     }
     // A running drill keeps the notice box for its own lines: a preset notice would only show after Stop.
     if let Some((preset, outcome)) = adjustment.filter(|_| super::practice::active().is_none()) {

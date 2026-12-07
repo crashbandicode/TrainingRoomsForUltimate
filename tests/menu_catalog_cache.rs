@@ -30,7 +30,8 @@ fn a_menu_open_takes_the_kept_catalog_and_never_reads_the_card() {
     let handle = item(&worker, "fn handle(event: Event, s: &mut Session) {");
     let open = &handle[..handle.find("let Event::Poll").expect("the poll branch")];
     let refreshed = open.find("refresh_recording(s)").expect("an open adopts the kept catalog before its first frame");
-    assert!(refreshed < open.find("publish_frame(s)").unwrap(), "{open}");
+    let owner = open.find("restore_open_question(s)").expect("a retained question owns the first frame");
+    assert!(refreshed < owner && owner < open.find("publish_frame(s)").unwrap(), "{open}");
 }
 
 /// Files copied outside TR: each menu open starts the folder check, and a change it finds moves the catalog generation

@@ -1,7 +1,7 @@
 # Differences from the Training Modpack fork
 
 TrainingRooms re-specifies the features of this project's earlier Training Modpack fork (stage M5q) and keeps its
-behaviour unless an operator decision changed it ([DECISIONS.md](DECISIONS.md), [MENU-DRAFT.md](../MENU-DRAFT.md)).
+behaviour unless an operator decision changed it ([DECISIONS.md](DECISIONS.md), [MENU-DRAFT.md](decisions/MENU-DRAFT.md)).
 The original comparison used 0.2.0-rc.3 (`p23/rc3-candidate` `3c8f5bc`, 2026-11-05). Later changes and captures are identified below and in [Media](MEDIA.md).
 
 ## Install and files

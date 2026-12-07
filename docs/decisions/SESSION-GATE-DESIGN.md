@@ -62,7 +62,7 @@ All symbols refer to the released tree. “No handler” means the corresponding
 | “behaviour must be the same in Training and in the waiting room” | Run one transition table for both admissions and reset adapters | `departed_work_cannot_act_in_a_new_session`, `explicit_start_clears_the_set_and_preserves_lifetime_results` |
 | “a game hook never blocks on a plugin lock” | Atomic revocation and owner-side cleanup | `no_plugin_thread_reaches_a_lock_a_hook_takes`, `macro_frame_menu_reads_are_nonblocking_and_blocking_edit_seeds_fail` |
 
-Primary approved this design at 00:12:11Z. The operator’s subsequent external Load ruling at 00:22:59Z supersedes the original third ruling. The approved exceptions and player-facing policies are in [Decisions](docs/DECISIONS.md#practice-session-lifetime-operator-2026-12-05).
+Primary approved this design at 00:12:11Z. The operator’s subsequent external Load ruling at 00:22:59Z supersedes the original third ruling. The approved exceptions and player-facing policies are in [Decisions](../DECISIONS.md#practice-session-lifetime-operator-2026-12-05).
 
 ## Native values held across frames
 
@@ -100,7 +100,7 @@ Previously the recorder replaced the leader's actor sample at the epilogue after
 
 Both 64-byte windows, `partner_input_history_write` at `+0x2dbbe4` and `partner_input_follow_link` at `+0x2f7cb0`, must be byte-exact `Stock`. The install line reports both comparisons. A rejection keeps the existing recorder and its leader-actor publication available while disabling the history correction. Both windows are read-only guards. The game clears both history rings and the 32-bit cursor for a new control with `memset(control + 0x10, 0, 0x148)` at `+0x6b7124..+0x6b7158`. The native dispatcher writes the incremented cursor or zero after 15, then uses that published cursor in both history stores before the recorder runs. A valid stock control therefore has its committed current slot in `0..=15` whenever the hook can replace it. Reset and actor loss withdraw TrainingRooms' write permission. A surviving control retains and ages its entries under native follow.
 
-[`tests/input_sites.rs`](tests/input_sites.rs) checks the full guard windows against the owned ELF, pins the native stores, branches and consumers, and resolves every AI jump table entry. Its guard test mutates every byte independently and rejects a recognized foreign branch at the end of either window without blocking Recording.
+[`tests/input_sites.rs`](../../tests/input_sites.rs) checks the full guard windows against the owned ELF, pins the native stores, branches and consumers, and resolves every AI jump table entry. Its guard test mutates every byte independently and rejects a recognized foreign branch at the end of either window without blocking Recording.
 
 The host regression passes the actual CPU-role capture and slot playback through the same late writer and checks the game’s delayed slot selection. The separate byte-comparison fixture covers all sixteen native slots, untouched upper stick lanes, previous entries, solo pads, rejected verification and session revocation. The existing epilogue keeps the recording clock and hardware-tested hook placement.
 

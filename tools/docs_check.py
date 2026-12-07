@@ -106,6 +106,9 @@ HISTORICAL = [
     ("docs/ROADMAP.md", "planned work as of its date"),
     ("docs/MEDIA.md", "recording builds"),
     ("docs/FEATURE-LEDGER.md", "test evidence per build"),
+    ("docs/provenance/CARRY-OVER.md", "code carried over from the earlier fork, by package and date"),
+    ("docs/decisions/MENU-DRAFT.md", "the menu design approved on 2026-11-01"),
+    ("docs/decisions/SESSION-GATE-DESIGN.md", "source audit of the practice session at v0.5.2"),
 ]
 
 ORPHAN_OK = []

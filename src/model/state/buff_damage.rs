@@ -18,6 +18,34 @@ pub enum Preset {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DamageWrite {
+    Restore(f32),
+    Adjust(f32),
+}
+
+impl DamageWrite {
+    /// Queue a loaded target as stock Training does: release the second lock for the write,
+    /// then restore it before the next game step publishes the damage. Ordinary presets keep
+    /// their existing write and a missing native pair leaves the legacy load available.
+    pub fn apply<R: FnOnce() -> bool, S: FnMut(bool)>(
+        self,
+        lock: impl FnOnce() -> Option<(R, S)>,
+        write: impl FnOnce(f32),
+    ) {
+        let (Self::Restore(target) | Self::Adjust(target)) = self;
+        let controls = if matches!(self, Self::Restore(_)) { lock() } else { None };
+        if let Some((read, mut set)) = controls {
+            let prior = read();
+            set(false);
+            write(target);
+            set(prior);
+        } else {
+            write(target);
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
     Unchanged,
     Changed { from: f32, to: f32 },
@@ -25,12 +53,13 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// Pick the single load write. Default keeps the live damage unless the preset changes it.
-    pub fn load_damage(self, ordinary: Option<f32>) -> Option<f32> {
-        match self {
-            Self::Changed { to, .. } => Some(to),
-            Self::Unchanged | Self::Unavailable => ordinary,
-        }
+    /// A loaded percent is an absolute target. A standalone preset uses ordinary damage adjustment.
+    pub fn damage_write(self, ordinary: Option<f32>) -> Option<DamageWrite> {
+        let target = match self {
+            Self::Changed { to, .. } => to,
+            Self::Unchanged | Self::Unavailable => ordinary?,
+        };
+        Some(if ordinary.is_some() { DamageWrite::Restore(target) } else { DamageWrite::Adjust(target) })
     }
 }
 

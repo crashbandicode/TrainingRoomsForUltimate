@@ -518,6 +518,65 @@ fn state01_damage_modes() {
     assert_eq!(cpu.done.unwrap().damage, Some(100.0));
 }
 
+/// The native writer queues damage, then the game publishes the accepted change.
+fn fixed_damage_load(role: Role, mode: DamageMode) {
+    use model::state::buff_damage::Outcome;
+    use std::cell::Cell;
+
+    let settings = StateSettings {
+        damage_player: mode,
+        damage_cpu: mode,
+        limits_player: (40, 50),
+        limits_cpu: (60, 70),
+        ..settings()
+    };
+    let mut machine = loaded();
+    machine.file.player[0].percent = 20.0;
+    machine.file.cpu[0].percent = 30.0;
+    let (player, cpu) = run_ground_load(&mut machine, &settings, &mut rng());
+    let (placement, range) = match role {
+        Role::Player => (player, 20.0..=25.0),
+        Role::Cpu => (cpu, 30.0..=35.0),
+    };
+    let target = placement.done.unwrap().damage.unwrap();
+    if mode == DamageMode::SaveState {
+        assert_eq!(target, *range.start());
+    } else {
+        assert!(range.contains(&target), "{role:?}: {target}");
+    }
+    for fixed in [false, true] {
+        let second_lock = Cell::new(fixed);
+        let pending = Cell::new(None);
+        Outcome::Unchanged.damage_write(Some(target)).unwrap().apply(
+            || Some((|| second_lock.get(), |locked| second_lock.set(locked))),
+            |value| pending.set((!second_lock.get()).then_some(value)),
+        );
+        // Only an accepted queued change reaches the game-frame publisher (and therefore its HUD).
+        assert_eq!(pending.get(), Some(target), "{role:?}, Fixed Damage {fixed}");
+        assert_eq!(second_lock.get(), fixed, "{role:?}: lock after load");
+    }
+}
+
+#[test]
+fn fixed_damage_load_saved_player() {
+    fixed_damage_load(Role::Player, DamageMode::SaveState);
+}
+
+#[test]
+fn fixed_damage_load_saved_cpu() {
+    fixed_damage_load(Role::Cpu, DamageMode::SaveState);
+}
+
+#[test]
+fn fixed_damage_load_random_player() {
+    fixed_damage_load(Role::Player, DamageMode::Random);
+}
+
+#[test]
+fn fixed_damage_load_random_cpu() {
+    fixed_damage_load(Role::Cpu, DamageMode::Random);
+}
+
 #[test]
 fn state01_random_slot_latch() {
     let mut rng = rng();

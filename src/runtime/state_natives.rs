@@ -1,6 +1,6 @@
 //! The game natives the save states call (package 3). Each is a guarded `Called` row of
-//! `model::sites_pkg3` (a `lua_bind` thunk: the module accessor first, then its arguments); the indexed article getter
-//! belongs to `sites_hitbox` and requires that feature's grant.
+//! `model::sites_pkg3` (usually a `lua_bind` thunk: the module accessor first, then its arguments).
+//! The indexed article getter belongs to `sites_hitbox` and requires that feature's grant.
 //!
 //! # Safety
 //! Every function is only valid after the `StateCore` sites passed their guards, with `accessor` the
@@ -46,6 +46,18 @@ pub unsafe fn init_pos(accessor: usize, pos: &Vector3f) {
 
 pub unsafe fn clear_speed_all(accessor: usize) {
     at::<extern "C" fn(usize)>(s::STATE_CLEAR_SPEED_ALL_OFFSET).map_or_else(Default::default, |f| f(accessor))
+}
+
+/// Resolve both optional natives before a load touches the second damage lock.
+///
+/// # Safety
+/// Called on the game thread with the live fighter's accessor, within the accepted load.
+pub unsafe fn second_damage_lock(accessor: usize) -> Option<(impl FnOnce() -> bool, impl FnMut(bool))> {
+    let read = at::<extern "C" fn(usize) -> u8>(s::STATE_READ_DAMAGE_LOCK_2ND_OFFSET)?;
+    let set = at::<extern "C" fn(usize, bool)>(s::STATE_SET_DAMAGE_LOCK_2ND_OFFSET)?;
+    // All stock DamageModule thunks obtain this fighter's module from accessor +0xa8.
+    let module = *((accessor + 0xa8) as *const usize);
+    Some((move || read(module) != 0, move |locked| set(accessor, locked)))
 }
 
 pub unsafe fn heal(accessor: usize, amount: f32) {

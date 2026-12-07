@@ -851,14 +851,13 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 
 | Release | Details |
 | --- | --- |
-| [Stable release v0.5.3](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.3) | Build identification, changes and known issues. |
+| [Stable release v0.5.4](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.4) | Build identification, changes and known issues. |
 
 ## Build
 
 | Reference | Contents |
 | --- | --- |
 | [Building TrainingRooms](BUILD.md) | Host checks, toolchains and Switch builds. |
-| [Handoff](../HANDOFF.md) | Acceptance results. |
 
 ## License and provenance
 
@@ -867,7 +866,7 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 | License | [MIT](../LICENSE). |
 | Inspiration | [UltimateTrainingModpack](https://github.com/jugeeya/UltimateTrainingModpack), distributed without a published license. |
 | Clean-room design | Features were specified from observable behavior, independently of upstream code, layouts and artwork. |
-| Dependencies and earlier project code | [Provenance](../PROVENANCE.md) and [carry-over](../CARRY-OVER.md). |
+| Dependencies and earlier project code | [Provenance](../PROVENANCE.md) and [carry-over](provenance/CARRY-OVER.md). |
 
 | Topic | Details |
 | --- | --- |
