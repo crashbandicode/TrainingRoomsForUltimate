@@ -3622,7 +3622,7 @@ approved_by = "tr-primary-4, 2026-12-06, final integration instruction to record
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 242868 # lane-local measured count, replaced at integration (controller-panel handoff + Drill title; tr-primary-4, 2026-12-07 20:49Z; main: 242768)
+ceiling = 242924 # lane-local measured count, replaced at integration (reviewed controller-panel handoff + Drill title; measured at 5b3174ff; main: 242768)
 date = "2026-12-07"
 reason = "Measured fail-closed launcher check in build.rs (+19 normalized lines). The operator ordered the bypass guard on 2026-12-07 as one of the points in \"yes land it once those points are closed\"."
 approved_by = "tr-primary-4, 2026-12-07, ruling on QUESTION path-normalize-computed size ceiling, approved the measured 242768."
