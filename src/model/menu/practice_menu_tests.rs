@@ -4,6 +4,7 @@
 lib_unit_tests! {
 use super::*;
 use crate::model::frame::{Frame, Tone};
+include!("layout_055_tests.rs");
 
 fn menu() -> Menu {
     Menu::new(Settings::factory(), Env::default())
