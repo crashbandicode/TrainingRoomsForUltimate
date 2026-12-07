@@ -6962,5 +6962,15 @@ new commits and the files on both release pages were replaced. No source file di
 - **Follow-up ordered by the operator:** a build setting that keeps the build machine's paths out of the file, so any
   host builds the same file. It ships with the next release.
 
+## Build-machine paths in Switch artifacts (operator, 2026-12-07)
+
+Published files embedded the build host's standard-library and registry locations. The operator said "add the path
+remap setting". Both Switch builds use Cargo's release path trimming so a panic location keeps its source file.
+
+At commit `05f9c041` the Yoga and XPS release files were byte-identical. Both were 5,935,104 bytes, 4,096 bytes
+smaller than the XPS build with path trimming turned off. The three release files and the Yoga diagnostic file
+contained no build username. The Ally release had the same size but used backslashes in its source paths.
+Its code, read-only data and writable data also differed byte for byte from the Linux releases. The comparison
+did not establish what caused all of those differences. See the [artifact path check](BUILD.md#source-paths-in-switch-artifacts).
 
 {% endraw %}
