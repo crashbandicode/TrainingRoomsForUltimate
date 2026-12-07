@@ -375,6 +375,7 @@ game_constants! {
     // Transition terms.
     TermContCliffAttack = "FIGHTER_STATUS_TRANSITION_TERM_ID_CONT_CLIFF_ATTACK",
     TermContCliffClimb = "FIGHTER_STATUS_TRANSITION_TERM_ID_CONT_CLIFF_CLIMB",
+    CliffFlagToClimb = "FIGHTER_STATUS_CLIFF_FLAG_TO_CLIMB",
     // Work ids.
     WorkFlagCatchCliff = "FIGHTER_INSTANCE_WORK_ID_FLAG_CATCH_CLIFF",
     WorkFlagDisableEscapePenalty = "FIGHTER_INSTANCE_WORK_ID_FLAG_DISABLE_ESCAPE_PENALTY",

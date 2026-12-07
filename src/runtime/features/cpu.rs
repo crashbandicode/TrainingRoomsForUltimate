@@ -422,26 +422,27 @@ fn try_role_scene() -> Result<Option<Scene>, crate::runtime::compat::menu::MenuB
 /// All accessor-only hooks pass through current scene AND generation admission.
 pub(super) fn role_of(accessor: usize) -> Option<FighterKey> {
     let scene = role_scene()?;
-    available_role(scene, accessor, || with(|cpu| role_adapter::role(cpu, Some(scene), accessor)).flatten())
+    available_role(scene, accessor, false, || with(|cpu| role_adapter::role(cpu, Some(scene), accessor)).flatten())
 }
 
 /// The AI poll already holds a practice receipt. It must leave the stock pad alone if a
 /// different game thread is updating the CPU table.
 pub(super) fn controller_role(session: crate::runtime::scene::Session, accessor: usize) -> Option<FighterKey> {
     let scene = session.scene();
-    available_role(scene, accessor, || reaction::try_current(session, |cpu| adopt_live(cpu).roles.find(Some(scene), accessor)).flatten())
+    available_role(scene, accessor, false, || reaction::try_current(session, |cpu| adopt_live(cpu).roles.find(Some(scene), accessor)).flatten())
 }
 
 fn live_cpu_take(scene: Scene, key: FighterKey) -> bool {
     key.receives_owned_pad(primary_entry(scene == Scene::Lobby), crate::engine::rr_host::cpu_take_owns_pad())
 }
 
-fn available_role(scene: Scene, accessor: usize, find: impl FnOnce() -> Option<FighterKey>) -> Option<FighterKey> {
+/// Resolve the body for the requested controller owner; a drill or placement takes priority over either.
+fn available_role(scene: Scene, accessor: usize, recorder_owned: bool, find: impl FnOnce() -> Option<FighterKey>) -> Option<FighterKey> {
     if unsafe { super::mashout::owns_cpu(accessor) || super::edge_juggle::controls_cpu(accessor) } {
         return None;
     }
     find().filter(|&key| {
-        !(live_cpu_take(scene, key) || super::edge_juggle::suspends_cpu_settings(key)
+        live_cpu_take(scene, key) == recorder_owned && !(super::edge_juggle::suspends_cpu_settings(key)
             || key.entry == primary_entry(scene == Scene::Lobby) && super::btt_camera::placing())
     })
 }
@@ -1202,7 +1203,7 @@ pub unsafe fn cpu_transition_term_hook(accessor: usize, term: i32) -> bool {
     if owner.accessor().is_none() || super::edge_juggle::trap_inactive(accessor) {
         return original;
     }
-    let Some(key) = owner.role() else { return original };
+    let Some(key) = owner.role() else { return take_climb(owner).unwrap_or(original) };
     let status = natives::status_kind(accessor);
     if owner.accessor().is_none() { return original; }
     let owed = crate::engine::rr_host::slot_owed();
@@ -1212,6 +1213,25 @@ pub unsafe fn cpu_transition_term_hook(accessor: usize, term: i32) -> bool {
     });
     let Some((answer, released)) = decision.filter(|_| owner.accessor().is_some()) else { return original };
     climb_answer(key, status, answer, released)
+}
+
+/// An accepted CPU take has no ordinary CPU role. Its hanging primary answers from the game's
+/// decoded command under that controller, never from a Wait/delay case owned by the previous CPU.
+unsafe fn take_climb(owner: FrameOwner) -> Option<bool> {
+    use crate::engine::rr_host;
+    use crate::model::recording::Phase;
+    if !rr_host::cpu_take_owns_pad() { return None; }
+    let scene = try_role_scene().ok()??;
+    let key = available_role(scene, owner.accessor()?, true, || owner.decide(|cpu| cpu.roles.find(Some(scene), owner.accessor)).flatten())?;
+    if ![sites_pkg2::STATUS_KIND_OFFSET, sites_pkg2::WORK_IS_FLAG_OFFSET, sites_pkg2::WORK_SET_FLAG_OFFSET].into_iter().all(game::granted) { return None; }
+    let wait = konst(C::StatusCliffWait);
+    if wait == UNRESOLVED || natives::status_kind(owner.accessor()?) != wait { return None; }
+    let climb = konst(C::CliffFlagToClimb);
+    if climb == UNRESOLVED { return None; }
+    let pending = natives::is_flag(owner.accessor()?, climb);
+    let recording = rr_host::cpu_role_phase_for(owner.session) == Some(Phase::Recording);
+    owner.accessor()?;
+    live_cpu_take(scene, key).then_some(recording && pending)
 }
 
 unsafe fn trap_climb(owner: FrameOwner, term: i32, original: bool, options: crate::model::cpu::settings::Weights<10>) -> Option<bool> {

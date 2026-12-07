@@ -178,6 +178,18 @@ pub(super) unsafe fn maintain_cliff_rest(accessor: usize, live: &dyn Fn() -> boo
     }
 }
 
+/// CliffWait keeps the previous controller's decoded climb even after its stick returns to neutral.
+/// Discard that pending command during the recorder's pre-input hold. Once it delivers the first
+/// recorded sample the native cliff decoder owns this bit, including buffered inputs on either ledge.
+unsafe fn retire_previous_climb(accessor: usize, live: &dyn Fn() -> bool) {
+    let wait = cpu::konst(C::StatusCliffWait);
+    let climb = cpu::konst(C::CliffFlagToClimb);
+    if wait != UNRESOLVED && climb != UNRESOLVED && live() && natives::status_kind(accessor) == wait
+        && live() && natives::is_flag(accessor, climb) && live() {
+        natives::set_flag(accessor, false, climb);
+    }
+}
+
 /// A fighter entry's active body, resolved now (no pointer is kept between frames).
 #[derive(Clone, Copy)]
 pub(crate) struct Body {
@@ -402,6 +414,8 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
     }
     if role.hold_cliff_timer {
         if let Some(actor) = super::placement::Actor::from_live_accessor(session, body.accessor) {
+            retire_previous_climb(body.accessor, &|| actor.object == body.object_id && actor.live() && rr_host::cpu_take_owns_pad() && recording_host::cpu_role_phase_for(session)
+                .is_some_and(|phase| matches!(phase, Phase::Lockout | Phase::Standby)));
             maintain_cliff_rest(body.accessor, &|| actor.live());
         }
     }

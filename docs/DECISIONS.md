@@ -12,7 +12,7 @@ In native Training and practice-enabled Local Wireless waiting rooms, the distan
 
 The CPU draws a weighted DI direction when it enters victim hitlag or its remaining hitlag increases. All corrections reuse that choice until another such hit or the end of hitstun. A contact without a launch can consume a draw. A launch without hitlag draws on the first correction of a new hitstun episode; a second such launch in the same episode keeps the choice. SDI and air-dodge direction retain their existing lifetimes.
 
-The live CPU-role take owns the primary CPU pad from the accepted Record chord through Lockout, Standby and Recording. CPU behaviours yield to the player's inputs throughout the take, including a climb, jump or drop from the ledge. Ending the take restores the configured options. The settings override for playback and Playback Mash Interrupt continue to apply to playback.
+The live CPU-role take owns the primary CPU pad from the accepted Record chord through Lockout, Standby and Recording. CPU behaviours yield to the player's inputs throughout the take, including a climb, jump or drop from the ledge. The handoff discards a pending climb from the old controller; the game's ledge input decoder handles the recorded player's commands. Ending the take restores the configured options. The settings override for playback and Playback Mash Interrupt continue to apply to playback.
 
 ## Eggs-ercise hitbox selection (2026-12-04)
 

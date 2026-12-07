@@ -1650,7 +1650,7 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
     let owner = format!("{frame}\nimpl FrameOwner {{\n{methods}\n}}");
     let terms = [
         "pub unsafe fn cpu_transition_term_hook(", "unsafe fn trap_climb(", "fn climb_answer(",
-        "fn live_cpu_take(", "fn primary_entry(", "fn available_role(", "pub(super) fn role_of(",
+        "fn live_cpu_take(", "fn primary_entry(", "fn available_role(", "unsafe fn take_climb(", "pub(super) fn role_of(",
         "pub unsafe fn cpu_motion_change_hook(", "pub unsafe fn cpu_quake_pos_hook(",
     ].map(|name| item(cpu, name)).join("\n");
     let taunt_rows = cpu.lines().find(|line| line.starts_with("static TAUNTS:")).unwrap();
@@ -1685,6 +1685,7 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
     let cpu_rule = block(include_str!("../src/model/cpu/state.rs"), "pub fn ledge_transition_term(");
     let weights = block(include_str!("../src/model/cpu/settings.rs"), "pub fn is_empty(");
     let fixture = include_str!("support/session_ledge_term_runtime.rs")
+        .replace("// RETIRE_CLIMB", item(include_str!("../src/runtime/features/recorder.rs"), "unsafe fn retire_previous_climb("))
         .replace("// PAD_OWNER", pad_owner)
         .replace("// RECORDING_MODEL", &format!("{recording_constants}\n{recording_types}\n{record_drive}"))
         .replace("// LEDGE_POLICY", &ledge_policy)
