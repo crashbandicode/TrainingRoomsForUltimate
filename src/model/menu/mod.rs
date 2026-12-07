@@ -1891,13 +1891,25 @@ impl Menu {
     /// overrides, chords); a focused-row reset restores that complete value. True when a value changed.
     fn reset_setting(&mut self, row: &Row) -> bool {
         let mut changed = false;
-        if row.id == "eggsercise_hitboxes" {
-            changed |= self.reset_row("eggsercise_projectiles");
-            if self.reset_kept(settings::Snapshot::EGG_PRECISION_KEY) {
-                self.egg_rules = self.settings.menu.egg_precision();
+        if matches!(row.id, "eggsercise_hitboxes" | "egg_requirement") {
+            // One legacy record, two independent root rows. This also works during a
+            // Fighters & Stages page reset, when no game's menu is on the stack.
+            let saved = self.settings.defaults.egg_precision();
+            let (rule, mut target) = if row.id == "egg_requirement" {
+                (saved.options, self.egg_rules.clone())
+            } else {
+                changed = self.reset_row("eggsercise_projectiles");
+                (self.egg_rules.options, saved)
+            };
+            target.options.random = rule.random;
+            target.options.any_hit = rule.any_hit;
+            if target != self.egg_rules {
+                self.egg_rules = target;
+                self.set_kept(settings::Snapshot::EGG_PRECISION_KEY, serde_json::json!(&self.egg_rules));
                 self.egg_label = choice_label(&self.egg_rules.selections);
                 changed = true;
             }
+            return changed;
         }
         if let Some(rows) = super::edge_juggle::reaction_rows(row.id) {
             changed |= self.reset_row(rows.frames);
@@ -1980,7 +1992,6 @@ impl Menu {
 
     /// Factory JSON of a kept key. A missing key already means this. `None` when this menu does not own it.
     fn kept_page_default(id: &str) -> Option<serde_json::Value> {
-        if id == settings::Snapshot::EGG_PRECISION_KEY { return Some(serde_json::json!(super::btt::CoursePrecision::default())); }
         if id == "lobby_stage_order" {
             // `custom_stages::StageOrder::default()` (the Waiting Room alone; its test pins this form).
             return Some(serde_json::json!({"all": false, "entries": [{"stage": 311}]}));

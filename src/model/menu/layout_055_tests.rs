@@ -6,6 +6,38 @@ fn visible(m: &Menu) -> Vec<String> {
 fn presses(m: &mut Menu, keys: &[Button]) { for &key in keys { m.press(key); } }
 
 #[test]
+fn review_reset_eggs_hitboxes_and_hit_rule_independently() {
+    use Button::{A, B, Down, Right, Up, Y};
+    let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"key":{"kind":8,"motion":12345,"slot":2,"part":1,"line":26,"ordinal":1},"number":7}],"options":{"flash":true}}},"defaults_menu":{"eggsercise_precision":{"options":{"random":true}}}}"#).settings;
+    let mut m = Menu::new(settings, Env::default());
+    on_list(&mut m, Game::Eggs);
+    m.press(A);
+    focus_btt_subrow(&mut m, "egg_requirement");
+    m.press(Y);
+    assert_eq!(m.egg_choice_count(), 1);
+    assert!(m.egg_rules.options.random && m.egg_rules.options.flash);
+    presses(&mut m, &[Right, Up, Y]); // Any hit, then reset only Hitboxes
+    let saved = m.settings().menu.egg_precision();
+    assert!(saved.selections.is_empty() && !saved.options.flash);
+    assert!(saved.options.any_hit && !saved.options.random, "Hitboxes must not reset its sibling Hit rule");
+    presses(&mut m, &[Down, B]);
+    m.reset_page();
+    assert_eq!(m.settings().menu.egg_precision(), m.settings().defaults.egg_precision());
+    assert!(m.outbox().course_options.is_none(), "Eggs reset must not edit the loaded BTT course");
+}
+
+#[test]
+fn review_portrait_names_the_controls_it_offers() {
+    for (game, id, title) in [(Game::GuardEdge, "edge_difficulty", "CPU fighter and mode"), (Game::LedgeTrap, "trap_cpu_fighter", "CPU fighter")] {
+        let mut m = opened(game);
+        focus_btt_subrow(&mut m, id);
+        m.press(Button::A);
+        let crumb = frame(&m).crumb.string_lossy();
+        assert!(crumb.contains(&format!("{title}   page ")), "{crumb}");
+    }
+}
+
+#[test]
 fn pictured_roots_and_two_press_start() {
     for waiting_room in [false, true] {
         for (game, labels) in [
