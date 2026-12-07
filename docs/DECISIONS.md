@@ -6231,7 +6231,7 @@ The question's trigger remains unchanged; Named, Combo and Recording keep their 
 
 | Proposal v10 | Artwork or behavior shown |
 | --- | --- |
-| Renderer | `tools/render_menu_mockup.py`, from [menu draft](../MENU-DRAFT.md) §2 |
+| Renderer | `tools/render_menu_mockup.py`, from [menu draft](decisions/MENU-DRAFT.md) §2 |
 | Focus | Each page illustrated new controls and showed the focused item's help. |
 | Portraits | Fighter icons cropped from the fork's Training grid. |
 | Items | 38 unchanged icons from the fork. |
@@ -6584,7 +6584,7 @@ Compared stretches (sheet 21, review material; the file drawn is the x2.0 one):
 | Mash Settings | 14 | 0 | all multi-select (random pick among selected) |
 
 The 2026-11-01 wireframe and controls below record the first proposal, before
-implementation; [the later inventory](../MENU-DRAFT.md) superseded it. For the
+implementation; [the later inventory](decisions/MENU-DRAFT.md) superseded it. For the
 menu in the game, use the [menu pages](README.md).
 
 <a id="menu-redesign--fork-menu-at-the-2026-11-01-inventory"></a>
@@ -6830,7 +6830,7 @@ The proposal considered checklists for random Yes/No values. Falling Aerials, Fu
 | Menu shortcuts | Read-only INI display or in-menu editing | Two editable shortcuts write the INI. The permanent chord stays fixed (November 1). |
 | Initial page | Last page used or always CPU | Last used. CPU on first open (November 2). |
 
-The [later inventory](../MENU-DRAFT.md) records the 2026 decisions.
+The [later inventory](decisions/MENU-DRAFT.md) records the 2026 decisions.
 
 <a id="menu-redesign--implementation-assumptions-in-the-first-proposal"></a>
 
@@ -6848,7 +6848,7 @@ The [later inventory](../MENU-DRAFT.md) records the 2026 decisions.
 
 “I would discard the recording if those happen and there should be a general gate for things that run so they don't continue outside of training or stop when training ends”.
 
-Training and supported waiting-room practice each have one session while Player 1's entry is live. Leaving practice revokes its work, including queued actions and worker results. An in-place fighter swap, opening the menu, and a restore owned by the current activity retain the session. See the approved [activity and transition table](../SESSION-GATE-DESIGN.md).
+Training and supported waiting-room practice each have one session while Player 1's entry is live. Leaving practice revokes its work, including queued actions and worker results. An in-place fighter swap, opening the menu, and a restore owned by the current activity retain the session. See the approved [activity and transition table](decisions/SESSION-GATE-DESIGN.md).
 
 Reset Positions, a native Training reset, an accepted waiting-room Quick Reset and leaving practice discard an unfinished take and stop both playback roles. Previously saved takes and settings survive. On 2026-12-05 the operator added “yes discard on load too”. An accepted external load, including a named setup, numbered state or KO autoload, discards the ongoing take and cuts playback. A recording-owned start warp, placement restore or preview home return preserves its own workflow.
 
@@ -6922,3 +6922,20 @@ Removing a file from history gives every later commit a new id: 6,597 of the 6,6
 | v0.2.0 | `4d2b1a43` | `df966d56` |
 
 A clone made before this change still has the old ids. Clone again, or run `git fetch origin --tags --force --prune` and reset each branch to its remote branch. Do not merge the old history: a merge brings the removed files back.
+
+## Root records moved under docs (operator, 2026-12-07)
+
+After the handoff notes left the repository, four more documents were still in the root folder. The operator was
+asked what should happen to them and chose "Tidy, no rewrite": no commit id changes, and the files stay in the
+history.
+
+| File | What it is | Now |
+| --- | --- | --- |
+| `NEXT.md` | A note of 2026-11-15 about deferred capacity work. Nothing depends on it. | Deleted. |
+| `CARRY-OVER.md` | The record of what was carried over from the earlier fork, by package. | Stays in the root for now: [CARRY-OVER.md](../CARRY-OVER.md). Under `docs/` the docs check reads it as a player page and reports four quoted texts that are no longer in the code. Listing it there as a dated record waits for the operator's word. |
+| `MENU-DRAFT.md` | The menu design the operator approved on 2026-11-01. | [docs/decisions/MENU-DRAFT.md](decisions/MENU-DRAFT.md) |
+| `SESSION-GATE-DESIGN.md` | The source audit behind the session gate. | [docs/decisions/SESSION-GATE-DESIGN.md](decisions/SESSION-GATE-DESIGN.md) |
+
+Comments in the source, the tests and the tools that say "MENU-DRAFT.md" name the moved file; only its folder
+changed. Earlier sections of this page that name the files without a link were left as written.
+

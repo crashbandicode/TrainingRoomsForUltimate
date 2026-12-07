@@ -1278,7 +1278,7 @@ def main():
              "angle / SDI vector; SPEC-core-07 §4.6); the chip sheet shows crops of real captures beside them as the visual "
              "check. The Airdodge Direction and Shield Tilt "
              "arrows are the clean room's own vector art. The screens carry no origin tags; see the Origin column in the "
-             "[menu draft](../../MENU-DRAFT.md) and the [provenance record](../../PROVENANCE.md).", "",
+             "[menu draft](../decisions/MENU-DRAFT.md) and the [provenance record](../../PROVENANCE.md).", "",
              "Version 10 (2026-11-01): the SDI chips draw the spark's burst x2.0 longer along the SDI vector (screens 01, 16, 17; the stretches are compared on 21; method "
              "and measurements below, `DECISIONS.md` N10); the decided items are drawn (`DECISIONS.md` N1-N7): 02 Respawn "
              "invincibility added and Item on load gone, 03 the advanced row Settings override playback, 05 editable menu shortcuts, "
