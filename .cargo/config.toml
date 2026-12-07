@@ -1,0 +1,4 @@
+# Skyline's nightly Cargo trims paths in the release profile's object files.
+# The stable host-test toolchain ignores this nightly-only option.
+[unstable]
+trim-paths = true

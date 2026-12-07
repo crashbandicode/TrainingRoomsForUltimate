@@ -50,3 +50,8 @@ fn the_hardware_evidence_tool_checks_the_frozen_log_format() {
 fn the_release_body_checker_rejects_each_seeded_break() {
     python("test_release_body_check.py");
 }
+
+#[test]
+fn the_nro_path_checker_rejects_embedded_build_machine_paths() {
+    python("test_nro_path_check.py");
+}
