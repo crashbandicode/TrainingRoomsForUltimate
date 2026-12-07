@@ -18,7 +18,7 @@ pub(super) fn prepare() {
         attempt: Attempt::new(MAX_PARTS), frame: ScoringFrame::new(MAX_PARTS),
         rng: Rng::new(Rng::seed_from(crate::runtime::clock::uptime_ms(), 0xcfb5_a63c_9d42_86d0)),
         tick: 0, signature: 0, options: CourseOptions::default(), egg_generation: None,
-        egg_serial: None, caption: None, impact: None, native_tick: None, native_complete: true,
+        egg_serial: None, impact: None, native_tick: None, native_complete: true,
     })));
 }
 
@@ -31,7 +31,6 @@ pub(super) struct PrecisionRun {
     pub(super) options: CourseOptions,
     egg_generation: Option<u32>,
     egg_serial: Option<u32>,
-    caption: Option<Text<64>>,
     impact: Option<[f32; 2]>,
     native_tick: Option<u32>,
     native_complete: bool,
@@ -60,7 +59,6 @@ impl PrecisionRun {
             self.impact = None;
             self.egg_serial = Some(serial);
             self.attempt.assign_egg(serial, &rules.definition, &mut rules.draw, &mut self.rng);
-            self.caption = rules.draw.current().and_then(|i| rules.captions.get(i)).copied();
         }
     }
 
@@ -123,13 +121,14 @@ impl PrecisionRun {
     }
 
     pub(super) fn feedback(
-        &self, generation: u32, serial: u32, position: Option<[f32; 2]>,
+        &self, generation: u32, serial: u32, position: Option<[f32; 2]>, rules: &super::hitbox_choice::EggRules,
     ) -> Option<EggFeedback> {
         if self.egg_generation != Some(generation) { return None; }
         let current = self.egg_serial == Some(serial);
         let number = position.filter(|_| current).zip(self.attempt.requirement(0).map(|rule| rule.number));
         let impact = self.impact.filter(|_| current && self.options.flash && self.attempt.flashing(0));
-        Some(EggFeedback { number, impact, caption: number.and(self.caption),
+        let caption = number.and_then(|_| rules.captions.get(rules.draw.current()?).copied());
+        Some(EggFeedback { number, impact, caption,
             summary: self.options.counters.then(|| self.attempt.summary()) })
     }
 }

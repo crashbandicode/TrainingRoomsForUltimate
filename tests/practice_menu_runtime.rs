@@ -1720,6 +1720,14 @@ fn saved_mii_tokens_recheck_the_issuing_practice_and_targets_after_unlock() {
 }
 
 #[test]
+fn quiz_review_special_variant_belongs_to_the_sampled_body() {
+    let code = src("src/runtime/features/input_display.rs");
+    let fixture = include_str!("support/quiz_capture_owner.rs")
+        .replace("// CLASSIFY", item(&code, "fn trace_special("));
+    super::roster_request_handoff::run_fixture("quiz-capture-owner", &fixture);
+}
+
+#[test]
 fn quiz_review_cpu_does_not_deal_before_first_spawn() {
     let runtime = src("src/runtime/features/hitbox.rs");
     let cpu = item(&runtime,"unsafe fn eggs_cpu(");

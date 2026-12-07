@@ -1905,6 +1905,13 @@ impl Menu {
     /// overrides, chords); a focused-row reset restores that complete value. True when a value changed.
     fn reset_setting(&mut self, row: &Row) -> bool {
         let mut changed = false;
+        if row.id == super::egg_names::KEY {
+            let saved = self.settings.defaults.egg_names(&self.egg_rules);
+            let mut names = self.settings.menu.egg_names(&self.egg_rules);
+            for (number, entry) in &mut names { changed |= entry.reset_alias(&saved[number]); }
+            if changed { self.set_kept(row.id, serde_json::json!(names)); }
+            return changed;
+        }
         if row.id == "eggsercise_hitboxes" {
             changed |= self.reset_kept(super::egg_names::KEY);
             changed |= self.reset_row("eggsercise_projectiles");

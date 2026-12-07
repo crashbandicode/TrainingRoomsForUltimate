@@ -15,6 +15,13 @@ struct Frame {
     end: u16,
 }
 
+#[test]
+fn quiz_review_trace_frame_cost() {
+    let old = size_of::<(Option<TracePose>, u16)>();
+    let actual = size_of::<Frame>();
+    assert!(actual <= old + 8, "{actual} bytes per frame, previously {old}; a slot, variant and Hash40 fit in one word");
+}
+
 struct Observation {
     raw: TraceKey,
     pill: Hit,

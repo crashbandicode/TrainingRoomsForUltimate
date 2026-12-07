@@ -87,7 +87,7 @@ impl CoursePanes {
 #[cfg(any(test, target_os = "switch"))]
 #[derive(Clone, Copy)]
 pub(crate) struct TargetHud {
-    pub(crate) egg_cue: Option<(Text<64>, Option<[f32; 2]>)>,
+    pub(crate) egg_cue: Option<(Text<64>, Option<[f32; 3]>)>,
     pub(crate) looks: [crate::model::eggs::Look; crate::model::btt::LOOKS],
     pub(crate) whole_slots: u32,
     pub(crate) numbers: [u32; crate::model::btt::MAX],
@@ -1248,7 +1248,8 @@ impl Panes {
         use crate::model::btt::MAX;
 
         let projector = crate::runtime::features::hitbox::target_projector();
-        let project = |point| projector.as_ref().and_then(|project| project(point));
+        let world = |point| projector.as_ref().and_then(|project| project(point));
+        let project = |[x, y]| world([x, y, 0.0]);
         let mut dots = 0;
         if let Some(path) = path {
             let normal = p::linear([255, 255, 255, 255]);
@@ -1292,7 +1293,7 @@ impl Panes {
         // that egg; otherwise its full label takes the short one's place.
         let cue = targets.egg_cue.as_ref().and_then(|(caption, player)| {
             let (egg, _, _) = targets.label(0)?;
-            let pin = player.and_then(project).filter(|[x, y]| x.abs() <= 960.0 && y.abs() <= 540.0);
+            let pin = player.and_then(world).filter(|[x, y]| x.abs() <= 960.0 && y.abs() <= 540.0);
             let point = pin.or_else(|| project(egg))?;
             let width = 18.0 * caption.units().len() as f32 + 24.0;
             Some((caption, course_label_position(point, width, &[]), pin.is_some()))
