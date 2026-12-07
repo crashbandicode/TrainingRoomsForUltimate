@@ -6979,4 +6979,5 @@ path normalized way”
 
 Exact source-file remaps retained all 336 source locations and changed their separators to forward slashes.
 Matching Linux's target crate metadata then produced the same 5,935,104-byte NRO on native Windows.
-See [Match the Linux release on native Windows](BUILD.md#match-the-linux-release-on-native-windows).
+The release launcher now computes that identity from portable compiler inputs on every host. The pinned Linux
+release changes once with the new identity. See [Match release and diagnostic builds across hosts](BUILD.md#match-release-and-diagnostic-builds-across-hosts).

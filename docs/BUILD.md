@@ -2,7 +2,7 @@
 
 2026-11-02, the lead. The recipe is the one the playbook's plugins use on the Yoga (gsp-visualizer,
 elite-rematch, ssbu-quiet-elite-switch, ssbu-tile-cursor: each pins `rust-toolchain.toml` to `1.98.1`, has no
-`.cargo/config.toml`, and documents plain `cargo skyline build --release`).
+`.cargo/config.toml`, and documented the plain Skyline release command).
 
 ## Two toolchains, by design
 
@@ -29,7 +29,7 @@ elite-rematch, ssbu-quiet-elite-switch, ssbu-tile-cursor: each pins `rust-toolch
   (`python3 -I tools/feature_matrix.py --run --mode switch --set core …`), or directly
   `rustup run skyline-v3 cargo check -Zjson-target-spec -Zbuild-std=core,alloc,std,panic_abort --target
   <aarch64-skyline-switch.json> --features named-input-trace` with `RUSTFLAGS=--cfg skyline_std_v3`.
-- **Switch builds** (`cargo skyline build --release`, `cargo skyline build --release --features diag`) do not use
+- **Switch builds** (the release and diagnostic commands below) do not use
   the pin. cargo-skyline 3.5.0 runs `rustup run skyline-v3 cargo build -Zbuild-std=core,alloc,std,panic_abort` with
   `RUSTFLAGS=--cfg skyline_std_v3` (strings of the binary, identical on both hosts). The `skyline-v3` toolchain is
   rustc 1.95.0-nightly `a423f68a0` (2026-02-13) with the skyline std: on the Yoga
@@ -44,9 +44,8 @@ On 2026-11-02 the Surface’s default rustup home lacked that toolchain, and the
 
 | Output on the build host | Command |
 | --- | --- |
-| Shipped plugin on Linux | `cargo skyline build --release` |
-| Matching release on native Windows | `./tools/build_native_release.ps1 -TargetDir <new directory>` |
-| Diagnostics | `cargo skyline build --release --features diag` |
+| Shipped plugin | `./tools/build_switch.ps1 -TargetDir <directory>` |
+| Diagnostics | `./tools/build_switch.ps1 -TargetDir <directory> -Diagnostic` |
 
 For campaign builds, run `remote-gate.ps1 -BuildHost auto` from the Surface to book a free build host;
 do not run Cargo on the Surface. The runner uses the `tr-yoga` alias when it selects the Yoga.
@@ -69,23 +68,22 @@ python3 -I tools/nro_path_check.py <release.nro> <diagnostic.nro>
 The checker scans the whole file for build-machine paths and requires a readable Rust source path in the NRO's
 read-only segment. The host suite tests both checks with small fixtures.
 
-### Match the Linux release on native Windows
+### Match release and diagnostic builds across hosts
 
-Run `build_native_release.ps1` from a clean checkout with PowerShell 7 and the pinned `skyline-v3` toolchain.
-It prints the NRO at `<new directory>/aarch64-skyline-switch/release/libtraining_rooms.nro`.
-`cargo skyline build --release` on Linux remains the reference command for that release.
+Use the commands above from a clean checkout with PowerShell 7 and the pinned Skyline toolchain. The launcher
+builds its rustc wrapper, then runs Cargo Skyline with the wrapper enabled. It prints the NRO at
+`<directory>/aarch64-skyline-switch/release/libtraining_rooms.nro`. The directory defaults to `target` in the checkout.
+The campaign runners pass their normal guarded output directory and use the same launcher for both Switch steps.
 
-The Windows command wraps rustc before it emits the target code. It reads the files rustc found during a
-dependency-only pass and submits an exact remap for each Windows-style location. The output preserves readable
-forward-slash paths. The release unit recipe supplies the same target crate metadata as Linux. Cargo uses the
-linker-script path in the generated target specification, and the host spelling of relative path packages, when
-deriving those values.
+The wrapper computes the target crate metadata from the crate name, package version, target name, crate type,
+edition, enabled configurations and Cargo-remapped crate root. It replaces only the `-C metadata` value.
+On Windows it makes a dependency-only pass, replacing only the `--emit` value for that pass. The final compile
+adds a response file that maps each native source name to its readable forward-slash spelling.
+The wrapper retains every other argument. Host crates and compiler queries use Cargo's original command lines.
 
-Refresh the recipe when the toolchain, Cargo dependency graph or release profile changes. Build on Linux with
-`CARGO_TERM_VERBOSE=true` and a fresh `CARGO_TARGET_DIR`, retaining the complete release log. From the
-repository root run `python3 -I tools/native_release_units.py <release.log> tools/native_release_units.tsv`.
-Compare the Windows release SHA-256 to the Linux release built from the same commit and run the artifact path
-check on both files.
+There is no per-crate data to regenerate. After a dependency or toolchain update, rerun the release comparison
+across Linux and Windows. The wrapper tests cover identical metadata when machine paths differ and exact argument
+preservation. The wrapper's source hash gives each revision its own Cargo intermediate cache.
 
 ## Evidence
 
