@@ -87,6 +87,7 @@ impl CoursePanes {
 #[cfg(any(test, target_os = "switch"))]
 #[derive(Clone, Copy)]
 pub(crate) struct TargetHud {
+    pub(crate) egg_cue: Option<(Text<64>, Option<[f32; 2]>)>,
     pub(crate) looks: [crate::model::eggs::Look; crate::model::btt::LOOKS],
     pub(crate) whole_slots: u32,
     pub(crate) numbers: [u32; crate::model::btt::MAX],
@@ -100,6 +101,7 @@ pub(crate) struct TargetHud {
 impl TargetHud {
     pub(crate) const EMPTY: Self = Self {
         looks: [None; crate::model::btt::LOOKS],
+        egg_cue: None,
         whole_slots: 0,
         numbers: [0; crate::model::btt::MAX],
         moving: 0,
