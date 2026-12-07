@@ -959,7 +959,7 @@ Reuse the fork's walkthrough GIFs now (some show the old menu), reuse only those
 | Menu shortcuts (`PROVENANCE.md` question 5) | merged into Q9 | above |
 | Upstream HEAD `077a8e43` inverted reset gate | not adopted | `SPEC-cpu-07` Q5, `SPEC-cpu-01` Q8 |
 | Auto-update, Menu Open Start Press | dropped from the menu; old keys read and ignored | `MENU-DRAFT.md` §3; `SPEC-core-02` Q4 |
-| Pushing `review/menu-proposal` | Standing order allowed docs-only pushes. | `TRAININGROOMS-HANDOFF.md` (removed after v0.2.0-rc.1; see that tag) |
+| Pushing `review/menu-proposal` | Standing order allowed docs-only pushes. | `TRAININGROOMS-HANDOFF.md`, a working note that is no longer kept in the repository |
 | Pushing `review/menu-proposal` | All other pushes, Forgejo release and Switch install required an explicit order. |  |
 
 ## Left to the lead
@@ -6245,7 +6245,7 @@ The question's trigger remains unchanged; Named, Combo and Recording keep their 
 
 | Proposal v10 | Artwork or behavior shown |
 | --- | --- |
-| Renderer | `tools/render_menu_mockup.py`, from [menu draft](../MENU-DRAFT.md) §2 |
+| Renderer | `tools/render_menu_mockup.py`, from [menu draft](decisions/MENU-DRAFT.md) §2 |
 | Focus | Each page illustrated new controls and showed the focused item's help. |
 | Portraits | Fighter icons cropped from the fork's Training grid. |
 | Items | 38 unchanged icons from the fork. |
@@ -6598,7 +6598,7 @@ Compared stretches (sheet 21, review material; the file drawn is the x2.0 one):
 | Mash Settings | 14 | 0 | all multi-select (random pick among selected) |
 
 The 2026-11-01 wireframe and controls below record the first proposal, before
-implementation; [the later inventory](../MENU-DRAFT.md) superseded it. For the
+implementation; [the later inventory](decisions/MENU-DRAFT.md) superseded it. For the
 menu in the game, use the [menu pages](README.md).
 
 <a id="menu-redesign--fork-menu-at-the-2026-11-01-inventory"></a>
@@ -6844,7 +6844,7 @@ The proposal considered checklists for random Yes/No values. Falling Aerials, Fu
 | Menu shortcuts | Read-only INI display or in-menu editing | Two editable shortcuts write the INI. The permanent chord stays fixed (November 1). |
 | Initial page | Last page used or always CPU | Last used. CPU on first open (November 2). |
 
-The [later inventory](../MENU-DRAFT.md) records the 2026 decisions.
+The [later inventory](decisions/MENU-DRAFT.md) records the 2026 decisions.
 
 <a id="menu-redesign--implementation-assumptions-in-the-first-proposal"></a>
 
@@ -6862,7 +6862,7 @@ The [later inventory](../MENU-DRAFT.md) records the 2026 decisions.
 
 “I would discard the recording if those happen and there should be a general gate for things that run so they don't continue outside of training or stop when training ends”.
 
-Training and supported waiting-room practice each have one session while Player 1's entry is live. Leaving practice revokes its work, including queued actions and worker results. An in-place fighter swap, opening the menu, and a restore owned by the current activity retain the session. See the approved [activity and transition table](../SESSION-GATE-DESIGN.md).
+Training and supported waiting-room practice each have one session while Player 1's entry is live. Leaving practice revokes its work, including queued actions and worker results. An in-place fighter swap, opening the menu, and a restore owned by the current activity retain the session. See the approved [activity and transition table](decisions/SESSION-GATE-DESIGN.md).
 
 Reset Positions, a native Training reset, an accepted waiting-room Quick Reset and leaving practice discard an unfinished take and stop both playback roles. Previously saved takes and settings survive. On 2026-12-05 the operator added “yes discard on load too”. An accepted external load, including a named setup, numbered state or KO autoload, discards the ongoing take and cuts playback. A recording-owned start warp, placement restore or preview home return preserves its own workflow.
 
@@ -6893,3 +6893,105 @@ Two stock crash repairs remain installed process-wide outside practice. `native_
 > accept
 
 Opening **Edit placement** (feature 70) leaves the saved spot unchanged. The first horizontal crosshair step puts the spot on the traced floor line at the new X. On Battlefield's left platform, the saved standing height was 24.129 and the traced floor line was 24.119, a one-time change of 0.010 units. Accepted as designed, with no product change.
+
+## Release-page source archives (operator, 2026-12-06)
+
+> going forward for source code archives can we just include source code and not mp4s
+
+> pure source code shouldn't be in the hundreds of mb
+
+> the mp4s should be on Forgejo I just mean not having them in the source code zip and tarball
+
+> the zips still seem to be over a gig
+
+The **Source code** downloads on a release page are built with `git archive`. `.gitattributes` marks three groups as `export-ignore`: every clip (`*.mp4`), the pictures under `docs/`, and the pictures, logs and run recordings under `eden/`. Those downloads then hold the code, scripts, configuration and text. The repository keeps every file. Clones, the docs and the docs site keep the clips and pictures.
+
+At v0.5.4 the tree was 1,662,074,292 B, and the 300 clips were 1,428,853,760 B of it. With the rule the download has 4,073 files, about 53 MB unpacked and about 12 MB as a tarball.
+
+A release page builds its downloads from the tagged commit, so the first v0.5.4 tag still produced a 1,587,820,918 B zip. The operator chose to fix the existing pages as well. The v0.5.4 tag moved from `d2424726` to the commit that holds this paragraph. The release file is unchanged and was built from `d2424726`. Between the two commits only `.gitattributes`, this entry, `docs/MEDIA.md` and the lead clip differ. For tags older than the rule, the Forgejo server applies the same rule from `info/attributes` in its repository storage. On the GitHub mirror, releases before v0.5.4 keep their full downloads.
+
+## Handoff notes stay out of the repository (operator, 2026-12-06)
+
+> handoff shouldn't be in the repo
+
+> please remove it from the history and the same goes for the other projects
+
+A handoff is a working note for whoever continues a task. It is kept beside the task's evidence, outside the repository. `.gitignore` keeps files named like a handoff out of commits.
+
+On 2026-12-06 ten handoff files were removed from every commit of every branch and tag: `HANDOFF.md`, `TRAININGROOMS-HANDOFF.md`, `docs/design/toggle-load-wait/HANDOFF-worker.md`, two under `artifacts/rc15-tech/`, and five under `eden/lr14-shared/`, `eden/lr14t-shared/`, `eden/lr15-shared/` and `eden/lr16-shared/`. Each branch and tag holds the same files as before, minus those ten.
+
+Removing a file from history gives every later commit a new id: 6,597 of the 6,640 commits were issued again, and eight commits on `main` that only changed a handoff no longer exist. No release file was rebuilt. The menu footer of a release file, and the **Source commit** row on its release page, give the id that commit had when the file was built. The table gives the id the same commit has now.
+
+| Release | Footer on the file | The same commit now |
+| --- | --- | --- |
+| v0.5.4 | `d2424726` | `1e571152` |
+| v0.5.3 | `a0ce2f68` | `a2d495fb` |
+| v0.5.2 | `8023a6f1` | `72c40f7a` |
+| v0.5.1 | `22126d5d` | `848324f1` |
+| v0.5.1 | `ceea2a54` | `a90890fe` |
+| v0.5.0 | `60855ca8` | `333be6d6` |
+| v0.4.1 | `c4416ea0` | `9883a427` |
+| v0.4.0 | `2a8eeffc` | `670aa713` |
+| v0.4.0 | `3780adb0` | `7cd5a31b` |
+| v0.2.0 | `4d2b1a43` | `df966d56` |
+
+A clone made before this change still has the old ids. Clone again, or run `git fetch origin --tags --force --prune` and reset each branch to its remote branch. Do not merge the old history: a merge brings the removed files back.
+
+## Root records moved under docs (operator, 2026-12-07)
+
+After the handoff notes left the repository, four more documents were still in the root folder. The operator was
+asked what should happen to them and chose "Tidy, no rewrite": no commit id changes, and the files stay in the
+history.
+
+| File | What it is | Now |
+| --- | --- | --- |
+| `NEXT.md` | A note of 2026-11-15 about deferred capacity work. Nothing depends on it. | Deleted. |
+| `CARRY-OVER.md` | The record of what was carried over from the earlier fork, by package. | [docs/provenance/CARRY-OVER.md](provenance/CARRY-OVER.md). Moved later on 2026-12-07, when the operator agreed to list the three records as dated records in the docs check (`HISTORICAL` in `tools/docs_check.py`); as a player page it had four quoted texts that are no longer in the code. |
+| `MENU-DRAFT.md` | The menu design the operator approved on 2026-11-01. | [docs/decisions/MENU-DRAFT.md](decisions/MENU-DRAFT.md) |
+| `SESSION-GATE-DESIGN.md` | The source audit behind the session gate. | [docs/decisions/SESSION-GATE-DESIGN.md](decisions/SESSION-GATE-DESIGN.md) |
+
+Comments in `Cargo.toml`, the source, the tests and the tools that say "CARRY-OVER.md" or "MENU-DRAFT.md" name
+the moved files; only their folder changed. Earlier sections of this page that name the files without a link were left as written.
+
+## Release files rebuilt at the new commits (operator, 2026-12-07)
+
+Removing the handoff notes gave every commit a new id, so the menu footer of each published file named a commit that
+no longer exists. The operator chose to rebuild the release files. On 2026-12-07 all 18 releases were rebuilt at their
+new commits and the files on both release pages were replaced. No source file differs.
+
+- **What changed in a file:** the commit id, and what follows from it. The build stores the eight-character id among
+  other eight-byte constants in an order that depends on its value, so a new id lands at another place, the constants
+  between the two places sit eight bytes away, and each instruction or pointer that addresses them changes by exactly
+  that. A checker had to explain every differing byte or the release was refused. v0.5.4: 1,939 bytes, all explained.
+- **The five earliest releases** (v0.1.0 and v0.2.0-rc.1 to rc.3.1) hold no commit id. Their rebuilt files are
+  byte-identical to the published ones, which stay; only the manifest and the release text name the new commit.
+- **Build host:** v0.5.3, v0.5.1, v0.5.0, v0.4.1 and v0.4.0 were first built on the Windows host. A release file
+  embeds the source paths of the machine that built it, so those five were rebuilt on the same host; a Linux build of
+  them is about 2.5 KB larger. The other releases were built on Linux.
+- **v0.5.4:** the rebuilt file is `6cb4988555d4c28e7abac41c119bff182c381d0359c4e3dcd6beac090791d194` (5,939,200 B),
+  footer `0.5.4 · release 1e571152`. It was booted once in Eden with the full card lineup. The Switch card still holds
+  the file the operator tested on 2026-12-06 (`bb7bb3b7…`, footer `0.5.4 · release d2424726`): the same code, built
+  from the same sources under the old commit id.
+- **Follow-up ordered by the operator:** a build setting that keeps the build machine's paths out of the file, so any
+  host builds the same file. It ships with the next release.
+
+## Build-machine paths in Switch artifacts (operator, 2026-12-07)
+
+Published files embedded the build host's standard-library and registry locations. The operator said "add the path
+remap setting". Both Switch builds use Cargo's release path trimming so a panic location keeps its source file.
+
+At commit `05f9c041` the Yoga and XPS release files were byte-identical. Both were 5,935,104 bytes, 4,096 bytes
+smaller than the XPS build with path trimming turned off. The three release files and the Yoga diagnostic file
+contained no build username. The Ally release had the same size but used backslashes in its source paths.
+Its code, read-only data and writable data also differed byte for byte from the Linux releases. The comparison
+did not establish what caused all of those differences. See the [artifact path check](BUILD.md#source-paths-in-switch-artifacts).
+
+## Native Windows release matching (operator, 2026-12-07)
+
+The release must have the same bytes on the Yoga, XPS and native Windows Ally and keep readable source paths.
+The first three-host comparison retained all 336 source locations with forward slashes. All three files were
+5,935,104 bytes and reserved 1,732,608 bytes of BSS, the same sizes as main before this change.
+
+Cargo spells the edition as `--edition=2021` for TrainingRooms. Review found that the first wrapper omitted it
+from the crate identity. The wrapper now reads both joined and separate option values. See the
+[build commands and crate identity inputs](BUILD.md#match-release-and-diagnostic-builds-across-hosts).
