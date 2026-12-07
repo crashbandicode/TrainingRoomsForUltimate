@@ -945,7 +945,7 @@ Reuse the fork's walkthrough GIFs now (some show the old menu), reuse only those
 | Menu shortcuts (`PROVENANCE.md` question 5) | merged into Q9 | above |
 | Upstream HEAD `077a8e43` inverted reset gate | not adopted | `SPEC-cpu-07` Q5, `SPEC-cpu-01` Q8 |
 | Auto-update, Menu Open Start Press | dropped from the menu; old keys read and ignored | `MENU-DRAFT.md` §3; `SPEC-core-02` Q4 |
-| Pushing `review/menu-proposal` | Standing order allowed docs-only pushes. | `TRAININGROOMS-HANDOFF.md` (removed after v0.2.0-rc.1; see that tag) |
+| Pushing `review/menu-proposal` | Standing order allowed docs-only pushes. | `TRAININGROOMS-HANDOFF.md`, a working note that is no longer kept in the repository |
 | Pushing `review/menu-proposal` | All other pushes, Forgejo release and Switch install required an explicit order. |  |
 
 ## Left to the lead
@@ -6895,3 +6895,30 @@ The **Source code** downloads on a release page are built with `git archive`. `.
 At v0.5.4 the tree was 1,662,074,292 B, and the 300 clips were 1,428,853,760 B of it. With the rule the download has 4,073 files, about 53 MB unpacked and about 12 MB as a tarball.
 
 A release page builds its downloads from the tagged commit, so the first v0.5.4 tag still produced a 1,587,820,918 B zip. The operator chose to fix the existing pages as well. The v0.5.4 tag moved from `d2424726` to the commit that holds this paragraph. The release file is unchanged and was built from `d2424726`. Between the two commits only `.gitattributes`, this entry, `docs/MEDIA.md` and the lead clip differ. For tags older than the rule, the Forgejo server applies the same rule from `info/attributes` in its repository storage. On the GitHub mirror, releases before v0.5.4 keep their full downloads.
+
+## Handoff notes stay out of the repository (operator, 2026-12-06)
+
+> handoff shouldn't be in the repo
+
+> please remove it from the history and the same goes for the other projects
+
+A handoff is a working note for whoever continues a task. It is kept beside the task's evidence, outside the repository. `.gitignore` keeps files named like a handoff out of commits.
+
+On 2026-12-06 ten handoff files were removed from every commit of every branch and tag: `HANDOFF.md`, `TRAININGROOMS-HANDOFF.md`, `docs/design/toggle-load-wait/HANDOFF-worker.md`, two under `artifacts/rc15-tech/`, and five under `eden/lr14-shared/`, `eden/lr14t-shared/`, `eden/lr15-shared/` and `eden/lr16-shared/`. Each branch and tag holds the same files as before, minus those ten.
+
+Removing a file from history gives every later commit a new id: 6,597 of the 6,640 commits were issued again, and eight commits on `main` that only changed a handoff no longer exist. No release file was rebuilt. The menu footer of a release file, and the **Source commit** row on its release page, give the id that commit had when the file was built. The table gives the id the same commit has now.
+
+| Release | Footer on the file | The same commit now |
+| --- | --- | --- |
+| v0.5.4 | `d2424726` | `1e571152` |
+| v0.5.3 | `a0ce2f68` | `a2d495fb` |
+| v0.5.2 | `8023a6f1` | `72c40f7a` |
+| v0.5.1 | `22126d5d` | `848324f1` |
+| v0.5.1 | `ceea2a54` | `a90890fe` |
+| v0.5.0 | `60855ca8` | `333be6d6` |
+| v0.4.1 | `c4416ea0` | `9883a427` |
+| v0.4.0 | `2a8eeffc` | `670aa713` |
+| v0.4.0 | `3780adb0` | `7cd5a31b` |
+| v0.2.0 | `4d2b1a43` | `df966d56` |
+
+A clone made before this change still has the old ids. Clone again, or run `git fetch origin --tags --force --prune` and reset each branch to its remote branch. Do not merge the old history: a merge brings the removed files back.
