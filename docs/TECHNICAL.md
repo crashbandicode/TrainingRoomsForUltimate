@@ -859,7 +859,6 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 | Reference | Contents |
 | --- | --- |
 | [Building TrainingRooms](BUILD.md) | Host checks, toolchains and Switch builds. |
-| [Handoff](../HANDOFF.md) | Acceptance results. |
 
 ## License and provenance
 
