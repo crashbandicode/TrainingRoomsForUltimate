@@ -8,11 +8,11 @@
 
 | Step | What to do |
 |---|---|
-| 1. Pick a goal | Open [Practice games](../menu/practice-games.md) → **Eggs-ercise → Session**. Choose one minute, 10 targets, 20 targets or free practice. |
+| 1. Pick a goal | [Practice games](../menu/practice-games.md) → **Eggs-ercise → Session**: one minute, 10 or 20 targets, or free practice. |
 | 2. Play | Choose Start and break targets with attacks allowed by **Breaks on**. |
 | Lock-on moves in Training | Aim at the visible disc, including beneath a platform. |
 | 3. Compare your best | One minute: most targets broken. Target count: fastest finish. |
-| Aim off stage | Open **Target flight → Spawn area**. Check **Off stage**, then go back and open **Off-stage zone…**. |
+| Aim off stage | Under **Target flight → Spawn area**, check **Off stage**. B reveals **Off-stage zone…**. |
 | Set the zone | Move each edge with the stick; A advances, B backs up, X previews defaults. |
 | From Preview | A or Plus applies the zone. |
 | Earn an offstage point | From stage, hits score immediately. From offstage, return to the main floor or ledge. |
@@ -27,7 +27,7 @@
 
 ## Choose which hitbox breaks an egg
 
-Open **Eggs-ercise → Hitboxes → Record Trace** to choose part of a move. Go back to **Hit rule** to choose how the game uses those parts. **Run settings** holds Hit streak and CPU during a game.
+Open **Eggs-ercise → Hitboxes → Record Trace** to choose which part of a move counts.
 
 | Action | Control or result | Clip |
 |---|---|---|
@@ -36,8 +36,8 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose part of a move. Go 
 | Select a hitbox | Press A when its number is highlighted. |  |
 | Edit the list | L/R browses choices. A removes the focused choice. Y twice clears. |  |
 | Play or review | B pauses playback or returns when paused. **Start** plays. **Review Trace** edits. |  |
-| Any selected | Any chosen hitbox breaks the egg if **Breaks on** also allows it. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3c43e79dc163fa7978f18cff30fa035b70a08587" autoplay muted loop playsinline controls></video> [Clip](../media/eggs-hitbox-disc.mp4) |
-| Quiz | Each egg requests one of the selected hitboxes. Older Random per target settings open as Quiz. |  |
+| Hit rule → Any selected | Any chosen hitbox breaks the egg if **Breaks on** also allows it. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3c43e79dc163fa7978f18cff30fa035b70a08587" autoplay muted loop playsinline controls></video> [Clip](../media/eggs-hitbox-disc.mp4) |
+| Quiz | Each egg requests one selected hitbox. Older Random per target settings use Quiz. |  |
 | Any hit | Allows ordinary hits and keeps your choices. |  |
 | Projectiles break targets | Allows eligible projectiles from Player 1. |  |
 | Wrong hit flash | Wrong hits leave the egg in play. The optional flash marks contact. |  |
@@ -46,3 +46,4 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose part of a move. Go 
 | Saved settings | Eggs keeps separate choices, projectile settings and saved defaults. |  |
 | Session best | Fighter, goal, chosen hitboxes, requirement and projectile setting determine which scores compete. |  |
 | Recording | Available until you leave the practice session. |  |
+| Run settings | Change Hit streak or CPU during a game. |  |

@@ -15,8 +15,8 @@ On Fighters & Stages, A opens game settings.
 | Session | **1 minute**, 10 targets, 20 targets, Free practice | Goal or time limit. |
 | Breaks on | **Any attack**, Aerials, Hits of 12%+ | Filters attacks. |
 | Hitboxes ▸ |  | [Choose the move parts that count](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
-| Hit rule | **Any selected**, Quiz, Any hit | Quiz asks for one selected part. Any hit keeps the choices for later. |
-| Target flight ▸ | Target and speed summary | Target, Target speed, Spawn area, Off-stage zone (with Off stage checked), Moving paths and Target expiry. |
+| Hit rule | **Any selected**, Quiz, Any hit | Quiz requests one selected part. Any hit keeps your choices. |
+| Target flight ▸ | Target and speed | Choose flight settings below. Off stage reveals Off-stage zone. |
 | Run settings ▸ | | Hit streak and CPU during a game. |
 
 | Group setting | Values (default bold) | Use |
@@ -93,30 +93,13 @@ Tech a launch at a chosen or random surface ([guide](../guide/tech-practice.md))
 
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
-| Start, Stop | | Start launches practice. Tech wizard and Tech point open separate setup views. |
-| Session | **20 attempts**, 10 attempts, 1 minute, 3 minutes, Free practice | How long a session lasts. |
+| Start, Stop | | Launch or end practice. |
+| Session | **20 attempts**, 10 attempts, 1 minute, 3 minutes, Free practice | Session goal. |
 | Set up… | Tech wizard | Choose a spot, angle, start distance and hit. |
 | Surface | **Any**, Floor, Wall, Ceiling (underside), Chosen point | Where each launch is aimed. |
 | Tech point | Opens the crosshair | Stick moves, A sets the point, X starts. |
-| Launch settings ▸ | Starting percent and knockback summary | Open a parameter: **Mode**, then **Value** (Set) or **Range** (Random). Auto keeps the saved endpoints hidden. |
-| Attempt settings ▸ | DI and camera summary | DI, DI direction (when Set), Facing, Camera and Skip wizard preview. |
-
-| Launch setting | Values (default bold) | Use |
-| --- | --- | --- |
-| Starting percent | **Set**, Random; 0 to 150% by 5, **60%** | Your percent before the hit. |
-| Knockback | **Set**, Random; 80 to 250 KB by 10, **100 KB** | The launch's strength. |
-| Hit damage | **Set**, Random; 1 to 30%, **12%** | The percent the hit adds. It also sets the freeze. |
-| Angle | **Auto (approximate)**, Set, Random; **0 to 355°**, steps of 5° | World launch angle: right is 0°, up is 90°. |
-| Start position | **Auto (approximate)**, Set, Random; -120 to 120 units, **-40 to 40** | Your start offset from the point. |
-| Time to contact | Set, **Random**; 10 to 60 frames, **20 to 40** | With Auto start, knockback limits the random draw: 20–38 frames at factory settings. |
-| Delay before launch | **Set**, Random; 10 to 90 frames, **30** | The wait at the start. Player 1 is held meanwhile. |
-
-| Attempt setting | Values (default bold) | Use |
-| --- | --- | --- |
-| DI, DI direction | **Off**, Player, Set, Random; a direction, **Neutral** | Off is neutral. Player reads your stick. Set shows the direction grid. |
-| Facing | **Toward the point**, Left, Right, Random | Which way you face at the start. |
-| Camera | **Follow**, Whole stage | Follow the attempt, or frame the whole stage. |
-| Skip wizard preview | On, **Off** | On: A after Hit starts at once, without the Preview step. |
+| Launch settings ▸ | Starting percent and knockback | [Seven parameters](../guide/tech-practice.md#launch-settings): Set edits Value; Random edits Range; Auto hides both. |
+| Attempt settings ▸ | DI and camera | [DI, Facing, Camera and Skip wizard preview](../guide/tech-practice.md#attempt-settings). Set DI reveals DI direction. |
 
 ## Mash out and Parry practice
 
@@ -145,14 +128,14 @@ Keep the CPU off stage, or in the air ([Guard the Edge](../guide/guard-the-edge.
 
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
-| <a id="guard-the-edge"></a><a id="juggler"></a>Start, Stop | | Reuses your set-up on the floor it was made on. Otherwise the set-up opens. |
-| CPU fighter and mode | **Current CPU**, or a fighter; **CPU 9**, CPU 1 to 8, Perfect, Hero's Zoom | The CPU's fighter and how it recovers or escapes. |
-| Reaction | Frame-perfect, **Human 12 f**, Custom 1 to 30 frames | In Guard the Edge, shown for Perfect; in Juggler, grey outside Perfect. |
+| <a id="guard-the-edge"></a><a id="juggler"></a>Start, Stop | | Reuses a same-floor set-up; otherwise opens placement. |
+| CPU fighter and mode | **Current CPU** or roster fighter; CPU 1–**9**, Perfect, Hero's Zoom | Choose recovery or escape behaviour. |
+| Reaction | Frame-perfect, **Human 12 f**, Custom 1–30 frames | Outside Perfect: hidden in Guard, grey in Juggler. |
 | Set up… ([Clip](../media/tut-place-crosshair.mp4)) | Opens the set-up | Place the CPU first, then yourself. [Juggler](../guide/juggler.md) also asks for CPU percent. |
 | Saved set-ups | Opens this game's set-ups on this stage | Load, rename, duplicate or delete; also made from a replay frame. Loading checks the floor. |
 | Save this set-up… | Opens the name keyboard | In all three games: saves the starts, percent and start options. |
 | Session (Juggler: Attempts) | **10**, 20, Free | How many attempts are scored. |
-| <a id="zoom-landing-window"></a>Zoom landing window | 1 to 30 frames, **10** | Hit or grab Hero during descent or within this many frames after touchdown. In Guard the Edge this row appears below the picker in Hero’s Zoom mode. |
+| <a id="zoom-landing-window"></a>Zoom landing window | 1–30 frames, **10** | Hit or grab Hero during descent or after landing. Guard shows this only for Zoom. |
 | Guard the Edge: Start conditions ▸ | CPU percent, CPU midair jumps, Under the stage | Loading a set-up updates the summary and the editable rows. |
 | Guard the Edge: Under the stage | On, **Off** | On: the CPU's start may be under the stage. |
 | Guard the Edge: CPU percent | 0 to 300%, **100%** | The CPU's damage at the start of each attempt. |
@@ -160,7 +143,18 @@ Keep the CPU off stage, or in the air ([Guard the Edge](../guide/guard-the-edge.
 
 ## Ledge Trap
 
-Below Start, change **CPU level** with Left/Right or open its list with A. **Set up…**, **Saved set-ups** and **Save this set-up…** stay together. Choose the CPU’s **Ledge options**, set the **Session** goal, or open **CPU fighter** (X previews forms; A picks). **Round rules** holds CPU percent, Ledge Delay, Time allowed on stage and Round time. See [Ledge Trap](../guide/ledge-trap.md) for the timer and scoring rules.
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0efe3cf261fcd828bc112098bc06d90bc7a55da2" autoplay muted loop playsinline controls></video>
+*Y moves the CPU to the opposite ledge.* [Open the clip](../media/tut-ledge-trap-hang.mp4)
+
+| Row | Use |
+|---|---|
+| Start / Stop | Reuse the same-floor set-up or enter placement. |
+| CPU level | Left/Right changes level; A opens the list. |
+| Set up…, Saved set-ups, Save this set-up… | Place, load or save the starts. |
+| Ledge options | Check the getups the CPU can use. |
+| Session | 10 attempts, 20 attempts or free practice. |
+| CPU fighter | X previews forms; A picks. |
+| Round rules | CPU percent, Ledge Delay, [Time allowed on stage and Round time](../guide/ledge-trap.md#the-timers). |
 
 ## Good to know
 

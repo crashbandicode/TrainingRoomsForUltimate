@@ -36,7 +36,7 @@
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ceaa2531e8c3fbebeee94cbb3ef967b73c7d4059" autoplay muted loop playsinline controls></video>
 
-*The earlier menu called Time allowed on stage “Fail after”. Both timers are now under Round rules.* [Open the clip](../media/tut-ledge-trap-timers.mp4)
+*“Fail after” is now Round rules → Time allowed on stage.* [Open the clip](../media/tut-ledge-trap-timers.mp4)
 
 | Timer | Values (default in bold) | What it does |
 |---|---|---|

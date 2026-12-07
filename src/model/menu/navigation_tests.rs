@@ -228,10 +228,10 @@ fn page_jump_wraps_at_the_edges() {
     assert_eq!(m.cursor[Page::FightersStages.index()], starts[0], "ZL + Down wraps to the first section");
     m.press(Button::JumpDown);
     assert_eq!(m.cursor[Page::FightersStages.index()], starts[1], "inside the page a jump is one section");
-    // A game's sub-screen (Tech practice, longer than a window): the window stops on the last row, then wraps.
+    // Tech's shortened root fits in one window and wraps at either edge.
     let tech = table::game_group(Game::Tech);
     let len = menu().sub_rows(tech).count();
-    assert!(len > LIST_JUMP);
+    assert_eq!(len, 7);
     let mut m = on_page(Page::FightersStages);
     m.stack.push(Screen::Rows { group: tech, cursor: len - 1 });
     m.press(Button::JumpDown);
@@ -239,15 +239,20 @@ fn page_jump_wraps_at_the_edges() {
     m.press(Button::JumpUp);
     assert_eq!(m.screen().copied(), Some(Screen::Rows { group: tech, cursor: len - 1 }), "ZL + Up wraps to the last row");
     m.press(Button::JumpUp);
-    assert_eq!(m.screen().copied(), Some(Screen::Rows { group: tech, cursor: len - 1 - LIST_JUMP }), "one window up");
-    // A dropdown list: the same at both ends.
-    let row = row_where(|r| matches!(r.control, Control::Dropdown(labels) if labels.len() > 2));
+    assert_eq!(m.screen().copied(), Some(Screen::Rows { group: tech, cursor: 0 }));
+    // CPU percent's long list still moves a full window between the ends.
+    let row = row_where(|r| r.id == "edge_cpu_percent");
     let n = menu().option_count(row);
+    assert!(n > 2 * LIST_JUMP);
     let mut m = on_page(Page::FightersStages);
     m.stack.push(Screen::List { row, cursor: n - 1 });
     m.press(Button::JumpDown);
     assert_eq!(m.screen().copied(), Some(Screen::List { row, cursor: 0 }));
     m.press(Button::JumpUp);
+    assert_eq!(m.screen().copied(), Some(Screen::List { row, cursor: n - 1 }));
+    m.press(Button::JumpUp);
+    assert_eq!(m.screen().copied(), Some(Screen::List { row, cursor: n - 1 - LIST_JUMP }));
+    m.press(Button::JumpDown);
     assert_eq!(m.screen().copied(), Some(Screen::List { row, cursor: n - 1 }));
 }
 }

@@ -79,8 +79,15 @@ fn eggs_rows_and_help() {
     let g = usize::from(rows[0].group);
     assert_eq!((GROUPS[g].title, GROUPS[g].page, GROUPS[g].advanced, GROUPS[g].sub), ("Eggs-ercise", Page::FightersStages, false, true));
     assert_eq!(GROUPS[usize::from(crate::model::menu::table::GAMES)].title, "Practice games");
-    assert!(ROWS.iter().filter(|r| usize::from(r.group) == g).map(|r| r.title).eq(["Start", "Eggs-ercise", "Breaks on", "Hitboxes", "Target", "Target speed", "Spawn area", "Off-stage zone…", "Moving paths", "Target expiry", "Hit streak", "CPU during a game"]));
-    assert!(ROWS.iter().filter(|r| usize::from(r.group) == g).skip(1).map(|r| r.id).eq([ROW, ROW_BREAK, "eggsercise_hitboxes", ROW_TARGET, ROW_SPEED, ROW_AREA, "eggsercise_zone", "eggsercise_paths", "eggsercise_expiry", "eggsercise_hit_streak", ROW_PRACTICE_CPU]), "the settings follow Start, in order");
+    let ids = |group| ROWS.iter().filter(move |r| r.group == group).map(|r| r.id);
+    assert!(ids(rows[0].group).eq(["", ROW, ROW_BREAK, "eggsercise_hitboxes", "egg_requirement", "egg_flight", "egg_run"]));
+    for (link, keys) in [
+        ("egg_flight", &[ROW_TARGET, ROW_SPEED, ROW_AREA, "eggsercise_zone", "eggsercise_paths", "eggsercise_expiry"][..]),
+        ("egg_run", &["eggsercise_hit_streak", ROW_PRACTICE_CPU][..]),
+    ] {
+        let Control::SubRows(group) = ROWS[at(link)].control else { panic!("{link} is not a group") };
+        assert!(ids(group).eq(keys.iter().copied()), "{link}");
+    }
     let values = |r: &crate::model::menu::table::Row| match r.control {
         Control::Dropdown(v) => v.to_vec(),
         _ => panic!("{} is not a dropdown", r.title),
@@ -88,7 +95,7 @@ fn eggs_rows_and_help() {
     // SPEC V2.4 (D4 a + c) and V2.3 (D3 b: Any attack first, the default); V2.7's rows and help. rc.15 (Q2 A): no Off; the
     // stored row keeps its Off at index 0.
     let modes = vec!["1 minute", "10 targets", "20 targets", "Free practice"];
-    assert_eq!((rows[0].title, values(rows[0])), ("Eggs-ercise", modes));
+    assert_eq!((rows[0].title, values(rows[0])), ("Session", modes));
     assert_eq!((rows[1].title, values(rows[1])), ("Breaks on", vec!["Any attack", "Aerials", "Hits of 12%+"]));
     assert_eq!(
         rows[0].help_lines(),

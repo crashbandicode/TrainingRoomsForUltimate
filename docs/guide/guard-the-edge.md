@@ -15,8 +15,10 @@
 | 5. Secure a stock | KO the CPU, then reach ground or ledge before the return window closes. [Clip](../media/tut-guard-edge-ko.mp4) |
 | Save for later | Choose **Save this set-up…**; load it from **Saved set-ups** on the same floor. |
 | Set the run length | **Session** offers 10 attempts, 20 attempts or free practice. |
-| Change the starting conditions | Open **Start conditions** for CPU percent, CPU midair jumps and Under the stage. Loading a set-up updates those rows; your Session and CPU mode stay as chosen. |
+| Start conditions | Set CPU percent, CPU midair jumps and Under the stage. |
+| Load a set-up | Restores the start conditions and positions; keeps your Session and CPU mode. |
 | If you don't return | Your KO or an expired window earns no secured stock. |
 | If setup opens again | Another floor, or disabling under-stage starts for a saved under-stage spot, requires new placement. |
-| Adjust reaction | Choose Perfect mode to show **Reaction** below the fighter picker. Stock CPU hides both Reaction and Zoom landing window without clearing them. |
+| Adjust reaction | Choose Perfect to show **Reaction** below the fighter picker. |
+| Return to stock CPU | Reaction and Zoom landing window disappear; both keep their values. |
 | Against Hero's Zoom | Time the hit or grab using the [Zoom landing window](../menu/practice-games.md#zoom-landing-window). |

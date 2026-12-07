@@ -1318,7 +1318,7 @@ fn case_table() {
 
 #[test]
 fn grey_rules_read_the_running_game() {
-    let speed = row("Target speed", table::game_group(Game::Eggs));
+    let speed = row("Target speed", table::EGG_FLIGHT);
     let cpu = [row("CPU during a game", table::EGG_RUN), row("CPU during a game", table::BTT_RUN)];
     let mut m = menu();
     // The rows of other games no longer grey anything.
@@ -1338,7 +1338,7 @@ fn place_targets_and_tech_views_start_their_game() {
     for (title, game, flags) in [
         ("Place targets", Game::Btt, (true, false, false)),
         ("Tech point", Game::Tech, (false, true, false)),
-        ("Tech wizard", Game::Tech, (false, false, true)),
+        ("Set up…", Game::Tech, (false, false, true)),
     ] {
         // From a stored Off the mode is untouched: the row shows the mode that runs.
         let mut m = running(Game::Eggs);

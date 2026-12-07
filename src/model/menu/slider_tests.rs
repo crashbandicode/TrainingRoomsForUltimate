@@ -13,12 +13,17 @@ fn menu(waiting_room: bool) -> Menu {
     Menu::new(Settings::factory(), Env { waiting_room, ..Env::default() })
 }
 
-fn open_slider(m: &mut Menu, id: &str, values: &[u8], upper: bool) {
+fn enable_range(m: &mut Menu, id: &str) {
     m.put("save_damage_cpu", &[0, 0, 1]);
     m.put("save_damage_player", &[0, 0, 1]);
     if let Some(scale) = super::super::tech_settings::scale(id) {
-        m.put_one_hot(scale.mode, 1);
+        let Control::Dropdown(labels) = ROWS[row(scale.mode)].control else { panic!("missing mode list") };
+        m.put_one_hot(scale.mode, labels.iter().position(|&label| label == "Random").unwrap());
     }
+}
+
+fn open_slider(m: &mut Menu, id: &str, values: &[u8], upper: bool) {
+    enable_range(m, id);
     m.put(id, values);
     m.activate(row(id));
     if upper {
@@ -58,11 +63,7 @@ fn slider_up_down_choose_min_or_max_and_a_edits() {
     for waiting_room in [false, true] {
         for (index, r) in ROWS.iter().enumerate().filter(|(_, r)| matches!(r.control, Control::Slider)) {
             let mut m = menu(waiting_room);
-            m.put("save_damage_cpu", &[0, 0, 1]);
-            m.put("save_damage_player", &[0, 0, 1]);
-            if let Some(scale) = super::super::tech_settings::scale(r.id) {
-                m.put_one_hot(scale.mode, 1);
-            }
+            enable_range(&mut m, r.id);
             assert_eq!(m.grey(index), None, "{}", r.id);
             m.activate(index);
             let state = |m: &Menu| match m.screen() {

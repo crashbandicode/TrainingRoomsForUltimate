@@ -233,10 +233,11 @@ fn layout_row_counts_match_the_rc_freeze() {
     // Guard the Edge's two start options, Under the stage and CPU midair jumps (91 → 93).
     // Ledge Trap adds one game row and nine sub-screen rows. BTT adds two path editor entries.
     // BTT adds three subgroup entries and a course preview; Eggs links to the same Hitboxes subgroup.
-    assert_eq!(counts(false), [34, 11, 19, 122, 14, 3]);
-    assert_eq!(counts(true), [33, 11, 19, 122, 14, 3]);
-    assert_eq!(counts(false)[..5].iter().sum::<usize>(), 200);
-    assert_eq!(counts(true)[..5].iter().sum::<usize>(), 199);
+    // v0.5.5: thirteen subgroup entries, the separate Trap level and the Eggs hit rule.
+    assert_eq!(counts(false), [34, 11, 19, 137, 14, 3]);
+    assert_eq!(counts(true), [33, 11, 19, 137, 14, 3]);
+    assert_eq!(counts(false)[..5].iter().sum::<usize>(), 215);
+    assert_eq!(counts(true)[..5].iter().sum::<usize>(), 214);
     // Controls (MENU-DRAFT §2): 4 direction grids, 7 delay rows, 13 multi-selects (the 12 checklists,\n    // 3 of them slot sets, and Swap groups).
     let n = |f: &dyn Fn(&Control) -> bool| ROWS.iter().filter(|r| r.vis != model::menu::table::Vis::PilotPresent && f(&r.control)).count();
     assert_eq!(n(&|c| matches!(c, Control::DirectionGrid { .. })), 5);
@@ -259,7 +260,7 @@ fn layout_row_counts_match_the_rc_freeze() {
     // Playback delay (171 → 172); Change placement adds the Advanced row Shared start save (172 → 173).
     // Guard the Edge's two start options are two of these rows (173 → 175).
     // Record Trace and Review Trace open from Break the Targets.
-    assert_eq!(ROWS.len(), 204);
+    assert_eq!(ROWS.len(), 219);
     for editor in [Editor::SetupSave, Editor::SetupSaveHere, Editor::SetupLibrary, Editor::EditPlacement, Editor::ReplayWindow] {
         assert_eq!(ROWS.iter().filter(|r| matches!(r.control, Control::Editor(e) if e == editor)).count(), 1, "{editor:?}");
     }
@@ -280,9 +281,10 @@ fn layout_row_counts_match_the_rc_freeze() {
     // Appended groups (rc.6 Level, rc.14 Practice games, rc.15 the Eggs-ercise and Break the Targets sub-screens): the
     // earlier indices hold.
     let titles: Vec<&str> = GROUPS.iter().map(|g| g.title).collect();
-    assert_eq!((titles.len(), titles[13], titles[19], titles[20], titles[25]), (32, "Extras", "Level", "Practice games", "Parry practice"));
+    assert_eq!((titles.len(), titles[13], titles[19], titles[20], titles[25]), (45, "Extras", "Level", "Practice games", "Parry practice"));
     assert_eq!(&titles[21..25], ["Tech practice", "Eggs-ercise", "Break the Targets", "Mash out"]);
-    assert_eq!(&titles[26..], ["Guard the Edge", "Juggler", "Ledge Trap", "Paths", "Hitboxes", "Run settings"]);
+    assert_eq!(&titles[26..32], ["Guard the Edge", "Juggler", "Ledge Trap", "Paths", "Hitboxes", "Run settings"]);
+    assert_eq!(&titles[32..], ["Target flight", "Run settings", "Round rules", "Start conditions", "Launch settings", "Attempt settings", "Starting percent", "Knockback", "Hit damage", "Angle", "Start position", "Time to contact", "Delay before launch"]);
     for pilot_present in [false, true] {
         let m = menu_with(Env { pilot_present, ..Env::default() });
         assert!((0..m.entry_count(Page::Saves)).any(|i| m.entry(Page::Saves, i) == Some(Entry::Group(7))), "the Setup library section shows");
