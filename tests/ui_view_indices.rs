@@ -79,7 +79,7 @@ pub mod alloc {
 }
 pub mod diag_log {
     pub fn diagnostic(_: core::fmt::Arguments<'_>) {}
-    pub fn enqueue_diagnostic(_: core::fmt::Arguments<'_>) {}
+    #[cfg(feature = "diag")] pub fn enqueue_diagnostic(_: core::fmt::Arguments<'_>) {}
 }
 pub mod roster {
     pub mod character_roster {
@@ -807,25 +807,35 @@ mod btt {
 #[test]
 fn quiz_review_rename_during_run_keeps_question_and_score() {
     use model::{practice_games::Game, settings::parse};
-    let mut snapshot = parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"key":{"kind":1,"motion":123,"slot":1,"part":0,"line":17},"number":4}],"options":{"random":true}},"eggsercise_quiz_pin":[0,1]}}"#).settings.menu;
+    let mut snapshot = parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"key":{"kind":1,"motion":123,"slot":1,"part":0,"line":17},"number":4}],"options":{"random":true,"counters":true}},"eggsercise_quiz_pin":[0,1]}}"#).settings.menu;
     let rules = snapshot.egg_precision(); let c = rules.selections[0];
     quiz_choice::publish(&snapshot); quiz_choice::latch_eggs();
     target_precision::prepare();
     let mut run = target_precision::PRECISION.get().unwrap().lock();
     quiz_choice::with_egg_run(|r| run.prepare_egg(2, 1, r.unwrap()));
+    // A missing CPU contact is already in flight when the name is edited.
+    run.begin_native_hit(); run.native_key(&rules, (model::eggs::ANY, false), 9, 1, None);
+    unsafe { run.egg_frame(0, &rules, (model::eggs::ANY, false), None, (&[], true)) };
+    let clocks = (run.tick, run.signature);
     let group = quiz_choice::egg_best_group();
     for (alias, expected) in [("tip","tip · #4"),("","move 1 · #4")] {
         let mut book = snapshot.egg_names(&rules); book.get_mut(&4).unwrap().rename(alias);
         snapshot.set_kept(model::egg_names::KEY,serde_json::json!(book)).unwrap(); quiz_choice::publish(&snapshot);
         quiz_choice::with_egg_run(|r| {
             let r = r.unwrap();
+            let feedback = run.feedback(2,1,Some([1.,2.]),r).unwrap();
+            assert_eq!(feedback.number, Some(([1.,2.],4))); assert!(feedback.impact.is_none());
+            assert_eq!(feedback.summary, Some(Default::default()));
             let cue = |generation, serial, position| run.feedback(generation, serial, position, r).and_then(|f| f.caption);
             assert_eq!(cue(2,1,Some([0.;2])).unwrap().string_lossy(),expected);
             assert!(cue(1,1,Some([0.;2])).is_none() && cue(2,2,Some([0.;2])).is_none() && cue(2,1,None).is_none());
         });
         assert_eq!(quiz_choice::selected_number(Game::Eggs,c.key),Some(4)); assert_eq!(run.attempt.requirement(0).unwrap().key,c.key);
         assert_eq!(quiz_choice::egg_best_group(),group); assert!(quiz_choice::quiz_pin() && quiz_choice::egg_rules_needed() && quiz_choice::eggs_projectiles());
+        assert_eq!((run.tick, run.signature), clocks);
     }
+    assert!(run.resolve_egg([1.,2.]).is_none()); assert!(run.leave_eggs());
+    quiz_choice::with_egg_run(|r| assert!(run.feedback(2,1,Some([1.,2.]),r.unwrap()).is_none()));
 }
 
 #[test]
