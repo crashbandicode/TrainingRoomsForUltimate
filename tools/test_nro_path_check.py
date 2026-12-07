@@ -40,7 +40,9 @@ class NroPathCheck(unittest.TestCase):
         result = self.run_check(
             NRO + b"\0src/model/mod.rs\0foo-1.0.0/src/lib.rs\0"
             + rb"src\model\mod.rs" + b"\0/rustc/" + b"a" * 40
-            + b"/library/core/src/lib.rs\0/cargo/build-dir/release/out/table.rs\0"
+            + b"/library/core/src/lib.rs\0/rustc/" + b"a" * 40
+            + rb"\library\core\src\lib.rs" + b"\0/cargo/build-dir/release/out/table.rs\0"
+            + rb"/cargo/build-dir\release\out\table.rs" + b"\0"
             + b"sd:/ultimate/TrainingRooms/events.log",
             NRO + b"\0src/engine/../model/ui.rs",
         )

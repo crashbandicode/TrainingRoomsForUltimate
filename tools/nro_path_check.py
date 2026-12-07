@@ -17,7 +17,7 @@ HOST_ROOT = re.compile(
 )
 SOURCE_PATH = re.compile(
     rb"(?:(?<![a-zA-Z0-9_./:\\-])|(?<=\.rs))"
-    rb"(?P<root>[a-zA-Z]:[/\\]|\\\\|/(?!rustc/[a-f0-9]{40}/|cargo/build-dir/))"
+    rb"(?P<root>[a-zA-Z]:[/\\]|\\\\|/(?!rustc/[a-f0-9]{40}[/\\]|cargo/build-dir[/\\]))"
     rb"[^\x00-\x1f\x7f<>\"|]*?\.rs\b"
 )
 

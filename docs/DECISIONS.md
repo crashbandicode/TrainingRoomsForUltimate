@@ -6939,3 +6939,12 @@ history.
 Comments in `Cargo.toml`, the source, the tests and the tools that say "CARRY-OVER.md" or "MENU-DRAFT.md" name
 the moved files; only their folder changed. Earlier sections of this page that name the files without a link were left as written.
 
+
+## Build-machine paths in Switch artifacts (operator, 2026-12-07)
+
+Published files embedded the build host's standard-library and registry locations. The operator said "add the path
+remap setting". Both Switch builds use Cargo's release path trimming so a panic location keeps its source file.
+
+The Yoga and Ally probes had the same commit and each produced a 5,935,104-byte release file with zero build-user
+name matches. The standard-library, registry and project paths on the Ally still used backslashes. The two files had
+different SHA-256 digests. See the [artifact path check](BUILD.md#source-paths-in-switch-artifacts).

@@ -50,6 +50,23 @@ On 2026-11-02 the Surface’s default rustup home lacked that toolchain, and the
 For campaign builds, run `remote-gate.ps1 -BuildHost auto` from the Surface to book a free build host;
 do not run Cargo on the Surface. The runner uses the `tr-yoga` alias when it selects the Yoga.
 
+### Source paths in Switch artifacts
+
+Cargo reads `[unstable] trim-paths = true` from `.cargo/config.toml`. On the Skyline nightly, the release profile then
+remaps object-file paths, including the standard library. Both Switch commands use this profile. The host gates still
+use stable Cargo.
+
+Panic paths keep the file name. Examples are `src/model/frame.rs` for this project, `itoa-1.0.18/src/lib.rs` under
+the Cargo registry's relative index directory, and `/rustc/<compiler-commit>/library/core/src/panicking.rs` for Rust.
+
+After the remote gate collects both NROs, check them before using either file:
+
+```text
+python3 -I tools/nro_path_check.py <release.nro> <diagnostic.nro>
+```
+
+A build-machine path fails this check. The host suite exercises the failure with seeded paths.
+
 ## Evidence
 
 | Surface build, 2026-11-02 | Result |
@@ -183,8 +200,9 @@ The tool uses the operator's own MIT crate **nx-layout-toolbox** as a git depend
 1. Put changes, test scope, file details and known limits on the Forgejo and GitHub release pages. Link to Getting started for installation.
 2. For a new stable tag, update the direct stable links in the README, documentation index, Getting started and the Status section of Technical notes, along with any other references to the stable release. For an unbooted feature release, add a separate `Pre-release: [vX.Y.Z](…/releases/tag/vX.Y.Z)` on the README's top line.
 3. Put the release in the crate version in the release's name commit (`Cargo.toml` and `Cargo.lock`'s `training_rooms` entry, with `build.rs` `BUILD_NAME`, `tests/build_tag.rs` and the frame.rs build-tag test). The stable build uses build name `release`; its footer reads `X.Y.Z · release <commit>`. The `version-cargo` test requires the crate version to match the README's stable or advertised newer pre-release.
-4. Publish the Forgejo release and its GitHub mirror when the operator approves.
-5. Run `python3 -I tools/check_external_links.py` from the repository root.
+4. Check the release and diagnostic NROs with `python3 -I tools/nro_path_check.py <release.nro> <diagnostic.nro>`.
+5. Publish the Forgejo release and its GitHub mirror when the operator approves.
+6. Run `python3 -I tools/check_external_links.py` from the repository root.
    - It asks the network about every `http(s)` link in `README.md` and `docs/`, and about the forge's release list, prints a report and changes nothing.
    - It exits 1 when a link fails, or when the forge already has a stable release newer than the stable version the README names; fix those by hand.
    - `--strict` also fails a moved link (a redirect); `--skip REGEX` leaves a URL out.
