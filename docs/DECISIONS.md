@@ -6889,8 +6889,12 @@ Opening **Edit placement** (feature 70) leaves the saved spot unchanged. The fir
 
 > the mp4s should be on Forgejo I just mean not having them in the source code zip and tarball
 
+> the zips still seem to be over a gig
+
 The **Source code** downloads on a release page are built with `git archive`. `.gitattributes` marks three groups as `export-ignore`: every clip (`*.mp4`), the pictures under `docs/`, and the pictures, logs and run recordings under `eden/`. Those downloads then hold the code, scripts, configuration and text. The repository keeps every file. Clones, the docs and the docs site keep the clips and pictures.
 
-At v0.5.4 the tree was 1,662,074,292 B, and the 300 clips were 1,428,853,760 B of it. With the rule the download has 4,073 files, about 53 MB unpacked and about 12 MB as a tarball. The rule applies to every tag after v0.5.4.
+At v0.5.4 the tree was 1,662,074,292 B, and the 300 clips were 1,428,853,760 B of it. With the rule the download has 4,073 files, about 53 MB unpacked and about 12 MB as a tarball.
+
+A release page builds its downloads from the tagged commit, so the first v0.5.4 tag still produced a 1,587,820,918 B zip. The operator chose to fix the existing pages as well. The v0.5.4 tag moved from `d2424726` to the commit that holds this paragraph. The release file is unchanged and was built from `d2424726`. Between the two commits only `.gitattributes`, this entry, `docs/MEDIA.md` and the lead clip differ. For tags older than the rule, the Forgejo server applies the same rule from `info/attributes` in its repository storage. On the GitHub mirror, releases before v0.5.4 keep their full downloads.
 
 {% endraw %}
