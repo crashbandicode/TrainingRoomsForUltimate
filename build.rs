@@ -27,7 +27,23 @@ fn rerun_if_changed(path: &Path) {
     }
 }
 
+fn require_switch_wrapper() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("switch")
+        || std::env::var("PROFILE").as_deref() != Ok("release")
+    {
+        return;
+    }
+    println!("cargo:rerun-if-env-changed=RUSTC_WRAPPER");
+    let proof = std::env::var_os("RUSTC_WRAPPER")
+        .and_then(|wrapper| Command::new(wrapper).arg("--trainingrooms-switch-wrapper").output().ok());
+    assert!(
+        proof.is_some_and(|output| output.status.success() && output.stdout == b"trainingrooms-switch-wrapper\n"),
+        "Switch release and diagnostic builds require ./tools/build_switch.ps1 (use -Diagnostic for diagnostics)"
+    );
+}
+
 fn main() {
+    require_switch_wrapper();
     // The package being built, as cargo sets it for this run (rc.9, TASK-rc9.md item 3): `env!` would freeze the path the
     // script was compiled in, and a target dir shared with another checkout would read that checkout's HEAD.
     let manifest = std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from("."), PathBuf::from);

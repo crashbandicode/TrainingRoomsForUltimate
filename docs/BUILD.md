@@ -73,7 +73,8 @@ read-only segment. The host suite tests both checks with small fixtures.
 Use the commands above from a clean checkout with PowerShell 7 and the pinned Skyline toolchain. The launcher
 builds its rustc wrapper, then runs Cargo Skyline with the wrapper enabled. It prints the NRO at
 `<directory>/aarch64-skyline-switch/release/libtraining_rooms.nro`. The directory defaults to `target` in the checkout.
-The campaign runners pass their normal guarded output directory and use the same launcher for both Switch steps.
+Build runners must use this launcher for both Switch steps. A raw Cargo Skyline release or diagnostic build
+fails with the launcher command. Host tests, Clippy and the no-default-features build use ordinary Cargo.
 
 The wrapper computes the target crate metadata from the crate name, package version, target name, crate type,
 edition, enabled configurations and Cargo-remapped crate root. It replaces only the `-C metadata` value.

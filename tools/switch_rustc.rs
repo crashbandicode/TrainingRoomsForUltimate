@@ -7,6 +7,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 const TARGET: &str = "aarch64-skyline-switch.json";
@@ -32,7 +33,7 @@ fn source_location(file: &str, args: &[OsString]) -> String {
         .replace('\\', "/")
 }
 
-fn metadata(args: &[OsString], version: &str) -> String {
+fn metadata(args: &[OsString], version: &str) -> (String, String) {
     let name = values(args, "--crate-name")
         .next()
         .expect("target crate name");
@@ -50,44 +51,53 @@ fn metadata(args: &[OsString], version: &str) -> String {
                 || source.starts_with("/cargo/build-dir/")),
         "target crate source has no portable identity: {source}"
     );
-    let mut hash = 0xcbf29ce484222325_u64;
-    let mut add = |part: &str| {
-        for byte in part.bytes().chain([0]) {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
-        }
-    };
-    for part in [
+    let mut identity = vec![
         "trainingrooms-switch-v1",
         TARGET,
         name,
         version,
         source.trim_start_matches("./"),
-    ] {
-        add(part);
-    }
+    ];
     for option in ["--edition", "--crate-type", "--cfg"] {
-        add(option);
+        identity.push(option);
         let mut settings: Vec<_> = values(args, option).collect();
         settings.sort_unstable();
-        for setting in settings {
-            add(setting);
+        identity.extend(settings);
+    }
+    let mut hash = 0xcbf29ce484222325_u64;
+    for part in &identity {
+        for byte in part.bytes().chain([0]) {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
         }
     }
-    format!("metadata={hash:016x}")
+    (format!("{hash:016x}"), identity.join("\t"))
 }
 
 fn target_link(args: &[OsString]) -> Option<usize> {
-    if !values(args, "--target").any(|arg| arg.rsplit(['/', '\\']).next() == Some(TARGET)) {
+    let option_strings = args.iter().filter_map(|arg| arg.to_str());
+    let targets = values(args, "--target").chain(
+        option_strings
+            .clone()
+            .filter_map(|arg| arg.strip_prefix("--target=")),
+    );
+    if !targets
+        .into_iter()
+        .any(|arg| arg.rsplit(['/', '\\']).next() == Some(TARGET))
+        || option_strings
+            .clone()
+            .any(|arg| arg == "--print" || arg.starts_with("--print="))
+    {
         return None;
     }
-    args.iter().position(|arg| {
-        arg.to_str()
-            .and_then(|arg| arg.strip_prefix("--emit="))
-            .is_some_and(|emit| emit.split(',').any(|kind| kind == "link"))
-    })
+    let (index, emit) = args
+        .iter()
+        .enumerate()
+        .find_map(|(index, arg)| Some((index, arg.to_str()?.strip_prefix("--emit=")?)))
+        .expect("unsupported Switch rustc arguments: expected --emit=<outputs>");
+    emit.split(',').any(|kind| kind == "link").then_some(index)
 }
 
-fn set_metadata(args: &mut [OsString], version: &str) {
+fn set_metadata(args: &mut [OsString], version: &str) -> (String, String) {
     let mut indices = args.windows(2).enumerate().filter_map(|(index, pair)| {
         (pair[0] == "-C"
             && pair[1]
@@ -97,7 +107,9 @@ fn set_metadata(args: &mut [OsString], version: &str) {
     });
     let index = indices.next().expect("target compile requires -C metadata");
     assert!(indices.next().is_none(), "multiple -C metadata flags");
-    args[index] = metadata(args, version).into();
+    let (id, identity) = metadata(args, version);
+    args[index] = format!("metadata={id}").into();
+    (id, identity)
 }
 
 fn probe_args(args: &[OsString], emit: usize, output: &Path) -> Vec<OsString> {
@@ -136,42 +148,67 @@ impl Drop for ProbeFiles {
     }
 }
 
+fn audit(id: &str, identity: &str, probe_ms: u128) -> io::Result<()> {
+    let Some(directory) = env::var_os("TR_SWITCH_AUDIT") else {
+        return Ok(());
+    };
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock");
+    let path =
+        PathBuf::from(directory).join(format!("{}-{}.txt", std::process::id(), stamp.as_nanos()));
+    writeln!(fs::File::create_new(path)?, "{id}\t{probe_ms}\t{identity}")
+}
+
 fn run(compiler: &OsStr, mut args: Vec<OsString>) -> io::Result<i32> {
-    if let Some(emit) = target_link(&args) {
-        let version = env::var("CARGO_PKG_VERSION").expect("target crate package version");
-        set_metadata(&mut args, &version);
-        if cfg!(windows) {
-            let scratch = env::temp_dir().join(format!("tr-switch-rustc-{}", std::process::id()));
-            let files = ProbeFiles {
-                deps: scratch.with_extension("d"),
-                remaps: scratch.with_extension("rsp"),
-            };
-            let probe = Command::new(compiler)
-                .args(probe_args(&args, emit, &files.deps))
-                .output()?;
-            if !probe.status.success() {
-                io::stdout().write_all(&probe.stdout)?;
-                io::stderr().write_all(&probe.stderr)?;
-                return Ok(probe.status.code().unwrap_or(1));
-            }
-            exact_remaps(&fs::read_to_string(&files.deps)?, &args, &files.remaps)?;
-            let status = Command::new(compiler)
-                .args(with_remaps(args, &files.remaps))
-                .status()?;
-            return Ok(status.code().unwrap_or(1));
+    let Some(emit) = target_link(&args) else {
+        // Compiler queries and host crates use the unmodified Cargo arguments.
+        return Ok(Command::new(compiler)
+            .args(args)
+            .status()?
+            .code()
+            .unwrap_or(1));
+    };
+    let version = env::var("CARGO_PKG_VERSION").expect("target crate package version");
+    let (id, identity) = set_metadata(&mut args, &version);
+    let mut probe_ms = 0;
+    let status = if cfg!(windows) {
+        let scratch = env::temp_dir().join(format!("tr-switch-rustc-{}", std::process::id()));
+        let files = ProbeFiles {
+            deps: scratch.with_extension("d"),
+            remaps: scratch.with_extension("rsp"),
+        };
+        let started = Instant::now();
+        let probe = Command::new(compiler)
+            .args(probe_args(&args, emit, &files.deps))
+            .output()?;
+        probe_ms = started.elapsed().as_millis();
+        if !probe.status.success() {
+            io::stdout().write_all(&probe.stdout)?;
+            io::stderr().write_all(&probe.stderr)?;
+            return Ok(probe.status.code().unwrap_or(1));
         }
+        exact_remaps(&fs::read_to_string(&files.deps)?, &args, &files.remaps)?;
+        Command::new(compiler)
+            .args(with_remaps(args, &files.remaps))
+            .status()?
+    } else {
+        Command::new(compiler).args(args).status()?
+    };
+    if status.success() {
+        audit(&id, &identity, probe_ms)?;
     }
-    // Compiler queries and host crates use the unmodified Cargo arguments.
-    Ok(Command::new(compiler)
-        .args(args)
-        .status()?
-        .code()
-        .unwrap_or(1))
+    Ok(status.code().unwrap_or(1))
 }
 
 fn main() -> io::Result<()> {
     let mut command = env::args_os().skip(1);
     let compiler = command.next().expect("Cargo did not supply a compiler");
+    if compiler == "--trainingrooms-switch-wrapper" && command.len() == 0 {
+        io::stdout().write_all(b"trainingrooms-switch-wrapper\n")?;
+        return Ok(());
+    }
+
     let status = run(&compiler, command.collect())?;
     std::process::exit(status)
 }
@@ -216,6 +253,7 @@ mod tests {
     #[test]
     fn metadata_does_not_hash_machine_paths_or_cargo_output_names() {
         let linux = invocation("/home/build");
+        assert_eq!(metadata(&linux, "1.0.0").0, "db27d769b9852d64");
         let windows = invocation("C:\\Users\\build");
         assert_eq!(metadata(&linux, "1.0.0"), metadata(&windows, "1.0.0"));
         assert_ne!(metadata(&linux, "1.0.0"), metadata(&linux, "1.0.1"));
@@ -234,7 +272,7 @@ mod tests {
         let emit = target_link(&cargo).unwrap();
         set_metadata(&mut target, "1.0.0");
         let mut expected = cargo;
-        expected[13] = metadata(&expected, "1.0.0").into();
+        expected[13] = format!("metadata={}", metadata(&expected, "1.0.0").0).into();
         assert_eq!(target, expected);
 
         let mut probe = expected.clone();

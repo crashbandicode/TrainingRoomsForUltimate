@@ -70,3 +70,43 @@ fn the_switch_wrapper_preserves_cargos_arguments() {
     let tested = Command::new(&executable).output().expect("start wrapper tests");
     assert!(tested.status.success(), "{}", String::from_utf8_lossy(&tested.stdout));
 }
+
+#[test]
+fn a_switch_build_without_the_launcher_explains_what_to_run() {
+    let directory = crate::test_scratch::Scratch::new("tr-test-switch-launcher-guard");
+    let executable = directory.join(format!("build-script{}", std::env::consts::EXE_SUFFIX));
+    let built = Command::new("rustc")
+        .args(["--edition=2024", "build.rs", "-o"])
+        .arg(&executable)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("compile the build script");
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+
+    for wrapper in [
+        None,
+        Some(std::env::current_exe().expect("test executable")),
+    ] {
+        let mut build = Command::new(&executable);
+        build
+            .env("CARGO_CFG_TARGET_OS", "switch")
+            .env("PROFILE", "release");
+        if let Some(wrapper) = wrapper {
+            build.env("RUSTC_WRAPPER", wrapper);
+        } else {
+            build.env_remove("RUSTC_WRAPPER");
+        }
+        let denied = build.output().expect("invoke the build script");
+        assert!(!denied.status.success());
+        let stderr = String::from_utf8_lossy(&denied.stderr);
+        assert!(
+            stderr
+                .contains("Switch release and diagnostic builds require ./tools/build_switch.ps1"),
+            "{stderr}"
+        );
+    }
+}
