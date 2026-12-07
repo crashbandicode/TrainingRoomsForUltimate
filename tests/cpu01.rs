@@ -104,6 +104,28 @@ fn pads(cpu: &mut Cpu, key: FighterKey, facts: &CmdFacts) -> Inject {
 }
 
 #[test]
+fn interrupted_press_reaches_the_next_legal_window_with_its_followup() {
+    // A ground hit beats the jab, or an attempted midair jump with no jumps left lands.
+    for (action, first, interruption, button, result) in [
+        (Action::JAB, facts(WAIT), DAMAGE, ATTACK, C::StatusAttack),
+        (Action::JUMP, CmdFacts { status: base().get(C::StatusFallAerial), situation: Situation::Air,
+            actionable: true, ..facts(WAIT) }, LANDING, JUMP, C::StatusJumpSquat),
+    ] {
+        let (mut cpu, key) = queued(action);
+        cpu.fighters[key.index()].mash.queue.push(Action::SHIELD);
+        assert_eq!(pads(&mut cpu, key, &first).buttons, button);
+        for _ in 0..30 {
+            assert_eq!(pads(&mut cpu, key, &facts(interruption)).buttons, 0);
+            assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(action));
+        }
+        assert_eq!(pads(&mut cpu, key, &facts(WAIT)).buttons, button, "lost {action:?} at recovery");
+        let resolved = facts(cpu.ids.get(result));
+        frame(&mut cpu, key, &resolved);
+        assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(Action::SHIELD));
+    }
+}
+
+#[test]
 fn a_new_session_rejects_the_old_controller_sample_before_it_rolls() {
     use model::cpu::role::Scene;
     use model::cpu::settings::trigger;
