@@ -6884,4 +6884,10 @@ Opening **Edit placement** (feature 70) leaves the saved spot unchanged. The fir
 
 > going forward for source code archives can we just include source code and not mp4s
 
-The **Source code** downloads on a release page are built with `git archive`. `.gitattributes` marks `*.mp4` as `export-ignore`, so those downloads leave out the documentation clips. Clones, the docs and the docs site keep the clips. At v0.5.4 the clips were 300 files and 1,428,853,760 B of a 1,662,074,292 B tree. The rule applies to every tag after v0.5.4.
+> pure source code shouldn't be in the hundreds of mb
+
+> the mp4s should be on Forgejo I just mean not having them in the source code zip and tarball
+
+The **Source code** downloads on a release page are built with `git archive`. `.gitattributes` marks three groups as `export-ignore`: every clip (`*.mp4`), the pictures under `docs/`, and the pictures, logs and run recordings under `eden/`. Those downloads then hold the code, scripts, configuration and text. The repository keeps every file. Clones, the docs and the docs site keep the clips and pictures.
+
+At v0.5.4 the tree was 1,662,074,292 B, and the 300 clips were 1,428,853,760 B of it. With the rule the download has 4,073 files, about 53 MB unpacked and about 12 MB as a tarball. The rule applies to every tag after v0.5.4.
