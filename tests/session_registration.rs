@@ -245,7 +245,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("scene::receipt", &["PRACTICE.current().filter", "eligible() == Some(s.scene())", "PRACTICE.owns(*s)"][..]),
         ("worker::menu_session", &["OPENED_IN.load", "PRACTICE.current().filter(|s| s.serial() == stamp)"][..]),
         ("recorder::on_ai_frame", &["let Some(session) = scene::receipt()", "reaction_pad(session"][..]),
-        ("recorder::reaction_pad", &["PRACTICE.owns(session)", "reaction_contribution(session", "scene::receipt() == Some(session)", "write_controller(session, controller, pad)"][..]),
+        ("recorder::reaction_pad", &["scene::receipt() != Some(session)", "cpu::controller_role(session, body.accessor)", "cpu::reaction::contribution(session", "scene::receipt() == Some(session)", "write_controller(session, controller, pad)"][..]),
         ("recorder::host_cpu", &["rr_host::cpu_controller(|| recording_host::take_cpu_frame(session))", "write_controller(session, controller, write)"][..]),
         ("recorder::write_controller", &["if scene::receipt() != Some(session) { return; }", "controller.replace(write)"][..]),
         ("recording_host::service", &["let Some(origin) = rr_host::Work::current()", "worker_tick", "if origin.live() { apply(&tick, origin); }"][..]),
@@ -319,11 +319,12 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         "cpu::reaction::interrupt(session, key, body.accessor)",
         "&& scene::receipt() == Some(session) { interrupt_playback(session); }",
     ]);
-    let interrupt = fun(&graph, "reaction::interrupt");
-    assert_eq!(interrupt.body, lex(
-        "MASH_STOP.peek(&PRACTICE) == Some(key.index() as u8) && scene::receipt() == Some(session)
-         && CPU.lock().as_ref().is_some_and(|cpu| cpu.roles.accessor_of(Some(cpu.scene), key) == Some(accessor))"
-    ), "the recorder's reaction observer checks ownership and returns only a decision");
+    let interrupt = fun(&graph, "cpu_reaction::interrupt");
+    ordered(interrupt, &["reaction_owner(session, key, accessor",
+        "trigger_facts(owner)", "cpu.roles.current(owner.frame)",
+        "cpu.reaction_interrupt(key, &facts)"]);
+    assert!(find(&interrupt.body, "write_controller").is_none());
+    assert!(find(&interrupt.body, "interrupt_playback").is_none());
 
     let early = fun(&graph, "stage_hazards::hazard_rule");
     ordered(fun(&graph, "scene::poll"), &["eligible()", "stage_hazards::poll(scene)", "PRACTICE.sample"]);
@@ -644,18 +645,44 @@ fn independent_cpu_input_and_script_effects_recheck_the_incoming_owner() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     for name in ["cpu::cpu_stick_x_hook", "cpu::cpu_stick_y_hook", "cpu::cpu_check_button_on_hook",
         "cpu::cpu_check_button_off_hook", "cpu::cpu_stick_x_no_clamp_hook", "cpu::cpu_stick_y_no_clamp_hook",
-        "cpu::cpu_shield_param_hook", "cpu::cpu_attack_air_kind_hook", "cpu::cpu_stick_dir_hook", "cpu::cpu_command_flag_hook"] {
+        "cpu::cpu_shield_param_hook", "cpu::cpu_command_flag_hook"] {
         ordered(fun(&graph, name), &["FrameOwner::capture(accessor)", "call_original!", "let Some(owner) = incoming"]);
+    }
+    for removed in ["cpu::cpu_attack_air_kind_hook", "cpu::cpu_stick_dir_hook"] {
+        assert!(graph.find(removed).is_empty(), "obsolete native reaction override: {removed}");
     }
     ordered(fun(&graph, "cpu::cpu_sdi_hook"), &["FrameOwner::capture(accessor)", "natives::pos_x", "owner.decide",
         "owner.accessor().is_some()", "*out = [x, y]"]);
     ordered(fun(&graph, "cpu::di_before"), &["let incoming = FrameOwner::capture", "owner.decide", "owner.accessor()",
         "natives::set_float(accessor, vx, x)", "owner.accessor()", "natives::set_float(accessor, vy, y)"]);
-    ordered(fun(&graph, "cpu::cpu_command_flag_hook"), &["command_facts(owner", "owner.decide", "owner.accessor()",
-        "natives::change_status_request", "owner.accessor().is_some()", "original | out.bits"]);
+    ordered(fun(&graph, "cpu::cpu_command_flag_hook"), &[
+        "if category == UNRESOLVED || category != konst(C::CatCommand2)", "return original;",
+        "let Some(owner) = incoming", "let Some(key) = owner.role()", "owner.decide", "cpu.wants_commands(key, true)",
+        "let Some(accessor) = owner.accessor()", "natives::situation_kind(accessor)",
+        "let Some(accessor) = owner.accessor()", "natives::status_kind(accessor)",
+        "let Some(accessor) = owner.accessor()", "term_on(accessor, C::TermContThrowHi)",
+        "owner.decide", "cpu.command_flags(key, true, &facts)",
+        "if let Some(status) = out.request_status", "let Some(accessor) = owner.accessor()",
+        "natives::change_status_request(accessor, status)", "owner.accessor().is_some()", "original | out.bits",
+    ]);
     ordered(fun(&graph, "tech_adapter::di_before"), &["scene::receipt()", "natives::set_float(accessor, di.x",
         "current(owned)", "now.attempt.id == owned.attempt.id", "scene::receipt()", "natives::set_float(accessor, di.y"]);
-    ordered(fun(&graph, "cpu_common::sub_guard_cont_hook"), &["FrameOwner::capture", "original(fighter)", "cpu::oos_after(owner)", "change(fighter"]);
+    let guard = fun(&graph, "cpu_common::sub_guard_cont_hook");
+    ordered(guard, &[
+        "let incoming = cpu::FrameOwner::capture", "let result = original(fighter)",
+        "if let Some(owner) = incoming", "cpu::oos_after(owner)", "result",
+    ]);
+    let oos = fun(&graph, "cpu::oos_after");
+    ordered(oos, &[
+        "owner.role()?", "natives::prev_status_kind(owner.accessor()?, 0)",
+        "natives::status_kind(owner.accessor()?)", "natives::motion_kind(owner.accessor()?)", "owner.decide",
+        "cpu.ids.is(C::StatusGuardDamage, prev) && !cpu.ids.is(C::StatusGuardDamage, status_now)",
+        "cpu.out_of_shield(key, &facts)",
+    ]);
+    for actuator in ["change(fighter", "change_status_request", "change_status_force"] {
+        assert!(find(&guard.body, actuator).is_none(), "guard continuation actuates {actuator}");
+        assert!(find(&oos.body, actuator).is_none(), "guard observation actuates {actuator}");
+    }
 }
 
 #[test]
@@ -840,7 +867,8 @@ fn recorder_phase_rechecks_after_the_native_tint_and_only_the_hud_applies_its_qu
     ordered(fun(&graph, "notices::hud_tick"), &["take_phase(&mut queue, owner)", "take_mail(&mut queue)"]);
     ordered(fun(&graph, "notices::take_phase"), &["PHASE.latest(", "published_phase(value).replace_notice(queue, frames)"]);
     ordered(fun(&graph, "cpu::set_playback"), &["RECORDER_PLAYBACK.post("]);
-    ordered(fun(&graph, "cpu::with"), &["CPU.lock()", "adopt_playback(cpu)", "f(cpu)"]);
+    ordered(fun(&graph, "cpu::with"), &["CPU.lock()", "Some(f(adopt_live(guard.as_mut()?)))"]);
+    ordered(fun(&graph, "cpu::adopt_live"), &["adopt_playback(cpu); cpu"]);
 }
 
 #[test]

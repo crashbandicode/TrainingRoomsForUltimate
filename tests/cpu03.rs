@@ -551,6 +551,103 @@ fn trap_normal_options_match_the_cpu_ledge_row() {
     assert!(cpu.fighters[key.index()].mash.queue.is_empty());
 }
 
+#[test]
+fn a_live_cpu_take_yields_ledge_wait_and_preserves_the_other_bodies() {
+    use model::cpu::role::Scene;
+    for scene in [Scene::Training, Scene::Lobby] {
+        for option in [option::WAIT, option::JUMP] {
+            let (mut cpu, _) = cpu_with(settings(&[
+                ("ledge_state", ledge_row(&[usize::from(option)])), ("ledge_delay", delay_row(&[3])),
+            ]));
+            cpu.scene = scene;
+            let primary = cpu.primary_entry();
+            let key = FighterKey::new(i32::from(primary), false).unwrap();
+            let facts = hanging(CLIFF_WAIT, CLIFF_CATCH, 30, true, false);
+            cpu.frame(key, &facts);
+            assert!(!cpu.ledge_transition_term(key, CLIFF_WAIT, TERM_CLIMB, true, false));
+            assert!(!key.receives_owned_pad(primary, false));
+            assert!(key.receives_owned_pad(primary, true));
+            assert!(!FighterKey::new(i32::from(primary), true).unwrap().receives_owned_pad(primary, true));
+            assert!(!FighterKey::new(i32::from(primary) + 1, false).unwrap().receives_owned_pad(primary, true));
+            let rng = cpu.rng.clone();
+            assert_eq!(cpu.driven_frame(key), model::cpu::facts::FrameOut::default());
+            assert_eq!(cpu.fighters[key.index()].ledge.case, None);
+            assert_eq!(cpu.fighters[key.index()].ledge.delay, None);
+            assert_eq!(cpu.fighters[key.index()].counters.count(CounterId::Ledge), 0);
+            assert_eq!(cpu.rng, rng);
+            cpu.frame(key, &facts);
+            assert_eq!(cpu.fighters[key.index()].ledge.case, Some(option));
+            assert!(!cpu.ledge_transition_term(key, CLIFF_WAIT, TERM_CLIMB, true, false));
+        }
+    }
+}
+
+#[test]
+fn a_cpu_take_delivers_inward_jump_and_outward_pads_through_wait_or_delay() {
+    use model::input_delay::MappedInputs;
+    use model::recording::{inject_values, CpuRoleDrive, Inject, Phase, LOCKOUT_FRAMES};
+    let inward = MappedInputs { lstick_x: -100, ..MappedInputs::NEUTRAL };
+    let jump = MappedInputs { buttons: 4, ..MappedInputs::NEUTRAL };
+    let outward = MappedInputs { lstick_x: 100, ..MappedInputs::NEUTRAL };
+    for option in [option::WAIT, option::JUMP] {
+        let (mut cpu, key) = cpu_with(settings(&[
+            ("ledge_state", ledge_row(&[usize::from(option)])), ("ledge_delay", delay_row(&[30])),
+        ]));
+        cpu.frame(key, &hanging(CLIFF_WAIT, CLIFF_CATCH, 30, true, false));
+        let primary = cpu.primary_entry();
+        for first in [inward, jump, outward] {
+            let mut drive = CpuRoleDrive::idle();
+            drive.begin();
+            for _ in 0..LOCKOUT_FRAMES {
+                assert_eq!(drive.phase(), Phase::Lockout);
+                assert!(key.receives_owned_pad(primary, drive.active()));
+                assert_eq!(drive.control().write, Some(Inject::NEUTRAL));
+            }
+            assert_eq!(drive.phase(), Phase::Standby);
+            assert!(key.receives_owned_pad(primary, drive.active()));
+            let mut player = first;
+            assert_eq!(drive.poll(&mut player), Some(first));
+            assert_eq!(player, MappedInputs::NEUTRAL);
+            assert_eq!(drive.phase(), Phase::Recording);
+            assert!(key.receives_owned_pad(primary, drive.active()));
+            assert_eq!(drive.control().write, Some(inject_values(first, 1)));
+            drive.stop();
+            assert!(!key.receives_owned_pad(primary, drive.active()));
+            assert!(!cpu.ledge_transition_term(key, CLIFF_WAIT, TERM_CLIMB, true, false));
+        }
+    }
+}
+
+#[test]
+fn cpu_playback_keeps_both_stick_axes_with_crouch_and_shield_tilt_enabled() {
+    use model::cpu::role::Scene;
+    for scene in [Scene::Training, Scene::Lobby] {
+        let (mut cpu, _) = cpu_with(CpuSettings::from_snapshot(&Snapshot::factory()));
+        cpu.scene = scene;
+        cpu.settings.crouch = true;
+        let primary = i32::from(cpu.primary_entry());
+        let key = FighterKey::new(primary, false).unwrap();
+        let other = FighterKey::new(primary + 1, false).unwrap();
+        for body in [key, other] {
+            cpu.fighters[body.index()].seen.status = WAIT;
+            cpu.fighters[body.index()].shield.tilt = Some(2);
+        }
+        let tilt = cpu.shield_tilt_stick(key, 10.0, 0.0).unwrap();
+        assert_eq!(cpu.crouch_stick(key), Some(-1.0));
+        for override_playback in [false, true] {
+            cpu.playback.running = true;
+            cpu.settings.override_playback = override_playback;
+            assert_eq!((cpu.crouch_stick(key), cpu.shield_tilt_stick(key, 10.0, 0.0)),
+                (None, None), "both stick queries yield to the playing CPU take");
+            assert_eq!(cpu.crouch_stick(other), Some(-1.0));
+            assert_eq!(cpu.shield_tilt_stick(other, 10.0, 0.0), Some(tilt));
+        }
+        cpu.playback.running = false;
+        assert_eq!(cpu.crouch_stick(key), Some(-1.0));
+        assert_eq!(cpu.shield_tilt_stick(key, 10.0, 0.0), Some(tilt));
+    }
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {

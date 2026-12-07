@@ -1234,7 +1234,10 @@ fn location_editors_use_one_camera_and_cpu_session() {
     assert!(item(&lifecycle, "pub(crate) fn reset(").contains("btt_camera::interrupt_placement()"));
     assert!(src("src/runtime/ui/worker.rs").contains("btt_camera::interrupt_placement()"));
     let cpu = src("src/runtime/features/cpu.rs");
-    assert!(item(&cpu, "fn role_of(").contains("btt_camera::placing()"));
+    for lookup in ["fn role_of(", "fn controller_role("] {
+        assert!(item(&cpu, lookup).contains("available_role(scene, accessor,"));
+    }
+    assert!(item(&cpu, "fn available_role(").contains("btt_camera::placing()"));
     assert!(item(&cpu, "unsafe fn fighter_frame(").contains("btt_camera::placing()"));
 }
 
@@ -1563,6 +1566,18 @@ fn a_published_scrub_checks_practice_before_resolving_either_body() {
 }
 
 #[test]
+fn live_cpu_take_owns_native_terms_and_frame_from_the_accepted_chord() {
+    let cpu = src("src/runtime/features/cpu.rs");
+    let owner = item(&cpu, "fn live_cpu_take(");
+    assert!(owner.contains("rr_host::cpu_take_owns_pad()"));
+    assert!(item(&cpu, "fn available_role(").contains("live_cpu_take("));
+    let trap = item(&cpu, "unsafe fn trap_climb(");
+    assert!(trap.find("if live_cpu_take(").unwrap() < trap.find("cpu.trap_transition_term(").unwrap());
+    let frame = item(&cpu, "unsafe fn fighter_frame(");
+    assert!(frame.find("if live_cpu_take(").unwrap() < frame.find("cpu.trap_frame(").unwrap());
+}
+
+#[test]
 fn native_drill_and_record_placement_writes_follow_the_issuing_fighter() {
     fn item<'a>(source: &'a str, header: &str) -> &'a str {
         let start = source.find(header).expect(header);
@@ -1615,8 +1630,16 @@ fn native_drill_and_record_placement_writes_follow_the_issuing_fighter() {
     super::roster_request_handoff::run_fixture("session-placement-runtime", &fixture);
 }
 
+fn derived_item<'a>(source: &'a str, name: &str) -> &'a str {
+    let start = source.find(name).expect(name);
+    let derived = source[..start].rfind("#[derive(").expect(name);
+    let end = start + super::roster_request_handoff::block(source, name).len();
+    &source[derived..end]
+}
+
 #[test]
 fn native_ledge_term_decisions_keep_the_issuing_fighter() {
+    use super::roster_request_handoff::block;
     let cpu = include_str!("../src/runtime/features/cpu.rs");
     let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
     let roles = include_str!("../src/model/cpu/role.rs").split("#[cfg(test)]").next().unwrap();
@@ -1627,6 +1650,7 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
     let owner = format!("{frame}\nimpl FrameOwner {{\n{methods}\n}}");
     let terms = [
         "pub unsafe fn cpu_transition_term_hook(", "unsafe fn trap_climb(", "fn climb_answer(",
+        "fn live_cpu_take(", "fn primary_entry(", "fn available_role(", "unsafe fn take_climb(", "pub(super) fn role_of(",
         "pub unsafe fn cpu_motion_change_hook(", "pub unsafe fn cpu_quake_pos_hook(",
     ].map(|name| item(cpu, name)).join("\n");
     let taunt_rows = cpu.lines().find(|line| line.starts_with("static TAUNTS:")).unwrap();
@@ -1634,7 +1658,45 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
         .map(|name| item(cpu, name)).join("\n");
     let policy = include_str!("../src/model/taunts.rs").split("#[cfg(test)]").next().unwrap();
     let receipt = item(include_str!("../src/runtime/scene.rs"), "pub(crate) fn receipt(");
+    let recorder = include_str!("../src/model/recording.rs");
+    let record_drive = [
+        "pub fn is_neutral(", "fn clamp1(", "pub fn inject_values(", "impl Inject {",
+        "const fn phase_of(", "impl CpuRoleDrive {",
+    ].map(|name| block(recorder, name)).join("\n");
+    let recording_types = ["pub enum Mode", "pub enum Possession", "pub enum Phase",
+        "pub struct Inject", "pub struct ControlOut", "pub struct CpuRoleDrive",
+    ].map(|name| derived_item(recorder, name)).join("\n");
+    let recording_constants = recorder.lines().filter(|line| {
+        ["LOCKOUT_FRAMES", "STICK_FULL", "NEUTRAL_AXIS_LIMIT", "FLICK_JUMP"]
+            .iter().any(|name| line.starts_with(&format!("pub const {name}:")))
+    }).collect::<Vec<_>>().join("\n");
+    let role_host = include_str!("../src/model/rr_host.rs");
+    let pad_owner = block(role_host, "pub(crate) fn cpu_take_owns_pad(");
+    let ledge = include_str!("../src/model/cpu/ledge.rs");
+    let ledge_items = [
+        "pub mod option {", "fn is_playback(", "pub const fn new()", "pub fn awaits_request(",
+        "pub fn bound_released(", "pub fn transition_term(",
+    ];
+    let [options, is_playback, new, awaits, released, query] = ledge_items.map(|name| block(ledge, name));
+    let bound = ledge.lines().find(|line| line.starts_with("pub const UNREQUESTED_BOUND:")).unwrap();
+    let ledge_types = ["pub struct TermQuery", "pub struct Ledge"].map(|name| derived_item(ledge, name)).join("\n");
+    let ledge_policy = format!("{options}\n{is_playback}\n{bound}\n{ledge_types}\nimpl Ledge {{\n{new}\n{awaits}\n{released}\n{query}\n}}");
+    let mapped = include_str!("../src/model/input_delay.rs");
+    let cpu_rule = block(include_str!("../src/model/cpu/state.rs"), "pub fn ledge_transition_term(");
+    let weights = block(include_str!("../src/model/cpu/settings.rs"), "pub fn is_empty(");
     let fixture = include_str!("support/session_ledge_term_runtime.rs")
+        .replace("// RETIRE_CLIMB", item(include_str!("../src/runtime/features/recorder.rs"), "unsafe fn retire_previous_climb("))
+        .replace("// PAD_OWNER", pad_owner)
+        .replace("// RECORDING_MODEL", &format!("{recording_constants}\n{recording_types}\n{record_drive}"))
+        .replace("// LEDGE_POLICY", &ledge_policy)
+        .replace("// CPU_RULE", &cpu_rule.replacen("pub fn ledge_transition_term(", "fn configured_wait(", 1))
+        .replace("// WEIGHTS_EMPTY", weights)
+        .replace("// MAPPED_INPUTS", &format!("{}\n{}", derived_item(mapped, "pub struct MappedInputs"), block(mapped, "impl MappedInputs {")))
+        .replace("// CPU_IDS", include_str!("../src/model/cpu/ids.rs"))
+        .replace("// CPU_HASH", include_str!("../src/model/cpu/hash.rs"))
+        .replace("// HASH40", include_str!("../src/model/ui/hash40.rs"))
+        .replace("// COUNTERS", include_str!("../src/model/cpu/counter.rs"))
+        .replace("// PLAYBACK_STATE", derived_item(include_str!("../src/model/cpu/playback.rs"), "pub struct PlaybackState"))
         .replace("// RUNTIME_RECEIPT", receipt)
         .replace("// TAUNT_POLICY", policy)
         .replace("// TAUNT_ROWS", taunt_rows)
@@ -1642,7 +1704,8 @@ fn native_ledge_term_decisions_keep_the_issuing_fighter() {
         .replace("// PRACTICE_CLOCK", clock)
         .replace("// ROLE_TABLE", roles)
         .replace("// FRAME_OWNER", &owner)
-        .replace("// TERM_HOOK", &terms);
+        .replace("// TERM_HOOK", &format!("use crate::model::cpu::role::LOBBY_CPU_ENTRY;
+{terms}"));
     super::roster_request_handoff::run_fixture("native-ledge-term", &fixture);
 }
 
@@ -1781,4 +1844,58 @@ fn btt_and_eggs_revalidate_each_end_of_the_issuing_attack() {
         .replace("// MODEL_PILLS", source(&eggs, "pub fn pills<"))
         .replace("// READ", source(&state, "pub fn read_while_current"));
     super::roster_request_handoff::run_fixture("session-collision-joint", &fixture);
+}
+
+#[test]
+fn native_reaction_term_stops_at_the_original_frame_owner() {
+    let cpu = include_str!("../src/runtime/features/cpu.rs");
+    let reaction = include_str!("../src/runtime/features/cpu_reaction.rs");
+    let recorder = include_str!("../src/runtime/features/recorder.rs");
+    let scene = include_str!("../src/runtime/scene.rs");
+    let roles = include_str!("../src/model/cpu/role.rs").split("#[cfg(test)]").next().unwrap();
+    let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
+    let rng = include_str!("../src/model/cpu/rng.rs").split("#[cfg(test)]").next().unwrap();
+    let command = include_str!("../src/model/cpu/command.rs");
+    let model_reaction = include_str!("../src/model/cpu/reaction.rs");
+    let record_model = include_str!("../src/model/recording.rs");
+
+    let frame = item(cpu, "pub(crate) struct FrameOwner {");
+    let implementations = item(cpu, "impl FrameOwner {");
+    let block = super::roster_request_handoff::block;
+    let mut methods = ["pub(super) fn capture(", "fn role(", "fn decide<", "pub(crate) fn accessor("]
+        .map(|method| block(implementations, method)).join("\n");
+    if implementations.contains("unsafe fn actionable(self)") {
+        methods.push('\n');
+        methods.push_str(block(implementations, "unsafe fn actionable(self)"));
+    }
+    let owner = format!("{frame}\nimpl FrameOwner {{\n{methods}\n}}");
+    let terms = ["unsafe fn term_on(accessor:", "pub(crate) unsafe fn actionable(accessor:"]
+        .map(|head| item(cpu, head)).join("\n");
+    let actionable = cpu.find("const ACTIONABLE_TERMS:").map_or("", |start| {
+        let source = &cpu[start..];
+        let end = source.find("];").expect("ACTIONABLE_TERMS array terminator");
+        &source[..end + 2]
+    });
+    let pad = ["unsafe fn reaction_pad(", "unsafe fn write_controller("]
+        .map(|head| item(recorder, head)).join("\n");
+    let command_facts = ["pub struct CmdFacts {", "impl Default for CmdFacts {"]
+        .map(|head| item(command, head)).join("\n");
+    let inject = ["#[derive(Clone, Copy, Debug, PartialEq)]\npub struct Inject {", "impl Inject {"]
+        .map(|head| item(record_model, head)).join("\n");
+    let guarded_commit = &(member(model_reaction, "pub fn in_reaction_session<").to_owned() + "\n    }");
+
+    let fixture = include_str!("support/session_reaction_runtime.rs")
+        .replace("// PRACTICE_CLOCK", clock)
+        .replace("// ROLE_TABLE", roles)
+        .replace("// RNG", rng)
+        .replace("// COMMAND_FACTS", &command_facts)
+        .replace("// INJECT", &inject)
+        .replace("// RUNTIME_RECEIPT", item(scene, "pub(crate) fn receipt("))
+        .replace("// REACTION_SESSION", guarded_commit)
+        .replace("// FRAME_OWNER", &owner)
+        .replace("// ACTIONABLE_CONSTANT", actionable)
+        .replace("// TERM_AND_ACTIONABLE", &terms)
+        .replace("// CPU_REACTION", reaction)
+        .replace("// RECORDER_PAD", &pad);
+    super::roster_request_handoff::run_fixture("native-reaction-frame-owner", &fixture);
 }

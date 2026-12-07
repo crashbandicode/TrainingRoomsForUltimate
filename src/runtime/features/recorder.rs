@@ -178,6 +178,18 @@ pub(super) unsafe fn maintain_cliff_rest(accessor: usize, live: &dyn Fn() -> boo
     }
 }
 
+/// CliffWait keeps the previous controller's decoded climb even after its stick returns to neutral.
+/// Discard that pending command during the recorder's pre-input hold. Once it delivers the first
+/// recorded sample the native cliff decoder owns this bit, including buffered inputs on either ledge.
+unsafe fn retire_previous_climb(accessor: usize, live: &dyn Fn() -> bool) {
+    let wait = cpu::konst(C::StatusCliffWait);
+    let climb = cpu::konst(C::CliffFlagToClimb);
+    if wait != UNRESOLVED && climb != UNRESOLVED && live() && natives::status_kind(accessor) == wait
+        && live() && natives::is_flag(accessor, climb) && live() {
+        natives::set_flag(accessor, false, climb);
+    }
+}
+
 /// A fighter entry's active body, resolved now (no pointer is kept between frames).
 #[derive(Clone, Copy)]
 pub(crate) struct Body {
@@ -312,10 +324,6 @@ unsafe fn on_ai_frame(ai: usize) {
 }
 
 unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, controller: &mut CpuPad) {
-    // A mash observation belongs to this CPU poll, including polls taken by an exclusive owner.
-    struct PollEnd(scene::Session);
-    impl Drop for PollEnd { fn drop(&mut self) { cpu::reaction::clear(self.0); } }
-    let _end = PollEnd(session);
     let buttons = controller.read().buttons;
     let reach = super::edge_juggle::controls_cpu(body.accessor)
         .then(|| super::edge_juggle::reach_pad(session, buttons)).flatten();
@@ -406,6 +414,8 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
     }
     if role.hold_cliff_timer {
         if let Some(actor) = super::placement::Actor::from_live_accessor(session, body.accessor) {
+            retire_previous_climb(body.accessor, &|| actor.object == body.object_id && actor.live() && rr_host::cpu_take_owns_pad() && recording_host::cpu_role_phase_for(session)
+                .is_some_and(|phase| matches!(phase, Phase::Lockout | Phase::Standby)));
             maintain_cliff_rest(body.accessor, &|| actor.live());
         }
     }
@@ -480,10 +490,10 @@ unsafe fn host_cpu(session: scene::Session, controller: &mut CpuPad) -> bool {
 /// for reaction input, including Training's other live CPU roles.
 unsafe fn reaction_pad(session: scene::Session, body: Body, controller: &mut CpuPad) {
     if published::input_owners().any() || states::is_loading() || rr_host::roster_occupied()
-        || !scene::PRACTICE.owns(session) { return; }
-    let Some(key) = cpu::role_of(body.accessor) else { return };
+        || scene::receipt() != Some(session) { return; }
+    let Some(key) = cpu::controller_role(session, body.accessor) else { return };
     let stock = controller.read();
-    let contribution = cpu::reaction_contribution(session, key, body.accessor, stock);
+    let contribution = cpu::reaction::contribution(session, key, body.accessor, stock);
     if let Some(pad) = contribution.filter(|_| scene::receipt() == Some(session)) {
         write_controller(session, controller, pad);
     }

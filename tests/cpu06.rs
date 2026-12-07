@@ -16,6 +16,7 @@ use model::cpu::settings::{CpuSettings, DelayRow};
 use model::cpu::state::Cpu;
 use model::cpu::status::Situation;
 use model::menu::reroll;
+use model::recording::Inject;
 use model::settings::Snapshot;
 
 fn c(i: usize) -> C {
@@ -57,90 +58,105 @@ fn st(c: C) -> i32 {
     table().get(c)
 }
 
+const ATTACK: u32 = 0x1;
+const JUMP: u32 = 0x4;
+
 fn air(status: C) -> CmdFacts {
-    CmdFacts { status: st(status), situation: Situation::Air, ..CmdFacts::default() }
+    CmdFacts {
+        status: st(status),
+        situation: Situation::Air,
+        actionable: status != C::StatusAttackAir,
+        cont_attack_air: true,
+        ..CmdFacts::default()
+    }
 }
 
 fn ground(status: C) -> CmdFacts {
-    CmdFacts { status: st(status), situation: Situation::Ground, ..CmdFacts::default() }
+    CmdFacts { status: st(status), situation: Situation::Ground, actionable: status == C::StatusWait, ..CmdFacts::default() }
+}
+
+fn reaction(cpu: &mut Cpu, key: FighterKey, facts: &CmdFacts) -> Option<Inject> {
+    let (write, interrupt) = cpu.reaction_frame(key, facts, 1, Inject::NEUTRAL);
+    assert!(!interrupt);
+    write
+}
+
+fn buttons(pad: Option<Inject>) -> u32 {
+    pad.map_or(0, |p| p.buttons)
 }
 
 fn cpu06_aerial_delay_rules() {
-    // A 10-frame delay counts only on frames where CONT_ATTACK_AIR is enabled; 0 and "already in
-    // ATTACK_AIR" wait for nothing.
     let (mut cpu, key) = cpu_with(&[("aerial_delay", delay(&[10]))]);
     cpu.fighters[key.index()].mash.queue.push(Action::NAIR);
     cpu.fighters[key.index()].mash.rolled.aerial_delay = 10;
-    let attack_n = st(C::FlagAttackN) as u32;
-    // Before the aerial is possible: waits and does not count.
+    let enabled = air(C::StatusFall);
+    let disabled = CmdFacts { cont_attack_air: false, ..enabled };
     for _ in 0..20 {
         cpu.tick_clock();
-        let out = cpu.command_flags(key, false, &air(C::StatusFall));
-        assert_eq!(out.bits & attack_n, 0);
+        assert_eq!(buttons(reaction(&mut cpu, key, &disabled)), 0);
     }
     assert_eq!(cpu.fighters[key.index()].counters.count(model::cpu::counter::CounterId::Aerial), 0);
-    // Possible: the delay counts 10 frames, then the press comes out.
-    let enabled = || CmdFacts { cont_attack_air: true, ..air(C::StatusFall) };
-    let mut pressed_at = None;
-    for n in 0..30 {
+    let at = (0..30).find(|_| {
         cpu.tick_clock();
-        let f = enabled();
-        if cpu.command_flags(key, false, &f).bits & attack_n != 0 {
-            pressed_at = Some(n);
-            break;
-        }
-    }
-    assert_eq!(pressed_at, Some(10));
-    assert_eq!(cpu.fighters[key.index()].mash.queued_aerial, Some(Action::NAIR));
-    assert_eq!(cpu.attack_air_kind(key), Some(st(C::AirKindN)));
-    // A delay of 0 presses at once; already in ATTACK_AIR no wait.
+        buttons(reaction(&mut cpu, key, &enabled)) & ATTACK != 0
+    });
+    assert_eq!(at, Some(10));
+    assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(Action::NAIR));
+    assert_eq!(reaction(&mut cpu, key, &air(C::StatusAttackAir)), Some(Inject::NEUTRAL));
+    assert!(cpu.fighters[key.index()].mash.queue.is_empty());
+
     let (mut cpu, key) = cpu_with(&[]);
     cpu.fighters[key.index()].mash.queue.push(Action::FAIR);
-    let f = CmdFacts { cont_attack_air: true, ..air(C::StatusFall) };
-    assert_ne!(cpu.command_flags(key, false, &f).bits & st(C::FlagAttackN) as u32, 0);
-    let (mut cpu, key) = cpu_with(&[]);
-    cpu.fighters[key.index()].mash.queue.push(Action::FAIR);
+    let pad = reaction(&mut cpu, key, &enabled).unwrap();
+    assert_eq!((pad.buttons, pad.stick_x, pad.stick_y), (ATTACK, 1.0, 0.0));
+    let native = air(C::StatusAttackAir);
     cpu.fighters[key.index()].mash.rolled.aerial_delay = 30;
-    let f = air(C::StatusAttackAir);
-    // rc.13: the aerial is done at once, not after the delay; started, it is not pressed again.
-    assert_eq!(cpu.command_flags(key, false, &f).bits & st(C::FlagAttackN) as u32, 0);
-    assert!(cpu.fighters[key.index()].mash.queue.is_empty(), "no wait in ATTACK_AIR");
+    assert_eq!(buttons(reaction(&mut cpu, key, &native)), 0);
+    assert!(cpu.fighters[key.index()].mash.queue.is_empty(), "the observed attack completes before the delay check");
+    assert_eq!(reaction(&mut cpu, key, &native), None, "a started aerial is not pressed again");
 }
 
 fn cpu06_falling_aerial() {
     let (mut cpu, key) = cpu_with(&[]);
     cpu.fighters[key.index()].mash.queue.push(Action::NAIR);
     cpu.fighters[key.index()].mash.rolled.falling_aerial = true;
-    let attack_n = st(C::FlagAttackN) as u32;
     let rising = air(C::StatusJumpAerial);
-    assert_eq!(cpu.command_flags(key, false, &rising).bits & attack_n, 0, "withheld while rising");
+    assert_eq!(buttons(reaction(&mut cpu, key, &rising)), 0, "withheld while rising");
     let falling = CmdFacts { falling: true, ..rising };
-    assert_ne!(cpu.command_flags(key, false, &falling).bits & attack_n, 0, "pressed once the gravity speed is negative");
+    assert_eq!(buttons(reaction(&mut cpu, key, &falling)), ATTACK, "pressed once the gravity speed is negative");
 }
 
 fn cpu06_full_hop_hold() {
-    // A grounded aerial mash returns only the jump bit when a full hop was rolled; the jump buttons are
-    // held during JUMP_SQUAT only, released never; a short hop does not hold.
+    // Every grounded aerial starts with a real Jump. The game sees its directional Attack in
+    // the air, or the short-hop shortcut when no aerial delay or falling gate requires waiting.
+    for action in [Action::NAIR, Action::FAIR, Action::BAIR, Action::UAIR, Action::DAIR] {
+        let (mut cpu, key) = cpu_with(&[]);
+        cpu.fighters[key.index()].mash.queue.push(action);
+        let start = buttons(reaction(&mut cpu, key, &ground(C::StatusWait)));
+        assert!(start == JUMP || start == (JUMP | ATTACK), "{action:?}: grounded pad {start:#x}");
+    }
+
     let (mut cpu, key) = cpu_with(&[]);
     cpu.fighters[key.index()].mash.queue.push(Action::UAIR);
     cpu.fighters[key.index()].mash.rolled.full_hop = true;
-    let out = cpu.command_flags(key, false, &ground(C::StatusWait));
-    assert_eq!(out.bits, st(C::FlagJumpButton) as u32);
-    cpu.command_flags(key, false, &ground(C::StatusJumpSquat));
-    assert_eq!(cpu.full_hop_button(key, true), Some(true));
-    assert_eq!(cpu.full_hop_button(key, false), Some(false));
-    cpu.fighters[key.index()].mash.rolled.full_hop = false;
-    assert_eq!(cpu.full_hop_button(key, true), None);
-    // Only in the squat, never during a playback.
-    cpu.fighters[key.index()].mash.rolled.full_hop = true;
-    cpu.command_flags(key, false, &ground(C::StatusWait));
-    // (the seen status is only refreshed by frames; use one)
-    cpu.frame(key, &FrameFacts { status: st(C::StatusWait), ..FrameFacts::default() });
-    assert_eq!(cpu.full_hop_button(key, true), None);
-    cpu.frame(key, &FrameFacts { status: st(C::StatusJumpSquat), ..FrameFacts::default() });
-    assert_eq!(cpu.full_hop_button(key, true), Some(true));
+    assert_eq!(buttons(reaction(&mut cpu, key, &ground(C::StatusWait))), JUMP);
+    let squat = ground(C::StatusJumpSquat);
+    for _ in 0..3 {
+        cpu.tick_clock();
+        assert_eq!(buttons(reaction(&mut cpu, key, &squat)), JUMP, "hold throughout the full-hop squat");
+    }
+    let airborne = air(C::StatusJump);
+    let pad = reaction(&mut cpu, key, &airborne).unwrap();
+    assert_eq!((pad.buttons, pad.stick_x, pad.stick_y), (ATTACK, 0.0, 1.0));
+    assert_eq!(buttons(reaction(&mut cpu, key, &air(C::StatusAttackAir))), 0);
+
+    let (mut cpu, key) = cpu_with(&[]);
+    cpu.fighters[key.index()].mash.queue.push(Action::UAIR);
+    cpu.fighters[key.index()].mash.rolled.aerial_delay = 2;
+    assert_eq!(buttons(reaction(&mut cpu, key, &ground(C::StatusWait))), JUMP);
+    assert_eq!(buttons(reaction(&mut cpu, key, &squat)), 0, "release Jump to preserve short hop");
     cpu.playback = PlaybackState { running: true, ..PlaybackState::default() };
-    assert_eq!(cpu.full_hop_button(key, true), None);
+    assert_eq!(reaction(&mut cpu, key, &airborne), None, "the playback owns the pad");
 }
 
 fn cpu06_fast_fall_rules() {
@@ -238,48 +254,37 @@ fn cpu06_a_delay_is_exact_game_frames_at_a_slowed_speed() {
 }
 
 fn cpu06_attack_angle() {
-    // Up and Down values; neutral and an empty row leave the game's; not on the ledge; not during a
-    // playback; the angle clears when the queue empties (decision B8).
-    let (mut cpu, key) = cpu_with(&[]);
-    cpu.fighters[key.index()].mash.rolled.attack_angle = Some(1);
-    assert_eq!(cpu.attack_angle(key), Some(1.0));
-    cpu.fighters[key.index()].mash.rolled.attack_angle = Some(2);
-    assert_eq!(cpu.attack_angle(key), Some(-1.0));
-    cpu.fighters[key.index()].mash.rolled.attack_angle = None;
-    assert_eq!(cpu.attack_angle(key), None);
-    cpu.fighters[key.index()].mash.rolled.attack_angle = Some(1);
-    cpu.playback = PlaybackState { running: true, ..PlaybackState::default() };
-    assert_eq!(cpu.attack_angle(key), None);
-    cpu.playback = PlaybackState::default();
-    cpu.frame(key, &FrameFacts { situation: Situation::Cliff, ..FrameFacts::default() });
-    assert_eq!(cpu.attack_angle(key), None, "not on the ledge");
-    // The queue is empty on the next command query: the angle goes.
-    cpu.command_flags(key, false, &ground(C::StatusWait));
-    assert_eq!(cpu.fighters[key.index()].mash.rolled.attack_angle, None);
-    // A mashed forward tilt with the angle Up: the game queries the commands more than once a frame, and the tilt's
-    // status reads the angle after the query that completed the action. The angle holds while the body is in the
-    // status the action completed in, and goes once the body leaves it (wa-menu7: the hook answered no angle).
+    for (angle, y) in [(Some(1), 0.35), (Some(2), -0.35), (Some(0), 0.0), (None, 0.0)] {
+        let (mut cpu, key) = cpu_with(&[]);
+        cpu.fighters[key.index()].mash.queue.push(Action::F_TILT);
+        cpu.fighters[key.index()].mash.rolled.attack_angle = angle;
+        let wait = ground(C::StatusWait);
+        let pad = reaction(&mut cpu, key, &wait).unwrap();
+        assert_eq!((pad.buttons, pad.stick_x, pad.stick_y), (ATTACK, 0.6, y));
+
+        let tilt = ground(C::StatusAttackS3);
+        cpu.tick_clock();
+        if let Some(tail) = reaction(&mut cpu, key, &tilt) {
+            assert_eq!((tail.buttons, tail.stick_x, tail.stick_y), (0, 0.6, y));
+        }
+        assert!(cpu.fighters[key.index()].mash.queue.is_empty(), "the observed tilt completes the reaction");
+        assert_eq!(cpu.command_flags(key, false, &tilt), Default::default());
+        for _ in 0..10 {
+            cpu.tick_clock();
+            assert_eq!(reaction(&mut cpu, key, &tilt), None, "the game owns the move once it starts");
+        }
+        assert_eq!(reaction(&mut cpu, key, &wait), None);
+        assert_eq!(reaction(&mut cpu, key, &tilt), None, "an unrelated native tilt has no angle input");
+    }
+
     let (mut cpu, key) = cpu_with(&[]);
     cpu.fighters[key.index()].mash.queue.push(Action::F_TILT);
     cpu.fighters[key.index()].mash.rolled.attack_angle = Some(1);
-    cpu.tick_clock();
-    cpu.command_flags(key, false, &ground(C::StatusWait));
-    cpu.tick_clock();
-    cpu.command_flags(key, false, &ground(C::StatusAttackS3));
-    assert!(cpu.fighters[key.index()].mash.queue.is_empty(), "the tilt's status completes the action");
-    cpu.command_flags(key, false, &ground(C::StatusAttackS3));
-    assert_eq!(cpu.attack_angle(key), Some(1.0), "the second query of the frame keeps the angle");
-    for _ in 0..10 {
-        cpu.tick_clock();
-        cpu.command_flags(key, false, &ground(C::StatusAttackS3));
-    }
-    assert_eq!(cpu.attack_angle(key), Some(1.0), "held through the tilt");
-    cpu.tick_clock();
-    cpu.command_flags(key, false, &ground(C::StatusWait));
-    assert_eq!(cpu.attack_angle(key), None, "gone once the body leaves the tilt");
-    // A later native tilt, not from the mash, gets no angle (decision B8).
-    cpu.command_flags(key, false, &ground(C::StatusAttackS3));
-    assert_eq!(cpu.attack_angle(key), None, "a native tilt after the mash's");
+    cpu.playback = PlaybackState { running: true, ..PlaybackState::default() };
+    assert_eq!(reaction(&mut cpu, key, &ground(C::StatusWait)), None, "the playback owns the pad");
+    cpu.playback = PlaybackState::default();
+    let cliff = CmdFacts { situation: Situation::Cliff, actionable: false, ..ground(C::StatusWait) };
+    assert_eq!(reaction(&mut cpu, key, &cliff), None, "no angled attack while on the ledge");
 }
 
 /// rc.13 (the operator 2026-11-14: "drifting options for aerial mashed"): the rolled drift holds the stick only on the
@@ -288,7 +293,8 @@ fn cpu06_aerial_drift() {
     let (mut cpu, key) = cpu_with(&[]);
     let seen = |cpu: &mut Cpu, status: C, situation: Situation| {
         cpu.frame(key, &FrameFacts { status: st(status), situation, ..FrameFacts::default() });
-        cpu.command_flags(key, false, &CmdFacts { status: st(status), situation, ..CmdFacts::default() });
+        let facts = if situation == Situation::Air { air(status) } else { ground(status) };
+        reaction(cpu, key, &facts);
     };
     cpu.fighters[key.index()].mash.queue.push(Action::FAIR);
     cpu.fighters[key.index()].mash.rolled.drift = Some(1);
@@ -296,6 +302,7 @@ fn cpu06_aerial_drift() {
     assert_eq!(cpu.aerial_drift(key, 10.0, 1.0), None, "not on the jump before the aerial");
     seen(&mut cpu, C::StatusAttackAir, Situation::Air);
     assert!(cpu.fighters[key.index()].mash.queue.is_empty());
+    seen(&mut cpu, C::StatusAttackAir, Situation::Air);
     assert_eq!(cpu.aerial_drift(key, 10.0, -1.0), Some(Some(1.0)), "In: toward you, on your right");
     assert_eq!(cpu.aerial_drift(key, -10.0, -1.0), Some(Some(-1.0)), "In: toward you, on your left");
     for (drift, x) in [(2, -1.0), (3, -1.0), (4, 1.0)] {
@@ -318,7 +325,8 @@ fn cpu06_aerial_drift() {
         let rolled = &mut cpu.fighters[key.index()].mash.rolled;
         (rolled.fast_fall, rolled.drift) = (true, drift);
         cpu.fighters[key.index()].mash.queue.push(Action::FAIR);
-        cpu.command_flags(key, false, &air(C::StatusAttackAir));
+        assert_eq!(buttons(reaction(&mut cpu, key, &air(C::StatusFall))), ATTACK);
+        reaction(&mut cpu, key, &air(C::StatusAttackAir));
         (0..16).find(|n| {
             cpu.tick_clock();
             let f = FrameFacts { status: st(C::StatusAttackAir), situation: Situation::Air, falling: *n >= 4, ..FrameFacts::default() };

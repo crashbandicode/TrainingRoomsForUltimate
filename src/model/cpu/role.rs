@@ -62,6 +62,11 @@ impl FighterKey {
             .map(|entry| Self { entry, partner })
     }
 
+    /// Live and playing CPU takes drive the primary entry's active leader only.
+    pub const fn receives_owned_pad(self, primary: u8, owns_pad: bool) -> bool {
+        owns_pad && self.entry == primary && !self.partner
+    }
+
     pub const fn index(self) -> usize {
         self.entry as usize * 2 + self.partner as usize
     }

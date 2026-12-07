@@ -102,6 +102,8 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "cpu::mash_facts", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
     Boundary { function: "cpu::mash_player_position", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
     Boundary { function: "cpu::apply_mash", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
+    Boundary { function: "cpu_reaction::contribution", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
+    Boundary { function: "cpu_reaction::interrupt", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
     Boundary { function: "cpu::ledge_facts", owner: Some(Feature::CpuLedge), gate: Gate::Flag("LEDGE_ON") },
     Boundary { function: "cpu::tech_facts", owner: Some(Feature::CpuTech), gate: Gate::Flag("TECH_ON") },
     Boundary { function: "cpu::apply_tech", owner: Some(Feature::CpuTech), gate: Gate::Flag("TECH_ON") },
@@ -208,7 +210,7 @@ fn unit_of_hook(f: &Func) -> Option<Feature> {
         "cpu::cpu_check_button_on_hook" | "cpu::cpu_check_button_off_hook" | "cpu::cpu_stick_x_no_clamp_hook" | "cpu::cpu_stick_y_no_clamp_hook" | "cpu::cpu_shield_param_hook" => {
             Some(Feature::CpuShield)
         }
-        "cpu::cpu_command_flag_hook" | "cpu::cpu_attack_air_kind_hook" | "cpu::cpu_stick_dir_hook" => Some(Feature::CpuMash),
+        "cpu::cpu_command_flag_hook" => Some(Feature::CpuMash),
         "cpu::cpu_common_params_hook" => Some(Feature::CpuShieldDamage),
         "cpu::cpu_camera_mode_hook" | "cpu::cpu_camera_setup_hook" => Some(Feature::CpuCamera),
         _ => None,
@@ -808,10 +810,12 @@ fn issued_tech_surface_validation_stays_with_its_native_caller() {
 #[test]
 fn the_reviews_counterexamples_are_disabled() {
     let usable_without = |name: &'static str| move |s: &model::sites::Site| s.name != name;
-    // Rejecting `motion_kind` (a CpuCommon row) also disables CpuMash, whose command hook calls it.
+    // Rejecting `motion_kind` (a CpuCommon row) also disables the mapped reaction and angle reads.
     let u = usable_without("motion_kind");
     assert!(capabilities::blocked_by(Feature::CpuCommon, &u).is_some());
     assert_eq!(capabilities::blocked_by(Feature::CpuMash, &u), Some("motion_kind"));
+    let u = usable_without("state_lr");
+    assert_eq!(capabilities::blocked_by(Feature::CpuMash, &u), Some("state_lr"));
     // Rejecting the ledge row disables every unit whose entry points call `is_enable_transition_term`.
     let u = usable_without("transition_term_hook");
     assert!(capabilities::blocked_by(Feature::CpuLedge, &u).is_some());

@@ -165,10 +165,7 @@ pub struct Step<'a> {
 pub struct Mash {
     pub queue: Queue,
     pub rolled: Rolled,
-    /// The dash-transition latch (SPEC-cpu-01 §5 step 3).
-    pub transitioning_dash: bool,
-    /// The aerial the `get_attack_air_kind` hook turns the next attack press into.
-    pub queued_aerial: Option<Action>,
+    pub(super) delivery: super::reaction::Delivery,
     /// The trigger situation that last buffered a mash (decision B8: one roll per situation entry).
     pub latch: Option<super::command::Situ>,
 }
@@ -178,8 +175,7 @@ impl Mash {
         Self {
             queue: Queue::new(),
             rolled: Rolled { attack_angle: None, angle_status: None, aerial_delay: 0, full_hop: false, fast_fall: false, falling_aerial: false, fast_fall_delay: 0, drift: None, drift_status: None },
-            transitioning_dash: false,
-            queued_aerial: None,
+            delivery: super::reaction::Delivery::idle(),
             latch: None,
         }
     }
@@ -189,8 +185,7 @@ impl Mash {
     pub fn full_reset(&mut self) {
         self.queue.clear();
         self.rolled.aerial_delay = 0;
-        self.transitioning_dash = false;
-        self.queued_aerial = None;
+        self.delivery = super::reaction::Delivery::idle();
     }
 
     /// The current action completed: pop it and clear the aerial delay. Returns the action.

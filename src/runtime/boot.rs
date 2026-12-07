@@ -660,8 +660,7 @@ fn install_cpu(usable: &dyn Fn(&sites::Site) -> bool, mark: &mut dyn FnMut(&str,
     (true, defence, ledge, tech, shield, common, shield_damage, camera)
 }
 
-/// SPEC-cpu-01 and SPEC-cpu-06: the command-flag, aerial-kind and attack-angle hooks. The frame wrapper
-/// reads the fall facts only once `set_mash_on` is set, before any of these hooks can fire.
+/// Admit the CPU's mapped reactions and install its category-2 throw and pummel hook.
 #[inline(never)] // stream/stack: its locals live only while it runs, not in boot's frame on Skyline's 64 KiB thread
 fn install_cpu_mash(usable: &dyn Fn(&sites::Site) -> bool, mark: &mut dyn FnMut(&str, Written)) -> bool {
     if !sites::feature_usable(Feature::CpuMash, usable) {
@@ -669,11 +668,7 @@ fn install_cpu_mash(usable: &dyn Fn(&sites::Site) -> bool, mark: &mut dyn FnMut(
     }
     cpu::set_mash_on(true);
     skyline::install_hook!(cpu::cpu_command_flag_hook);
-    skyline::install_hook!(cpu::cpu_attack_air_kind_hook);
-    skyline::install_hook!(cpu::cpu_stick_dir_hook);
-    for name in ["command_flag_hook", "attack_air_kind_hook", "stick_dir_hook"] {
-        mark(name, Written::Far);
-    }
+    mark("command_flag_hook", Written::Far);
     true
 }
 

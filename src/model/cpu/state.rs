@@ -16,8 +16,8 @@ use super::rng::Rng;
 use super::role::{FighterKey, RoleTable, Scene};
 use super::settings::{situation, trigger, CpuSettings, Weights};
 use super::advantage::FrameAdvantage;
-use super::command::{self, CmdFacts, CmdOut};
-use super::shield::{self, ButtonAnswer, HoldFacts, OosFacts, OosOut, Shield};
+use super::command::{CmdFacts, CmdOut};
+use super::shield::{self, ButtonAnswer, HoldFacts, OosFacts, Shield};
 use super::status::{self, Situation};
 use super::throw::{self, Throw};
 use super::tech::{self, Hidden, MotionHashes, Tech, TechChange, TechRequest};
@@ -146,7 +146,7 @@ impl Cpu {
         Self::new(CpuSettings::from_snapshot(&Snapshot::factory()), seed)
     }
 
-    fn context(&self) -> BufferContext {
+    pub(super) fn context(&self) -> BufferContext {
         BufferContext { playback: self.playback }
     }
 
@@ -310,6 +310,14 @@ impl Cpu {
         FrameOut { vanish: hide::step(&mut fighter.away, false, false), ..FrameOut::default() }
     }
 
+    /// The player is driving this CPU. Its last ledge choice and delay belong to the old grab.
+    pub fn driven_frame(&mut self, key: FighterKey) -> FrameOut {
+        let fighter = &mut self.fighters[key.index()];
+        fighter.ledge = Ledge::new();
+        fighter.counters.get(CounterId::Ledge).full_reset();
+        self.practice_frame(key)
+    }
+
     /// Ledge Trap owns this body: as `practice_frame`, and the ledge step alone runs, on the drill's options.
     pub fn trap_frame(&mut self, key: FighterKey, f: &FrameFacts, options: Weights<10>) -> FrameOut {
         let was_live = self.fighters[key.index()].trap_live;
@@ -327,7 +335,7 @@ impl Cpu {
     }
 
     /// The once-per-frame dispatch for the CPU-role body `key` (SPEC-cpu-01 §5 "Ordering": dodge
-    /// staling, hide tech (primary body), mistech, clatter, ledge, then the DI case reset).
+    /// staling, hide tech (primary body), mistech, clatter and ledge).
     pub fn frame(&mut self, key: FighterKey, f: &FrameFacts) -> FrameOut {
         self.fighters[key.index()].trap_live = false;
         let ctx = self.context();
@@ -387,9 +395,11 @@ impl Cpu {
             !status::shielding(ids, f.status) && !in_shieldstun,
             in_shieldstun,
             ids.is(super::ids::C::StatusGuard, f.status),
+            fighter.counters.get(CounterId::Reaction),
         );
         out.fast_fall =
             throw::fast_fall_frame(Step { t: ids, s: settings, rng, counters: &mut fighter.counters, mash: &mut fighter.mash, ctx }, f);
+        fighter.defence.observe_victim_hitlag(f.victim_hitlag, covered.then_some(&settings.di_state), rng);
         fighter.defence.di_frame(status::in_hitstun(ids, f.status));
         out
     }
@@ -405,12 +415,12 @@ impl Cpu {
     // ---- the hooks' questions ------------------------------------------------------------------
 
     /// The game corrects a damage vector for the body `key` (the `common` script hook).
-    pub fn di_correction(&mut self, key: FighterKey, player_x: f32, cpu_x: f32) -> Option<(f32, f32)> {
-        if !self.covered_applies() {
-            return None;
-        }
+    pub fn di_correction(&mut self, key: FighterKey, player_x: f32, cpu_x: f32, victim_hitlag: Option<i32>) -> Option<(f32, f32)> {
+        let covered = self.covered_applies();
         let Self { settings, rng, fighters, .. } = self;
-        fighters[key.index()].defence.di_correction(settings, rng, player_x, cpu_x)
+        let defence = &mut fighters[key.index()].defence;
+        defence.observe_victim_hitlag(victim_hitlag, covered.then_some(&settings.di_state), rng);
+        if covered { defence.di_correction(settings, rng, player_x, cpu_x) } else { None }
     }
 
     /// The SDI hook (`check_hit_stop_delay_command`) for the body `key`.
@@ -425,7 +435,7 @@ impl Cpu {
     /// The air-dodge override on a stick read for the body `key`. "Airborne and in hitstun" is what
     /// the body's last frame saw.
     pub fn air_dodge_stick(&mut self, key: FighterKey, player_x: f32, cpu_x: f32) -> Option<(f32, f32)> {
-        if !self.covered_applies() {
+        if !self.covered_applies() || self.fighters[key.index()].mash.delivery.owns_pad {
             return None;
         }
         let Self { ids, settings, rng, fighters, .. } = self;
@@ -488,12 +498,18 @@ impl Cpu {
 }
 
 impl Cpu {
+    /// Uncovered button and stick queries yield to the sample that drives this body.
+    fn pad_input_owned(&self, key: FighterKey) -> bool {
+        self.fighters[key.index()].mash.delivery.owns_pad
+            || key.receives_owned_pad(self.primary_entry(), self.playback.possesses_cpu())
+    }
+
     /// Whether the body `key` should hold its shield now (SPEC-cpu-05 §5).
     fn hold_for(&self, key: FighterKey) -> bool {
         let fighter = &self.fighters[key.index()];
         let grounded = fighter.seen.situation == Situation::Ground;
         let facts = HoldFacts {
-            playback_running: self.playback.running,
+            pad_input_owned: self.pad_input_owned(key),
             standby: self.playback.standby,
             save_state_loading: self.save_loading,
             was_airborne: fighter.seen.prev_situation == Situation::Air,
@@ -505,9 +521,7 @@ impl Cpu {
     /// The guard-button hook for the body `key`; `on_query` is true for `check_button_on` and false
     /// for `check_button_off`.
     pub fn guard_button(&self, key: FighterKey, on_query: bool) -> ButtonAnswer {
-        let fighter = &self.fighters[key.index()];
-        let native_drop = shield::needs_native_drop(fighter.mash.queue.current());
-        shield::guard_button(on_query, self.hold_for(key), fighter.shield.suspended, native_drop)
+        shield::guard_button(on_query, self.hold_for(key))
     }
 
     /// The parameter hook: the value to answer for `shield_dec1` / `shield_recovery1`, or `None` for
@@ -523,11 +537,13 @@ impl Cpu {
 
     /// The tilted stick for an unclamped stick read of the body `key`.
     pub fn shield_tilt_stick(&self, key: FighterKey, player_x: f32, cpu_x: f32) -> Option<(f32, f32)> {
-        self.fighters[key.index()].shield.tilt_stick(player_x, cpu_x)
+        let fighter = &self.fighters[key.index()];
+        if self.pad_input_owned(key) { return None; }
+        fighter.shield.tilt_stick(player_x, cpu_x)
     }
 
     /// The script continuation after the original, for the body `key` (the `common` hook).
-    pub fn out_of_shield(&mut self, key: FighterKey, facts: &OosFacts) -> OosOut {
+    pub fn out_of_shield(&mut self, key: FighterKey, facts: &OosFacts) {
         let ctx = self.context();
         let Self { ids, settings, rng, fighters, .. } = self;
         let fighter = &mut fighters[key.index()];
@@ -561,15 +577,13 @@ impl Cpu {
     /// otherwise): a mash is set or queued, or a throw or pummel is set.
     pub fn wants_commands(&self, key: FighterKey, cat2: bool) -> bool {
         let s = &self.settings;
-        let fighter = &self.fighters[key.index()];
-        if cat2 {
-            return !s.throw_state.is_empty() || s.pummel_delay.is_set() || fighter.throw.case.is_some();
-        }
-        !fighter.mash.queue.is_empty()
-            || !s.mash_state.is_empty()
-            || s.overrides.iter().any(|o| !o.is_empty())
-            || fighter.mash.queued_aerial.is_some()
-            || fighter.mash.rolled.attack_angle.is_some()
+        cat2 && (!s.throw_state.is_empty() || s.pummel_delay.is_set() || self.fighters[key.index()].throw.case.is_some())
+    }
+
+    pub fn wants_reaction(&self, key: FighterKey) -> bool {
+        let mash = &self.fighters[key.index()].mash;
+        !mash.queue.is_empty() || mash.delivery.active() || !self.settings.mash_state.is_empty()
+            || self.settings.overrides.iter().any(|row| !row.is_empty())
     }
 
     /// Diag: whether the body's mash queue holds an action and whether a situation latch is set.
@@ -578,52 +592,23 @@ impl Cpu {
         (!mash.queue.is_empty(), mash.latch.is_some())
     }
 
-    /// A command-flag query of the body `key` (`get_command_flag_cat`): the bits to OR into the game's
-    /// answer. Category 1 runs the mash (choose, then perform); category 2 delivers the throw bits.
+    /// Category two retains the separate throw and pummel settings. Mash leaves the native command intact.
     pub fn command_flags(&mut self, key: FighterKey, cat2: bool, f: &CmdFacts) -> CmdOut {
+        if !cat2 || !self.covered_applies() {
+            return CmdOut::default();
+        }
         let ctx = self.context();
-        let applies = self.covered_applies();
-        let save_loading = self.save_loading;
-        let Self { ids, settings, rng, fighters, .. } = self;
-        let fighter = &mut fighters[key.index()];
-        // The hooks that answer between frames read what the latest query saw.
-        fighter.seen.status = f.status;
-        fighter.seen.situation = f.situation;
-        if cat2 {
-            if !applies {
-                return CmdOut::default();
-            }
-            let step = Step { t: ids, s: settings, rng, counters: &mut fighter.counters, mash: &mut fighter.mash, ctx };
-            return fighter.throw.step(step, true, f);
-        }
-        let mut out = fighter.mash.check_buffer(ids, settings, rng, ctx, f, save_loading);
-        let done = fighter.mash.perform(ids, settings, &mut fighter.counters, f);
-        out.bits = done.bits;
-        out.request_status = done.request_status;
-        out
-    }
-
-    /// `get_attack_air_kind`: the aerial command kind to answer instead of the game's, if any.
-    pub fn attack_air_kind(&self, key: FighterKey) -> Option<i32> {
-        if self.playback.running {
-            return None;
-        }
-        let action = self.fighters[key.index()].mash.queued_aerial?;
-        let v = self.ids.get(command::aerial_kind(action)?);
-        (v != super::ids::UNRESOLVED).then_some(v)
-    }
-
-    /// `get_stick_dir`: the angled-attack value for the body `key`.
-    pub fn attack_angle(&self, key: FighterKey) -> Option<f32> {
-        let fighter = &self.fighters[key.index()];
-        throw::attack_angle_value(&fighter.mash, fighter.seen.situation == Situation::Cliff, self.playback.running)
+        let fighter = &mut self.fighters[key.index()];
+        let step = Step { t: &self.ids, s: &self.settings, rng: &mut self.rng,
+            counters: &mut fighter.counters, mash: &mut fighter.mash, ctx };
+        fighter.throw.step(step, true, f)
     }
 
     /// Aerial Drift: `Some` on the mashed aerial's airborne frames, holding the rolled drift's stick x (In and Out
     /// follow you, `dx` = your x less the CPU's; Forward and Back the facing `lr`); `None` otherwise and during a playback.
     pub fn aerial_drift(&self, key: FighterKey, dx: f32, lr: f32) -> Option<Option<f32>> {
         let Fighter { mash, seen, .. } = &self.fighters[key.index()];
-        let air = seen.situation == Situation::Air && !self.playback.running;
+        let air = seen.situation == Situation::Air && !self.pad_input_owned(key);
         let held = air && mash.rolled.drift_status == Some(seen.status);
         let t = if dx > 0.0 { 1.0 } else { -1.0 };
         let options = [None, Some(t), Some(-t), Some(lr), Some(-lr)];
@@ -633,13 +618,14 @@ impl Cpu {
     /// `get_stick_y`: crouch.
     pub fn crouch_stick(&self, key: FighterKey) -> Option<f32> {
         let fighter = &self.fighters[key.index()];
+        if self.pad_input_owned(key) { return None; }
         throw::crouch_applies(&self.ids, &self.settings, fighter.seen.status).then_some(-1.0)
     }
 
     /// The jump buttons for the full hop.
     pub fn full_hop_button(&self, key: FighterKey, on_query: bool) -> Option<bool> {
         let fighter = &self.fighters[key.index()];
-        throw::full_hop_button(&self.ids, &fighter.mash, fighter.seen.status, on_query, self.playback.running)
+        throw::full_hop_button(&self.ids, &fighter.mash, fighter.seen.status, on_query, self.pad_input_owned(key))
     }
 }
 

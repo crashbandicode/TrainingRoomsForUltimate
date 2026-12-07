@@ -5,9 +5,8 @@
 //! (decision B6); the tilt's In / Out are opponent-relative on both sides (decision B7) and a changed
 //! Shield Tilt applies at the next CPU frame (decision Q18 A).
 
-use super::counter::CounterId;
+use super::counter::{Counter, CounterId};
 use super::defence::stick_vector;
-use super::ids::{C, UNRESOLVED};
 use super::mash::{Action, Step};
 use super::rng::Rng;
 use super::settings::{situation, trigger, CpuSettings, ShieldMode};
@@ -40,7 +39,7 @@ pub const SHIELD_RECOVERY_OVERRIDE: f32 = 999.0;
 /// What `should_hold` reads from the game and the other features.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HoldFacts {
-    pub playback_running: bool,
+    pub pad_input_owned: bool,
     pub standby: bool,
     pub save_state_loading: bool,
     pub was_airborne: bool,
@@ -50,7 +49,7 @@ pub struct HoldFacts {
 
 /// "Should hold shield" (SPEC-cpu-05 §5 "Holding the shield").
 pub fn should_hold(mode: ShieldMode, f: &HoldFacts) -> bool {
-    !f.playback_running
+    !f.pad_input_owned
         && !f.standby
         && !f.save_state_loading
         && !f.was_airborne
@@ -71,41 +70,20 @@ pub enum ButtonAnswer {
     Held(bool),
 }
 
-/// The actions the game performs from the shield itself once the guard button reads released (SPEC-cpu-05 §5 step 7):
-/// jump, any aerial, up special, up smash.
-pub fn needs_native_drop(action: Option<Action>) -> bool {
-    action.is_some_and(|a| a == Action::JUMP || a.is_aerial() || a == Action::UP_B || a == Action::U_SMASH)
-}
-
-/// The guard-button hook for a CPU body: `on` is the `check_button_on` query, `off` the
-/// `check_button_off` one. While the CPU should hold the shield and it is not suspended, `on` reports
-/// true and `off` reports false, except when the current mash action needs a native shield drop
-/// (`native_drop`): then `off` is the original (SPEC-cpu-05 Hooks; Phase 3 CPU-040/066).
-pub fn guard_button(on_query: bool, hold: bool, suspended: bool, native_drop: bool) -> ButtonAnswer {
-    if !hold || suspended || (native_drop && !on_query) {
-        return ButtonAnswer::Original;
-    }
-    ButtonAnswer::Held(on_query)
-}
-
-/// What the out-of-shield decision asks (SPEC-cpu-05 §5 "Out of shield").
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OosOut {
-    /// Change the status directly on the script object: the raw status of the dodge or roll.
-    pub escape_status: Option<i32>,
+/// The configured hold answers the guard query. The caller yields while a reaction owns the pad.
+pub fn guard_button(on_query: bool, hold: bool) -> ButtonAnswer {
+    if hold { ButtonAnswer::Held(on_query) } else { ButtonAnswer::Original }
 }
 
 /// What the script continuation reads when the body has just left shieldstun.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OosFacts {
-    /// The previous status was `GUARD_DAMAGE` (the body left shieldstun this frame).
+    /// The previous native status was `GUARD_DAMAGE`, and the current status differs.
     pub left_shieldstun: bool,
     /// The body is still shielding.
     pub shielding: bool,
     /// The parry animation is playing.
     pub in_parry: bool,
-    /// The transition term `CONT_ESCAPE` is enabled.
-    pub cont_escape: bool,
 }
 
 /// One body's shield state.
@@ -117,8 +95,8 @@ pub struct Shield {
     pub reaction: u16,
     /// The latch "was in shieldstun" (edge detection).
     pub was_in_shieldstun: bool,
-    /// The shield is suspended so an out-of-shield action can drop it.
-    pub suspended: bool,
+    /// This hit can buffer a shieldstun action once, after its offset and reaction time.
+    reaction_pending: bool,
     /// Hold: the first hit on this shield has happened, so normal decay applies.
     pub decay_enabled: bool,
     /// The tilt direction held (an index of the Direction list), re-read on a reset and on a row change.
@@ -127,7 +105,7 @@ pub struct Shield {
 
 impl Shield {
     pub const fn new() -> Self {
-        Self { offset: 0, reaction: 0, was_in_shieldstun: false, suspended: false, decay_enabled: false, tilt: None }
+        Self { offset: 0, reaction: 0, was_in_shieldstun: false, reaction_pending: false, decay_enabled: false, tilt: None }
     }
 
     /// Re-read the Shield Tilt row (the reset bundle, and the next CPU frame after the row changed).
@@ -144,90 +122,61 @@ impl Shield {
     /// hitstun, or straight back from an out-of-shield action: a held shield goes up on the same frame as `WAIT`);
     /// the first frame of each shieldstun rolls the reaction delay and takes one hit off the offset; the
     /// Hold decay flag drops whenever the status is not `GUARD`.
-    pub fn frame(&mut self, s: &CpuSettings, rng: &mut Rng, out_of_shield: bool, in_shieldstun: bool, status_is_guard: bool) {
+    pub fn frame(
+        &mut self,
+        s: &CpuSettings,
+        rng: &mut Rng,
+        out_of_shield: bool,
+        in_shieldstun: bool,
+        status_is_guard: bool,
+        reaction_counter: &mut Counter,
+    ) {
         if out_of_shield {
             self.roll_offset(s, rng);
+            self.reaction_pending = false;
+            reaction_counter.full_reset();
         }
-        if in_shieldstun {
-            if !self.was_in_shieldstun {
-                self.was_in_shieldstun = true;
-                self.reaction = s.reaction_time.pick(rng);
-                self.offset = self.offset.saturating_sub(1);
-            }
-        } else {
-            self.was_in_shieldstun = false;
+        if in_shieldstun && !self.was_in_shieldstun {
+            self.reaction = s.reaction_time.pick(rng);
+            self.offset = self.offset.saturating_sub(1);
+            self.reaction_pending = true;
+            reaction_counter.full_reset();
         }
+        self.was_in_shieldstun = in_shieldstun;
         if !status_is_guard {
             self.decay_enabled = false;
         }
     }
 
-    /// The script continuation, after the original, for a body that just left shieldstun
-    /// (SPEC-cpu-05 §5 "Out of shield"). The Hold flag, the offset and reaction gates, the parry stop,
-    /// the shieldstun mash and the current action's effect on the shield all happen here.
-    pub fn out_of_shield(&mut self, step: Step, f: &OosFacts) -> OosOut {
-        let Step { t, s, rng, counters, mash, ctx } = step;
-        let mut out = OosOut::default();
+    /// After authentic shieldstun, buffer its action once. The reaction planner supplies the input
+    /// using the live status on the CPU's next eligible controller sample.
+    pub fn out_of_shield(&mut self, step: Step, f: &OosFacts) {
         if !f.left_shieldstun {
-            return out;
+            return;
         }
-        // 1. Hold: the first hit on this shield has happened.
+        let Step { s, rng, counters, mash, ctx, .. } = step;
         if s.shield_state == ShieldMode::Hold {
             self.decay_enabled = true;
         }
-        // 2. Out of shield is allowed once the offset is used up.
-        if self.offset > 0 {
-            return out;
+        if !self.reaction_pending {
+            return;
         }
-        // 3. No longer shielding: start over.
-        if !f.shielding {
-            counters.get(CounterId::Reaction).full_reset();
-            return out;
-        }
-        // 4. The reaction time.
-        if counters.get(CounterId::Reaction).should_delay(self.reaction) {
-            return out;
-        }
-        // 5. Let a parry resolve.
-        if f.in_parry {
-            return out;
-        }
-        // 6. The shieldstun mash.
-        if s.trigger_on(trigger::SHIELDSTUN) {
-            let row = Some(s.overrides[situation::SHIELDSTUN]).filter(|r| !r.is_empty()).unwrap_or(s.mash_state);
-            mash.external_buffer(s, rng, ctx, &row);
-        }
-        // 7. The current action.
-        let holding = s.shield_state != ShieldMode::None;
-        let Some(action) = mash.queue.current() else {
-            self.suspended = false;
-            return out;
-        };
-        let escape = |c: C| Some(t.get(c)).filter(|v| *v != UNRESOLVED);
-        if f.cont_escape && (action == Action::SPOT_DODGE || action == Action::ROLL_F || action == Action::ROLL_B) {
-            out.escape_status = escape(match action {
-                Action::SPOT_DODGE => C::StatusEscape,
-                Action::ROLL_F => C::StatusEscapeF,
-                _ => C::StatusEscapeB,
-            });
-            return out;
-        }
-        if needs_native_drop(Some(action)) {
-            // The button-off hook reports the shield released natively (`guard_button`), so the game performs it.
-            return out;
-        }
-        if action == Action::AIR_DODGE {
-            if holding {
-                self.suspended = true;
+        let counter = counters.get(CounterId::Reaction);
+        if self.offset == 0 && f.shielding {
+            if self.reaction != 0 {
+                counter.counting = true;
             }
-            return out;
+            if counter.frames < u32::from(self.reaction) || f.in_parry {
+                return;
+            }
+            if s.trigger_on(trigger::SHIELDSTUN) {
+                let row = s.overrides[situation::SHIELDSTUN];
+                let row = if row.is_empty() { s.mash_state } else { row };
+                mash.external_buffer(s, rng, ctx, &row);
+            }
         }
-        if action == Action::SHIELD {
-            return out;
-        }
-        // Grab works from the shield (up smash returned above); every other action needs it dropped.
-        self.suspended = action != Action::GRAB;
-        out
+        self.reaction_pending = false;
+        counter.full_reset();
     }
 
     /// The stick the shield tilt answers for a body whose tilt is held (`None`: the native stick).

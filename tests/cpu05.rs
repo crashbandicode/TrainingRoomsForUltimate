@@ -6,6 +6,7 @@
 // rc.9 coverage: this file's cases run as one table (`case_table`, docs/COVERAGE-rc9.md).
 use crate::model;
 
+use model::cpu::command::CmdFacts;
 use model::cpu::counter::CounterId;
 use model::cpu::facts::FrameFacts;
 use model::cpu::ids::{Table, C};
@@ -14,13 +15,14 @@ use model::cpu::playback::PlaybackState;
 use model::cpu::role::FighterKey;
 use model::cpu::settings::{CpuSettings, DelayRow, ShieldMode};
 use model::cpu::shield::{
-    damage_multiplier, decay_override_active, guard_button, needs_native_drop, queue_requests_shield, should_hold, ButtonAnswer, HoldFacts, OosFacts,
+    damage_multiplier, decay_override_active, guard_button, queue_requests_shield, should_hold, ButtonAnswer, HoldFacts, OosFacts,
     SHIELD_DECAY_OVERRIDE, SHIELD_RECOVERY_OVERRIDE,
 };
 use model::cpu::state::Cpu;
 use model::cpu::status::Situation;
 use model::lra_reset::HubStep;
 use model::menu::reroll;
+use model::recording::Inject;
 use model::settings::Snapshot;
 
 const WAIT: i32 = 1;
@@ -99,7 +101,7 @@ fn cpu05_should_hold_shield() {
     assert!(should_hold(ShieldMode::None, &HoldFacts { queue_requests_shield: true, ..base }));
     // Never in playback, standby, a save-state load, or right after being airborne.
     for blocked in [
-        HoldFacts { playback_running: true, ..base },
+        HoldFacts { pad_input_owned: true, ..base },
         HoldFacts { standby: true, ..base },
         HoldFacts { save_state_loading: true, ..base },
         HoldFacts { was_airborne: true, ..base },
@@ -112,21 +114,11 @@ fn cpu05_should_hold_shield() {
     assert!(queue_requests_shield(Some(Action::AIR_DODGE), true));
     assert!(!queue_requests_shield(Some(Action::AIR_DODGE), false));
     assert!(!queue_requests_shield(Some(Action::JAB), true) && !queue_requests_shield(None, true));
-    // The button hooks: held and not released while holding and not suspended; no opinion otherwise.
-    assert_eq!(guard_button(true, true, false, false), ButtonAnswer::Held(true));
-    assert_eq!(guard_button(false, true, false, false), ButtonAnswer::Held(false));
-    assert_eq!(guard_button(true, true, true, false), ButtonAnswer::Original);
-    assert_eq!(guard_button(true, false, false, false), ButtonAnswer::Original);
-    // A current action that needs a native shield drop: `off` is the original, `on` is unchanged (CPU-040/066).
-    assert_eq!(guard_button(false, true, false, true), ButtonAnswer::Original);
-    assert_eq!(guard_button(true, true, false, true), ButtonAnswer::Held(true));
-    for action in [Action::JUMP, Action::NAIR, Action::DAIR, Action::UP_B, Action::U_SMASH] {
-        assert!(needs_native_drop(Some(action)), "{action:?}");
-    }
-    for action in [Action::SHIELD, Action::GRAB, Action::AIR_DODGE, Action::SPOT_DODGE, Action::JAB] {
-        assert!(!needs_native_drop(Some(action)), "{action:?}");
-    }
-    assert!(!needs_native_drop(None));
+    // The idle hold answers both reads. A body that does not hold leaves the native answer alone.
+    assert_eq!(guard_button(true, true), ButtonAnswer::Held(true));
+    assert_eq!(guard_button(false, true), ButtonAnswer::Held(false));
+    assert_eq!(guard_button(true, false), ButtonAnswer::Original);
+    assert_eq!(guard_button(false, false), ButtonAnswer::Original);
     // Through the state: Hold On, a grounded body that was not airborne.
     let (mut cpu, key) = cpu_with(&[mode(2)]);
     frame(&mut cpu, key, WAIT, WAIT);
@@ -148,7 +140,8 @@ fn cpu05_decay_override_rules() {
     let (mut cpu, key) = cpu_with(&[mode(2)]);
     assert_eq!(cpu.shield_param(key, true), Some(0.0));
     assert_eq!(cpu.shield_param(key, false), Some(999.0));
-    cpu.out_of_shield(key, &OosFacts { left_shieldstun: true, shielding: true, ..OosFacts::default() });
+    frame(&mut cpu, key, WAIT, WAIT);
+    hit_and_decide(&mut cpu, key, OosFacts::default());
     assert!(cpu.fighters[key.index()].shield.decay_enabled);
     assert_eq!(cpu.shield_param(key, true), None, "normal decay after the first hit");
     frame(&mut cpu, key, WAIT, WAIT);
@@ -178,11 +171,11 @@ fn cpu05_damage_mul_restore() {
 }
 
 /// A shielded hit: one frame of shieldstun, then the frame after it (`left_shieldstun`), and the OoS
-/// decision, returning whether the CPU acted (a mash action was buffered or a status requested).
-fn hit_and_decide(cpu: &mut Cpu, key: FighterKey, facts: OosFacts) -> model::cpu::shield::OosOut {
+/// decision, which may buffer an action for the virtual controller.
+fn hit_and_decide(cpu: &mut Cpu, key: FighterKey, facts: OosFacts) {
     frame(cpu, key, GUARD_DAMAGE, GUARD);
     frame(cpu, key, GUARD, GUARD_DAMAGE);
-    cpu.out_of_shield(key, &OosFacts { left_shieldstun: true, shielding: true, ..facts })
+    cpu.out_of_shield(key, &OosFacts { left_shieldstun: true, shielding: true, ..facts });
 }
 
 fn shieldstun_triggers() -> Vec<u8> {
@@ -202,7 +195,7 @@ fn cpu05_oos_offset_count() {
     frame(&mut cpu, key, WAIT, WAIT);
     assert_eq!(cpu.fighters[key.index()].shield.offset, 3);
     for hit in 1..=3 {
-        hit_and_decide(&mut cpu, key, OosFacts { cont_escape: false, ..OosFacts::default() });
+        hit_and_decide(&mut cpu, key, OosFacts::default());
         let acted = !cpu.fighters[key.index()].mash.queue.is_empty();
         assert_eq!(acted, hit == 3, "hit {hit}");
         cpu.fighters[key.index()].mash.queue.clear();
@@ -220,7 +213,7 @@ fn cpu05_oos_offset_count() {
         frame(&mut cpu, key, 49, back);
         frame(&mut cpu, key, GUARD, 49);
         for hit in 1..=3 {
-            hit_and_decide(&mut cpu, key, OosFacts { cont_escape: false, ..OosFacts::default() });
+            hit_and_decide(&mut cpu, key, OosFacts::default());
             let acted = !cpu.fighters[key.index()].mash.queue.is_empty();
             assert_eq!(acted, hit == 3, "after status {gone}, hit {hit}");
             cpu.fighters[key.index()].mash.queue.clear();
@@ -237,7 +230,7 @@ fn cpu05_oos_offset_count() {
     let two = settings(&[mode(2), ("oos_offset", delay(&[2])), ("mash_state", actions(&[3])), ("mash_triggers", shieldstun_triggers())]);
     cpu.publish(two, 0);
     for hit in 1..=3 {
-        hit_and_decide(&mut cpu, key, OosFacts { cont_escape: false, ..OosFacts::default() });
+        hit_and_decide(&mut cpu, key, OosFacts::default());
         let acted = !cpu.fighters[key.index()].mash.queue.is_empty();
         assert_eq!(acted, hit == 3, "after the commit, hit {hit}");
         cpu.fighters[key.index()].mash.queue.clear();
@@ -262,8 +255,14 @@ fn cpu05_reaction_time() {
         ("mash_triggers", shieldstun_triggers()),
     ]);
     frame(&mut cpu, key, WAIT, WAIT);
-    frame(&mut cpu, key, GUARD_DAMAGE, GUARD);
+    hit_and_decide(&mut cpu, key, OosFacts::default());
     assert_eq!(cpu.fighters[key.index()].shield.reaction, 10);
+    for _ in 0..4 {
+        cpu.tick_clock();
+    }
+    assert_eq!(cpu.fighters[key.index()].counters.count(CounterId::Reaction), 4);
+    frame(&mut cpu, key, GUARD_DAMAGE, GUARD);
+    assert_eq!(cpu.fighters[key.index()].counters.count(CounterId::Reaction), 0, "new hit restarts the delay");
     let mut acted_at = None;
     for n in 0..20 {
         frame(&mut cpu, key, GUARD, GUARD_DAMAGE);
@@ -279,6 +278,8 @@ fn cpu05_reaction_time() {
     frame(&mut cpu, key, WAIT, WAIT);
     hit_and_decide(&mut cpu, key, OosFacts { in_parry: true, ..OosFacts::default() });
     assert!(cpu.fighters[key.index()].mash.queue.is_empty());
+    cpu.out_of_shield(key, &OosFacts { left_shieldstun: true, shielding: true, ..OosFacts::default() });
+    assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(Action::SPOT_DODGE));
     // Not shielding any more: the reaction counter resets and nothing happens.
     let (mut cpu, key) = cpu_with(&[mode(2), ("mash_state", actions(&[3])), ("mash_triggers", shieldstun_triggers())]);
     frame(&mut cpu, key, WAIT, WAIT);
@@ -291,63 +292,82 @@ fn cpu05_reaction_time() {
     assert_eq!(cpu.fighters[key.index()].counters.count(CounterId::Reaction), 0);
 }
 
-fn cpu05_oos_action_table() {
-    let facts = OosFacts { cont_escape: true, ..OosFacts::default() };
-    let decide = |action: Action, state: usize| {
-        let (mut cpu, key) = cpu_with(&[mode(state), ("mash_state", actions(&[usize::from(action.0)])), ("mash_triggers", shieldstun_triggers())]);
-        frame(&mut cpu, key, WAIT, WAIT);
-        let out = hit_and_decide(&mut cpu, key, facts);
-        (out, cpu.fighters[key.index()].shield.suspended)
-    };
-    // Spot dodge and rolls: a status change on the script object, with CONT_ESCAPE enabled.
-    assert_eq!(decide(Action::SPOT_DODGE, 2).0.escape_status, Some(ESCAPE));
-    assert_eq!(decide(Action::ROLL_F, 2).0.escape_status, Some(ESCAPE_F));
-    assert_eq!(decide(Action::ROLL_B, 2).0.escape_status, Some(ESCAPE_B));
-    // Without CONT_ESCAPE a dodge falls through to the drop rule.
-    let (mut cpu, key) = cpu_with(&[mode(2), ("mash_state", actions(&[3])), ("mash_triggers", shieldstun_triggers())]);
-    frame(&mut cpu, key, WAIT, WAIT);
-    let out = hit_and_decide(&mut cpu, key, OosFacts::default());
-    assert_eq!(out.escape_status, None);
-    assert!(cpu.fighters[key.index()].shield.suspended);
-    // Jump, aerials, up special and up smash: nothing here (the native release does them), not suspended.
-    for action in [Action::JUMP, Action::NAIR, Action::UAIR, Action::UP_B, Action::U_SMASH] {
-        let (out, suspended) = decide(action, 2);
-        assert_eq!((out.escape_status, suspended), (None, false), "{action:?}");
+const GUARD_PAD: Inject = Inject { buttons: 0x8, ..Inject::NEUTRAL };
+
+fn guard_facts(distance: f32) -> CmdFacts {
+    CmdFacts { status: GUARD, prev_status: GUARD, situation: Situation::Ground,
+        actionable: true, distance, ..CmdFacts::default() }
+}
+
+fn expected_guard_action(action: Action, facing: i8) -> Option<Inject> {
+    if action.is_playback() {
+        return None;
     }
-    // Air dodge suspends the shield when it is being held (Hold / Infinite / Constant), not with None.
-    assert!(decide(Action::AIR_DODGE, 2).1);
-    assert!(!decide(Action::AIR_DODGE, 0).1);
-    // Shield stays; grab works from the shield; every other action needs it dropped.
-    assert!(!decide(Action::SHIELD, 2).1);
-    assert!(!decide(Action::GRAB, 2).1);
-    for action in [Action::JAB, Action::F_SMASH, Action::F_TILT, Action::DASH, Action::NEUTRAL_B] {
-        assert!(decide(action, 2).1, "{action:?} needs the shield dropped");
+    let forward = f32::from(facing);
+    let (buttons, x, y) = match action {
+        Action::SHIELD | Action::AIR_DODGE => (0x8, 0.0, 0.0),
+        Action::SPOT_DODGE => (0x8, 0.0, -1.0),
+        Action::ROLL_F => (0x8, forward, 0.0),
+        Action::ROLL_B => (0x8, -forward, 0.0),
+        Action::JUMP | Action::NAIR | Action::FAIR | Action::BAIR | Action::UAIR | Action::DAIR => (0x4, 0.0, 0.0),
+        Action::UP_B => (0x2, 0.0, 1.0),
+        Action::U_SMASH => (0x1, 0.0, 1.0),
+        Action::GRAB => (0x10, 0.0, 0.0),
+        _ => (0, 0.0, 0.0),
+    };
+    Some(Inject { buttons, stick_x: x, stick_y: y, clamped_x: x, clamped_y: y })
+}
+
+fn cpu05_oos_action_table() {
+    for action in (0..Action::COUNT as u8).map(Action) {
+        for facing in [-1, 1] {
+            let (mut cpu, key) = cpu_with(&[mode(2), ("mash_state", actions(&[usize::from(action.0)])),
+                ("mash_triggers", shieldstun_triggers())]);
+            frame(&mut cpu, key, WAIT, WAIT);
+            hit_and_decide(&mut cpu, key, OosFacts::default());
+            assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(action));
+            assert_eq!(
+                cpu.reaction_frame(key, &guard_facts(9.0), facing, GUARD_PAD),
+                (expected_guard_action(action, facing), false),
+                "{action:?}, facing {facing}",
+            );
+        }
     }
 }
 
 fn cpu05_shieldstun_native_drop_releases_the_guard_button() {
-    // Phase 3 CPU-040 / CPU-066 (TRIAGE-CPU-5): SPEC-cpu-05 Hooks "Shield button held": `off` answers the original
-    // while the current mash action needs a native shield drop, so the game performs the out-of-shield option
-    // (§5 step 7: jump, any aerial, up special, up smash). `on` is unchanged. Every holding mode.
-    for state in [1usize, 2, 3] {
-        for action in [Action::JUMP, Action::NAIR, Action::FAIR, Action::BAIR, Action::UAIR, Action::DAIR, Action::UP_B, Action::U_SMASH] {
-            let (mut cpu, key) = cpu_with(&[mode(state), ("mash_state", actions(&[usize::from(action.0)])), ("mash_triggers", shieldstun_triggers())]);
+    // Jump, grounded aerials, Up Special, Up Smash and other drop actions must supply an actual
+    // sample with Guard released, including when the selected shield mode normally keeps it held.
+    for state in [1, 2, 3] {
+        for action in [Action::JUMP, Action::NAIR, Action::FAIR, Action::BAIR, Action::UAIR, Action::DAIR,
+            Action::UP_B, Action::U_SMASH, Action::JAB, Action::F_SMASH] {
+            let (mut cpu, key) = cpu_with(&[mode(state), ("mash_state", actions(&[usize::from(action.0)])),
+                ("mash_triggers", shieldstun_triggers())]);
             frame(&mut cpu, key, WAIT, WAIT);
+            assert_eq!(cpu.guard_button(key, true), ButtonAnswer::Held(true));
             hit_and_decide(&mut cpu, key, OosFacts::default());
-            assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(action), "mode {state} {action:?} buffered");
-            assert_eq!(cpu.guard_button(key, false), ButtonAnswer::Original, "mode {state} {action:?}: released natively");
-            assert_eq!(cpu.guard_button(key, true), ButtonAnswer::Held(true), "mode {state} {action:?}: on unchanged");
-        }
-        // A non-drop action keeps the shield held: Shield stays up, Grab works from the shield.
-        for action in [Action::SHIELD, Action::GRAB] {
-            let (mut cpu, key) = cpu_with(&[mode(state), ("mash_state", actions(&[usize::from(action.0)])), ("mash_triggers", shieldstun_triggers())]);
-            frame(&mut cpu, key, WAIT, WAIT);
-            hit_and_decide(&mut cpu, key, OosFacts::default());
-            assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(action), "mode {state} {action:?} buffered");
-            assert_eq!(cpu.guard_button(key, false), ButtonAnswer::Held(false), "mode {state} {action:?}: shield stays held");
-            assert_eq!(cpu.guard_button(key, true), ButtonAnswer::Held(true), "mode {state} {action:?}: on unchanged");
+            let (pad, interrupt) = cpu.reaction_frame(key, &guard_facts(9.0), 1, GUARD_PAD);
+            assert!(!interrupt);
+            let pad = pad.expect("the reaction supplies the guard-release sample");
+            assert_eq!(pad.buttons & GUARD_PAD.buttons, 0, "mode {state} {action:?}");
+            assert_eq!(Some(pad), expected_guard_action(action, 1));
         }
     }
+}
+
+#[test]
+fn ordinary_ground_attack_releases_guard_through_the_native_drop() {
+    let mut triggers = vec![0; 17];
+    triggers[model::cpu::settings::trigger::DISTANCE_CLOSE as usize] = 1;
+    let (mut cpu, key) = cpu_with(&[mode(3), ("mash_triggers", triggers), ("mash_state", actions(&[18]))]);
+    let guard = guard_facts(8.0);
+    assert_eq!(cpu.reaction_frame(key, &guard, 1, GUARD_PAD).0, Some(Inject::NEUTRAL));
+    let dropping = CmdFacts { status: cpu.ids.get(C::StatusGuardOff), actionable: false, ..guard };
+    assert_eq!(cpu.reaction_frame(key, &dropping, 1, GUARD_PAD).0, Some(Inject::NEUTRAL));
+    assert_eq!(cpu.guard_button(key, true), ButtonAnswer::Original);
+    let standing = CmdFacts { status: WAIT, ..guard };
+    assert_eq!(cpu.reaction_frame(key, &standing, 1, Inject::NEUTRAL).0,
+        Some(Inject { buttons: 1, ..Inject::NEUTRAL }));
 }
 
 fn cpu05_shieldstun_override() {
@@ -362,6 +382,13 @@ fn cpu05_shieldstun_override() {
     frame(&mut cpu, key, WAIT, WAIT);
     hit_and_decide(&mut cpu, key, OosFacts::default());
     assert_eq!(cpu.fighters[key.index()].mash.queue.current().map(|a| a.0), Some(6));
+    // The previous native status can still be GuardDamage after the first input has completed.
+    // Repeated script queries for that hit cannot queue the action again.
+    cpu.fighters[key.index()].mash.queue.complete();
+    cpu.out_of_shield(key, &OosFacts { left_shieldstun: true, shielding: true, ..OosFacts::default() });
+    assert!(cpu.fighters[key.index()].mash.queue.is_empty());
+    hit_and_decide(&mut cpu, key, OosFacts::default());
+    assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(Action::NAIR), "a new hit can buffer again");
     let (mut cpu, key) = cpu_with(&[mode(2), ("mash_state", actions(&[18])), ("mash_triggers", shieldstun_triggers())]);
     frame(&mut cpu, key, WAIT, WAIT);
     hit_and_decide(&mut cpu, key, OosFacts::default());
@@ -457,11 +484,73 @@ fn cpu05_per_fighter_state() {
     let nana = FighterKey::new(1, true).unwrap();
     cpu.fighters[nana.index()].pending = 0;
     frame(&mut cpu, popo, WAIT, WAIT);
-    cpu.out_of_shield(popo, &OosFacts { left_shieldstun: true, shielding: true, ..OosFacts::default() });
-    assert_eq!(cpu.fighters[popo.index()].shield.offset, 5);
+    hit_and_decide(&mut cpu, popo, OosFacts::default());
+    assert_eq!(cpu.fighters[popo.index()].shield.offset, 4);
     assert!(cpu.fighters[popo.index()].shield.decay_enabled);
     assert_eq!(cpu.fighters[nana.index()].shield.offset, 0);
     assert!(!cpu.fighters[nana.index()].shield.decay_enabled);
+}
+
+#[test]
+fn held_shield_mash_matrix() {
+    use model::cpu::{role::Scene, settings::trigger};
+
+    for scene in [Scene::Training, Scene::Lobby] {
+        for mode_index in [1, 2, 3] {
+            for (trigger_bit, distance) in [
+                (trigger::DISTANCE_CLOSE, 9.0), (trigger::DISTANCE_MID, 28.0),
+                (trigger::DISTANCE_FAR, 54.0), (trigger::GROUNDED, 80.0), (trigger::ALWAYS, 80.0),
+            ] {
+                for action in (0..Action::COUNT as u8).map(Action) {
+                    for facing in [-1, 1] {
+                        let mut triggers = vec![0; 17];
+                        triggers[trigger_bit as usize] = 1;
+                        let (mut cpu, _) = cpu_with(&[mode(mode_index), ("mash_triggers", triggers),
+                            ("mash_state", actions(&[usize::from(action.0)])), ("oos_offset", delay(&[2])),
+                            ("reaction_time", delay(&[5]))]);
+                        cpu.scene = scene;
+                        let key = FighterKey::new(cpu.primary_entry().into(), false).unwrap();
+                        frame(&mut cpu, key, WAIT, WAIT);
+                        frame(&mut cpu, key, GUARD, WAIT);
+                        assert_eq!(
+                            cpu.reaction_frame(key, &guard_facts(distance), facing, GUARD_PAD),
+                            (expected_guard_action(action, facing), false),
+                            "{scene:?} mode={mode_index} trigger={trigger_bit} {action:?}, facing {facing}",
+                        );
+                        let fighter = &cpu.fighters[key.index()];
+                        assert!(!fighter.shield.decay_enabled && fighter.shield.offset == 3);
+                        assert_eq!(fighter.counters.count(CounterId::Reaction), 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn held_shield_resumes_after_a_native_escape() {
+    use model::cpu::settings::trigger;
+
+    let mut triggers = vec![0; 17];
+    triggers[trigger::DISTANCE_CLOSE as usize] = 1;
+    for state in [1, 2, 3] {
+        let (mut cpu, key) = cpu_with(&[mode(state), ("mash_state", actions(&[Action::SPOT_DODGE.0 as usize])),
+            ("mash_triggers", triggers.clone())]);
+        frame(&mut cpu, key, WAIT, WAIT);
+        frame(&mut cpu, key, GUARD, WAIT);
+        assert_eq!(
+            cpu.reaction_frame(key, &guard_facts(9.0), 1, GUARD_PAD),
+            (expected_guard_action(Action::SPOT_DODGE, 1), false),
+        );
+
+        frame(&mut cpu, key, ESCAPE, GUARD);
+        cpu.reaction_frame(key, &CmdFacts { status: ESCAPE, ..guard_facts(80.0) }, 1, Inject::NEUTRAL);
+        frame(&mut cpu, key, WAIT, ESCAPE);
+        cpu.reaction_frame(key, &CmdFacts { status: WAIT, prev_status: ESCAPE, ..guard_facts(80.0) }, 1, Inject::NEUTRAL);
+        assert!(cpu.fighters[key.index()].mash.queue.is_empty());
+        assert_eq!(cpu.guard_button(key, true), ButtonAnswer::Held(true), "mode {state}");
+        assert_eq!(cpu.guard_button(key, false), ButtonAnswer::Held(false), "mode {state}");
+    }
 }
 
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.

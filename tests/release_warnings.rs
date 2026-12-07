@@ -17,11 +17,14 @@ fn release_dead_code_stays_removed() {
         }
     }
     let cpu = include_str!("../src/runtime/features/cpu.rs");
-    if !cpu.contains("#[cfg(feature = \"diag\")]\n    pub const TAG: usize = 22;") {
+    if !cpu.contains("#[cfg(feature = \"diag\")]\n    pub const TAG: usize = RELEASE_COUNT;") {
         failures.push("ev::TAG is not diag-only".to_owned());
     }
-    if !cpu.contains("pub const COUNT: usize = 23;") {
-        failures.push("ev::COUNT changed".to_owned());
+    if !cpu.contains("const RELEASE_COUNT: usize = HIDE + 1;")
+        || !cpu.contains(r#"pub const COUNT: usize = RELEASE_COUNT + cfg!(feature = "diag") as usize;"#)
+        || !cpu.contains("static LAST_SEEN: [[AtomicU64; 16]; ev::COUNT]")
+    {
+        failures.push("the event array must reserve its diagnostic slot only in diag builds".to_owned());
     }
     let launch = include_str!("../src/runtime/features/tech_launch_native.rs");
     if launch.contains("allow(") {

@@ -9,6 +9,10 @@
 
 Shared definitions: `SPEC-cpu-01` (mash queue, buffer entry points, CPU predicate, command-flag hook), `SPEC-cpu-07` (frame counters, reset bundle).
 
+## Current implementation (2026-12-05)
+
+Ordinary reactions use mapped CPU controller input. Jump preparation, aerial attack and supported attack angles are represented by the buttons and stick. The game resolves the resulting action. The category-2 command hook still handles the separate Throw and Pummel settings. The aerial-kind and stick-direction overrides described below are historical.
+
 ## 1. Purpose (one paragraph)
 
 These settings shape how the CPU executes the actions chosen in SPEC-cpu-01: whether an aerial comes out rising or falling and after how many frames, whether a jump is a full hop or a short hop, whether and when the CPU fast falls, which way angled tilts and smashes are angled, which throw the CPU performs after a grab and after how long, and whether it pummels first; independently, the CPU can be told to crouch whenever it stands still.

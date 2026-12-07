@@ -1,7 +1,11 @@
 use std::cell::Cell;
 
 const BODY: usize = 0x2200;
-const CLIMB: i32 = 77;
+const CLIMB: i32 = 0x1e00_0049;
+const CLIFF_WAIT: i32 = 119;
+// Distinct non-climb, non-appeal term IDs in the native ABI fixture.
+const JUMP: i32 = 0x1000;
+const DROP: i32 = 0x1001;
 const ENTRY: i32 = 1;
 const NANA: usize = BODY + 8;
 static IS_TRAINING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -17,6 +21,11 @@ thread_local! {
     static TRAP: Cell<bool> = const { Cell::new(false) };
     static INACTIVE: Cell<bool> = const { Cell::new(false) };
     static STOCK: Cell<bool> = const { Cell::new(true) };
+    static WAIT_TEST: Cell<bool> = const { Cell::new(false) };
+    static CPU_PAD: Cell<model::recording::Inject> = const { Cell::new(model::recording::Inject::NEUTRAL) };
+    static PHASE: Cell<Option<model::recording::Phase>> = const { Cell::new(None) };
+    static TO_CLIMB: Cell<bool> = const { Cell::new(false) };
+    static LEDGE_FACING: Cell<f32> = const { Cell::new(1.0) };
     static INTERRUPT: Cell<Option<(Probe, Replacement)>> = const { Cell::new(None) };
     static KIRBY_READ: Cell<bool> = const { Cell::new(false) };
     static APPEAL_CHANGE: Cell<Option<(usize, i32, bool)>> = const { Cell::new(None) };
@@ -39,14 +48,43 @@ mod model {
     pub mod taunts {
         // TAUNT_POLICY
     }
+    pub mod input_delay {
+        // MAPPED_INPUTS
+    }
+    pub mod game_speed { pub const FRAME: u8 = 12; }
+    pub mod hash40 {
+        // HASH40
+    }
+    pub mod recording {
+        use super::input_delay::MappedInputs;
+        // RECORDING_MODEL
+    }
     pub mod cpu {
-        pub mod ids { pub const UNRESOLVED: i32 = -1; }
+        pub mod ids {
+            // CPU_IDS
+        }
+        pub mod hash {
+            // CPU_HASH
+        }
+        pub mod counter {
+            // COUNTERS
+        }
+        pub mod playback {
+            // PLAYBACK_STATE
+        }
+        pub mod ledge {
+            use super::{counter::{CounterId, Counters}, ids::{C, Table}, playback::PlaybackState, settings::Weights};
+            // LEDGE_POLICY
+        }
         pub mod role {
             // ROLE_TABLE
         }
         pub mod settings {
             #[derive(Clone, Copy)]
             pub struct Weights<const N: usize>(pub [u8; N]);
+            impl<const N: usize> Weights<N> {
+                // WEIGHTS_EMPTY
+            }
         }
     }
     pub mod scene {
@@ -68,9 +106,19 @@ mod runtime {
 }
 mod engine {
     pub mod rr_host {
+        use std::sync::atomic::{AtomicU8, Ordering};
+        const ROLE_CPU: u8 = 2;
+        static CAP_ROLE: AtomicU8 = AtomicU8::new(0);
+        pub fn mark_cpu_take() { CAP_ROLE.store(ROLE_CPU, Ordering::Release); }
+        pub fn clear_cpu_take() { CAP_ROLE.store(0, Ordering::Release); crate::PHASE.set(None); }
+        pub fn cpu_role_phase_for(_: crate::runtime::scene::Session) -> Option<crate::model::recording::Phase> { crate::PHASE.get() }
         pub fn slot_owed() -> bool { false }
+        // PAD_OWNER
     }
 }
+mod mashout { pub unsafe fn owns_cpu(_: usize) -> bool { false } }
+mod btt_camera { pub fn placing() -> bool { false } }
+
 mod edge_juggle {
     use super::*;
     use model::cpu::settings::Weights;
@@ -80,19 +128,23 @@ mod edge_juggle {
         TRAP.with(Cell::get).then_some(Weights([0; 10]))
     }
     pub unsafe fn trap_inactive(_: usize) -> bool { INACTIVE.with(Cell::get) }
+    pub unsafe fn controls_cpu(_: usize) -> bool { false }
+    pub fn suspends_cpu_settings(_: model::cpu::role::FighterKey) -> bool { false }
 }
 
 mod cpu {
     use super::*;
     use crate::model::cpu::{role::{FighterKey, FrameReceipt, RoleTable, Scene}, settings::Weights};
 
+    use model::cpu::{counter::Counters, ids::{C as NativeConst, Table}, ledge::{Ledge, TermQuery, option}, playback::PlaybackState};
+
     #[derive(Clone, Copy)]
-    struct Ledge;
-    impl Ledge { fn bound_released(self) -> bool { false } }
-    #[derive(Clone, Copy)]
-    struct Fighter { ledge: Ledge }
-    struct Settings { taunts: bool }
-    struct Cpu { settings: Settings, scene: Scene, roles: RoleTable, fighters: [Fighter; FighterKey::COUNT] }
+    struct Fighter { ledge: Ledge, counters: Counters }
+    struct Settings { taunts: bool, ledge_state: Weights<10> }
+    struct Cpu {
+        settings: Settings, scene: Scene, roles: RoleTable, fighters: [Fighter; FighterKey::COUNT],
+        ids: Table, playback: PlaybackState,
+    }
     impl Cpu {
         fn substitute_motion(&self, key: FighterKey, motion: u64) -> u64 {
             assert_eq!(i32::from(key.entry), ENTRY);
@@ -103,11 +155,12 @@ mod cpu {
             assert_eq!(status, 41);
             true
         }
-        fn ledge_transition_term(&self, key: FighterKey, _: i32, _: i32, _: bool, _: bool) -> bool {
+        fn ledge_transition_term(&self, key: FighterKey, status: i32, term: i32, original: bool, owed: bool) -> bool {
             assert_eq!(i32::from(key.entry), ENTRY);
             ORDINARY.with(|n| n.set(n.get() + 1));
-            false
+            if WAIT_TEST.with(Cell::get) { self.configured_wait(key, status, term, original, owed) } else { false }
         }
+        // CPU_RULE
         fn trap_transition_term(&self, key: FighterKey, _: i32, _: i32, _: bool, _: Weights<10>) -> bool {
             assert_eq!(i32::from(key.entry), ENTRY);
             TRAPPED.with(|n| n.set(n.get() + 1));
@@ -120,7 +173,11 @@ mod cpu {
         fn try_lock(&self) -> Option<std::sync::MutexGuard<'_, Option<Cpu>>> { self.0.try_lock().ok() }
     }
     static CPU: CpuLock = CpuLock(std::sync::Mutex::new(Some(Cpu {
-        settings: Settings { taunts: false }, scene: Scene::Training, roles: RoleTable::new(), fighters: [Fighter { ledge: Ledge }; FighterKey::COUNT],
+        settings: Settings { taunts: false, ledge_state: Weights([0; 10]) },
+        scene: Scene::Training, roles: RoleTable::new(),
+        fighters: [Fighter { ledge: Ledge::new(), counters: Counters::new() }; FighterKey::COUNT],
+        ids: Table::unresolved(),
+        playback: PlaybackState { running: false, owed: false, recording: false, standby: false, queued: false },
     })));
     fn adopt_playback(_: &mut Cpu) {}
     fn with<T>(f: impl FnOnce(&mut Cpu) -> T) -> Option<T> { Some(f(CPU.try_lock()?.as_mut()?)) }
@@ -148,10 +205,18 @@ mod cpu {
         assert!(cpu.roles.set(cpu.roles.receipt(ENTRY).unwrap(), BODY, FighterKey::new(ENTRY, false).unwrap()));
     }
 
-    fn role_of(accessor: usize) -> Option<FighterKey> {
-        let scene = try_role_scene().ok()?;
-        with(|cpu| role_adapter::role(cpu, scene, accessor)).flatten()
+    pub(super) fn configure_wait() {
+        replace(Replacement::Practice);
+        WAIT_TEST.with(|enabled| enabled.set(true));
+        with(|cpu| {
+            cpu.ids = Table::with(&[(NativeConst::StatusCliffWait, CLIFF_WAIT), (NativeConst::TermContCliffClimb, CLIMB)]);
+            cpu.settings.ledge_state.0[usize::from(option::WAIT)] = 1;
+            let ledge = &mut cpu.fighters[FighterKey::new(ENTRY, false).unwrap().index()].ledge;
+            *ledge = Ledge { case: Some(option::WAIT), ..Ledge::new() };
+        }).unwrap();
     }
+
+    fn role_scene() -> Option<Scene> { try_role_scene().ok()? }
     fn try_role_scene() -> Result<Option<Scene>, ()> { Ok(runtime::scene::receipt().map(|session| session.scene())) }
     mod role_adapter {
         use super::*;
@@ -161,17 +226,22 @@ mod cpu {
         }
     }
     mod natives {
-        pub(super) unsafe fn is_flag(_: usize, _: i32) -> bool {
+        pub(super) unsafe fn is_flag(_: usize, flag: i32) -> bool {
+            if flag == super::C::CliffFlagToClimb as i32 { return super::TO_CLIMB.get(); }
             if super::KIRBY_READ.with(std::cell::Cell::take) {
                 super::replace(super::Replacement::Practice);
                 super::publish_appeal(super::BODY + 0x200, 0);
             }
             false
         }
+        pub(super) unsafe fn set_flag(accessor: usize, value: bool, flag: i32) {
+            assert_eq!((accessor, flag), (super::BODY, super::C::CliffFlagToClimb as i32));
+            super::TO_CLIMB.set(value);
+        }
         pub(super) fn status_kind(accessor: usize) -> i32 {
             assert_eq!(accessor, super::BODY);
             super::probe(super::Probe::Status);
-            41
+            if super::WAIT_TEST.with(std::cell::Cell::get) { super::CLIFF_WAIT } else { 41 }
         }
     }
     use std::sync::atomic::Ordering;
@@ -179,7 +249,11 @@ mod cpu {
     const FIGHTER_KIND_FIELD: usize = 0;
     #[repr(i32)]
     #[derive(Clone, Copy)]
-    pub(super) enum C { TermContCliffClimb = CLIMB, TermContAppealU, TermContAppealS, TermContAppealLw, KirbyFlagCopy, KindKirby, KindNana, QuakeKindNone }
+    pub(super) enum C { TermContCliffClimb = CLIMB, TermContAppealU, TermContAppealS, TermContAppealLw, KirbyFlagCopy, KindKirby, KindNana, QuakeKindNone, StatusCliffWait = CLIFF_WAIT, CliffFlagToClimb }
+    mod sites_pkg2 { pub const STATUS_KIND_OFFSET: usize = 1; pub const WORK_IS_FLAG_OFFSET: usize = 2; pub const WORK_SET_FLAG_OFFSET: usize = 3; }
+    mod game { pub fn granted(_: usize) -> bool { true } }
+    // RETIRE_CLIMB
+    pub(super) fn retire(live: &dyn Fn() -> bool) { unsafe { retire_previous_climb(BODY, live); } }
     fn konst(id: C) -> i32 { id as i32 }
     // TAUNT_ROWS
     pub(super) fn publish_appeal(body: usize, kind: i32) {
@@ -262,6 +336,128 @@ fn reused_accessor_cannot_take_an_old_ordinary_or_trap_ledge_decision() {
     assert!(native(), "an installed but inactive trap yields to stock");
     STOCK.with(|stock| stock.set(false));
     assert!(!native(), "a stock denial cannot be granted");
+}
+
+fn apply_cpu_control(drive: &mut model::recording::CpuRoleDrive) -> model::recording::ControlOut {
+    let control = drive.control();
+    CPU_PAD.with(|pad| pad.set(control.write.expect("an owned take delivers a complete CPU pad sample")));
+    PHASE.set(Some(drive.phase()));
+    if control.hold_cliff_timer { cpu::retire(&|| true); }
+    // Native ABI stand-in for these two full-axis samples only. Neutral does not clear a pending climb.
+    if CPU_PAD.get().clamped_x == LEDGE_FACING.get() { TO_CLIMB.set(true); }
+    control
+}
+
+fn take_on_wait() -> model::recording::CpuRoleDrive {
+    use model::recording::CpuRoleDrive;
+    engine::rr_host::clear_cpu_take();
+    cpu::configure_wait();
+    TRAP.with(|active| active.set(false));
+    INACTIVE.with(|inactive| inactive.set(false));
+    STOCK.with(|stock| stock.set(true));
+    let mut drive = CpuRoleDrive::idle();
+    drive.begin();
+    engine::rr_host::mark_cpu_take();
+    drive
+}
+
+#[test]
+fn wait_veto_survives_neutral_cpu_record_lockout_and_standby() {
+    use model::{input_delay::MappedInputs, recording::{CpuRoleDrive, Inject, LOCKOUT_FRAMES, Phase}};
+    let _guard = SUITE.lock().unwrap_or_else(|e| e.into_inner());
+    let native = || unsafe { cpu::cpu_transition_term_hook(BODY, CLIMB) };
+    cpu::configure_wait();
+    engine::rr_host::clear_cpu_take();
+    ORDINARY.with(|count| count.set(0));
+    for _ in 0..140 {
+        assert!(!native(), "stock climb allowed before the CPU Record chord");
+    }
+    assert_eq!(ORDINARY.with(Cell::get), 140);
+
+    let mut drive = CpuRoleDrive::idle();
+    drive.begin();
+    engine::rr_host::mark_cpu_take();
+    assert_eq!(drive.phase(), Phase::Lockout);
+    let first = apply_cpu_control(&mut drive);
+    assert_eq!(first.write, Some(Inject::NEUTRAL));
+    assert!(first.hold_cliff_timer);
+    let lockout = native();
+    for _ in 1..LOCKOUT_FRAMES {
+        assert!(drive.control().hold_cliff_timer);
+    }
+    assert_eq!(drive.phase(), Phase::Standby);
+    let mut mapped = MappedInputs::NEUTRAL;
+    assert_eq!(drive.poll(&mut mapped), None);
+    let standby = apply_cpu_control(&mut drive);
+    assert_eq!(standby.write, Some(Inject::NEUTRAL));
+    assert!(standby.hold_cliff_timer);
+    let standby_answer = native();
+    for term in [JUMP, DROP] {
+        assert!(unsafe { cpu::cpu_transition_term_hook(BODY, term) }, "neutral take changed unrelated term {term}");
+    }
+    engine::rr_host::clear_cpu_take();
+    assert_eq!((lockout, standby_answer), (false, false),
+        "the next stock-true climb after 140 Wait denials, and the neutral Standby climb, must remain denied");
+}
+
+#[test]
+fn driven_climb_and_unrelated_cliff_terms_keep_the_stock_answer() {
+    use model::{input_delay::MappedInputs, recording::{LOCKOUT_FRAMES, Phase}};
+    let _guard = SUITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut drive = take_on_wait();
+    for _ in 0..LOCKOUT_FRAMES {
+        assert!(drive.control().hold_cliff_timer);
+    }
+    let mut mapped = MappedInputs { lstick_x: 120, ..MappedInputs::NEUTRAL };
+    assert_eq!(drive.poll(&mut mapped).unwrap().lstick_x, 120);
+    assert_eq!(mapped, MappedInputs::NEUTRAL);
+    assert_eq!(drive.phase(), Phase::Recording);
+    // A left-edge holder faces into the stage. Full right is a real toward-stage sample.
+    let delivered = apply_cpu_control(&mut drive);
+    assert_eq!(CPU_PAD.with(Cell::get).clamped_x, 1.0);
+    assert_eq!(delivered.write.unwrap().clamped_x, 1.0);
+    assert!(!delivered.hold_cliff_timer);
+    for stock in [true, false] {
+        STOCK.with(|original| original.set(stock));
+        for term in [CLIMB, JUMP, DROP] {
+            assert_eq!(unsafe { cpu::cpu_transition_term_hook(BODY, term) }, stock, "term {term}");
+        }
+    }
+    engine::rr_host::clear_cpu_take();
+}
+
+#[test]
+fn old_climb_is_consumed_before_taunt_and_a_new_climb_belongs_to_either_facing() {
+    use model::{input_delay::MappedInputs, recording::{LOCKOUT_FRAMES, Phase}};
+    let _guard = SUITE.lock().unwrap_or_else(|e| e.into_inner());
+    for facing in [-1, 1] {
+        LEDGE_FACING.set(f32::from(facing));
+        let mut drive = take_on_wait();
+        TO_CLIMB.set(true); // previous AI stick requested climb while Wait repeatedly vetoed the term
+        cpu::retire(&|| false);
+        assert!(TO_CLIMB.get(), "a retired body cannot consume a pending command");
+        for _ in 0..LOCKOUT_FRAMES { apply_cpu_control(&mut drive); }
+        assert!(!TO_CLIMB.get());
+        let native = || unsafe { cpu::cpu_transition_term_hook(BODY, CLIMB) };
+        let mut taunt = MappedInputs { buttons: 0x1000, ..MappedInputs::NEUTRAL };
+        drive.poll(&mut taunt).unwrap();
+        apply_cpu_control(&mut drive);
+        assert_eq!(drive.phase(), Phase::Recording);
+        assert!(!native(), "starting Recording did not command climb");
+        let mut toward = MappedInputs { lstick_x: facing * 120, ..MappedInputs::NEUTRAL };
+        drive.poll(&mut toward).unwrap();
+        apply_cpu_control(&mut drive);
+        assert!(native());
+        let mut neutral = MappedInputs::NEUTRAL;
+        drive.poll(&mut neutral).unwrap();
+        apply_cpu_control(&mut drive);
+        assert!(native(), "preserve this owner's buffered command after release");
+        INTERRUPT.set(Some((Probe::Status, Replacement::Entry)));
+        TO_CLIMB.set(false);
+        assert!(native(), "a replacement must keep stock");
+        engine::rr_host::clear_cpu_take();
+        assert!(!native(), "hand back to ordinary Wait");
+    }
 }
 
 #[test]

@@ -4,6 +4,20 @@
 
 This reverses the **labels and order** part of the 2026-11-18 rc.15 practice-menu decision for Eggs-ercise, Ledge Trap, Tech practice and Guard the Edge. Q1–Q4 still govern Start/Stop, storage, shared settings and opening focus. Each game now describes its own goal as Session. Trap has a direct level dropdown and a portrait-only fighter pick. Guard keeps the mode popup and shows the corresponding Reaction or Zoom field. Tech groups its seven launch parameters, retaining their stored endpoints. Eggs keeps Hitboxes after Breaks on, as decided on 2026-12-04; Hit rule moves to the root and the random requirement is called Quiz. The 2026-11-28 adjacent set-up actions, count-free file rows and named file formats stand. Controls follow MENU-DRAFT §2.
 
+## CPU reactions (2026-12-05)
+
+> yes distance triggers should act out of shield
+
+> yes it should do what would happen in game whatever that happens to be. For peach there are cases where some attacks don't cause her to throw an item so be aware of that and just follow the games normal behavior
+
+In native Training and practice-enabled Local Wireless waiting rooms, the distance triggers can run while the CPU is holding shield. OoS Offset and Reaction Time still apply to shield hits. Ordinary reactions use mapped player inputs, so the game decides the resulting move and item handling. Playback Slots continue to start the selected recording.
+
+> but people mash out right which could pick multiple di angles? I think your original ruling is probably right so the design was probably wrong
+
+The CPU draws a weighted DI direction when it enters victim hitlag or its remaining hitlag increases. All corrections reuse that choice until another such hit or the end of hitstun. A contact without a launch can consume a draw. A launch without hitlag draws on the first correction of a new hitstun episode; a second such launch in the same episode keeps the choice. SDI and air-dodge direction retain their existing lifetimes.
+
+The live CPU-role take owns the primary CPU pad from the accepted Record chord through Lockout, Standby and Recording. CPU behaviours yield to the player's inputs throughout the take, including a climb, jump or drop from the ledge. The handoff discards a pending climb from the old controller; the game's ledge input decoder handles the recorded player's commands. Ending the take restores the configured options. The settings override for playback and Playback Mash Interrupt continue to apply to playback.
+
 ## Eggs-ercise hitbox selection (2026-12-04)
 
 The operator requested specific move parts for Eggs-ercise and assigned the change to v0.5.1. The pre-release design uses the same trace recorder, editor, selected list, contact rules and precision display as Break the Targets. Each game's settings identify its own selections.

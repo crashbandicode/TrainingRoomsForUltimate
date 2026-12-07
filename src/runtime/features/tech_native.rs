@@ -135,6 +135,13 @@ pub(super) unsafe fn native_direction(degrees: f32) -> Option<(Vec2, f32)> {
     (v.x.is_finite() && v.y.is_finite()).then_some((v, radians))
 }
 
+/// Remaining ticks of this fighter's victim hitlag. Attacker stop and ordinary freezes do not qualify.
+pub(super) unsafe fn victim_hitlag_remaining(accessor: usize) -> Option<i32> {
+    let module = stop_module(accessor)?;
+    let damage_stop = ((module + 0x3e) as *const u8).read() != 0;
+    Some(if damage_stop { ((module + 0x10) as *const i32).read().max(0) } else { 0 })
+}
+
 pub(super) unsafe fn stop_module(accessor: usize) -> Option<usize> {
     let base = game::text_base();
     if STOP_GUARDED.load(Ordering::Acquire) == 0 {
