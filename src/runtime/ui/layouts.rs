@@ -140,7 +140,7 @@ struct EggPanel {
 }
 
 impl EggPanel {
-    fn show(&self) {
+    fn show_egg_names(&self) {
         let (title, rows) = if let Some((c, name)) = self.selected.and_then(|i| self.rows.get(i)) {
             (format!("{name} · #{} · issuer {} / slot {}", c.number, c.key.kind, c.key.slot),
                 ["Rename", "Use default"].map(|label| LibraryRow { id: label.into(), label: label.into() }).to_vec())
@@ -151,14 +151,14 @@ impl EggPanel {
         };
         named_macros::open_external_library(rows, 0, title, None);
     }
-    fn tick(&mut self, menu: &mut Menu, serial: &mut u64) {
+    fn poll_egg_names(&mut self, menu: &mut Menu, serial: &mut u64) {
         if let Some(token) = self.token {
             if let Some(name) = named_macros::take_confirmed_name_for(token) {
                 if let Some((c, _)) = self.selected.and_then(|i| self.rows.get(i)) { menu.rename_egg(*c, &name); }
             } else if named_macros::external_name_open(token) { return; }
             self.token = None;
             self.rows = menu.egg_name_rows();
-            self.show();
+            self.show_egg_names();
         } else if let Some(action) = named_macros::take_list_choice() {
             if let Some((c, name)) = self.selected.and_then(|i| self.rows.get(i)) {
                 if action == "Rename" {
@@ -170,7 +170,7 @@ impl EggPanel {
                 }
                 if action == "Use default" { menu.rename_egg(*c, ""); self.rows = menu.egg_name_rows(); }
             } else { self.selected = action.parse().ok().filter(|&i| i < self.rows.len()); }
-            self.show();
+            self.show_egg_names();
         }
     }
 }
@@ -190,7 +190,7 @@ impl Ui {
             self.pane = None;
             self.kind = None;
             let panel = EggPanel { rows: menu.egg_name_rows(), ..Default::default() };
-            panel.show();
+            panel.show_egg_names();
             self.eggs = Some(panel);
             return external::panel_up();
         }
@@ -254,7 +254,7 @@ impl Ui {
     /// are the panel's, and B there steps back one pane.
     pub fn press(&mut self, button: Button) {
         if let Some(eggs) = self.eggs.as_mut() {
-            if button == Button::B && eggs.token.is_none() && eggs.selected.take().is_some() { eggs.show(); }
+            if button == Button::B && eggs.token.is_none() && eggs.selected.take().is_some() { eggs.show_egg_names(); }
             else { external::press_panel(button); }
             return;
         }
@@ -281,7 +281,7 @@ impl Ui {
     pub fn tick(&mut self, mut menu: Option<&mut Menu>) -> Option<String> {
         if let Some(panel) = self.eggs.as_mut() {
             if let Some(menu) = menu.filter(|m| matches!(m.screen(), Some(crate::model::menu::Screen::External(Editor::EggNames)))) {
-                panel.tick(menu, &mut self.serial);
+                panel.poll_egg_names(menu, &mut self.serial);
             } else { self.leave_panel(); }
             return None;
         }
