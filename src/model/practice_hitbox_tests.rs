@@ -138,8 +138,8 @@ fn quiz_draws_and_expiry() {
             completed.push(asked.number);
             kept = None;
         }
-        if policy == QuizDraw::Bag { for cycle in completed.chunks_exact_mut(3) {
-            cycle.sort(); assert_eq!(cycle, [10, 20, 30], "an expiry must not spend a choice");
+        if policy == QuizDraw::Bag { for cycle in completed.as_chunks_mut::<3>().0 {
+            cycle.sort(); assert_eq!(*cycle, [10, 20, 30], "an expiry must not spend a choice");
         } }
     }
 }
