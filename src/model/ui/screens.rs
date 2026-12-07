@@ -431,6 +431,7 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
         GridKind::Roster(RosterUse::Cycles) => "Character Cycles",
         GridKind::Roster(RosterUse::Hats) => "Kirby Hats",
         GridKind::Roster(RosterUse::Mashout) => "Mash out fighter",
+        GridKind::Roster(RosterUse::PracticeCpu(crate::model::edge_juggle::Drill::LedgeTrap)) => "CPU fighter",
         GridKind::Roster(RosterUse::PracticeCpu(_)) => "CPU fighter and mode",
         GridKind::Roster(RosterUse::Buffs) => "Buffs",
     };

@@ -42,7 +42,8 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose which part of a mov
 | Projectiles break targets | Allows eligible projectiles from Player 1. |  |
 | Wrong hit flash | Wrong hits leave the egg in play. The optional flash marks contact. |  |
 | Accuracy tracking | Shows valid hits, wrong hits and precision. |  |
-| First selection | Turns on flash and accuracy in a fresh setup. |  |
+| First selection | With the default hit rule and feedback settings, selecting the first part turns on flash and accuracy. |  |
+| Restore saved defaults | Y on **Hitboxes** restores its choices, projectile setting and feedback. Y on **Hit rule** restores just the rule. |  |
 | Saved settings | Eggs keeps separate choices, projectile settings and saved defaults. |  |
 | Session best | Fighter, goal, chosen hitboxes, requirement and projectile setting determine which scores compete. |  |
 | Recording | Available until you leave the practice session. |  |

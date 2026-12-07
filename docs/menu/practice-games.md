@@ -11,7 +11,7 @@ On Fighters & Stages, A opens game settings.
 
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
-| Start, Stop | | Starts and closes the menu. [A target hit](../media/tut-eggs-hit.mp4) |
+| Start, Stop | | Start closes the menu; Stop leaves it open. [A target hit](../media/tut-eggs-hit.mp4) |
 | Session | **1 minute**, 10 targets, 20 targets, Free practice | Goal or time limit. |
 | Breaks on | **Any attack**, Aerials, Hits of 12%+ | Filters attacks. |
 | Hitboxes ▸ |  | [Choose the move parts that count](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
@@ -57,7 +57,7 @@ On Fighters & Stages, A opens game settings.
 
 ### Hitboxes
 
-Open each game’s Hitboxes to edit its choices.
+Open each game’s Hitboxes to edit its choices. **Target requirements** is here in Break the Targets; in Eggs-ercise use **Hit rule** on the game’s first screen.
 
 | Row | Use |
 | --- | --- |
@@ -135,11 +135,11 @@ Keep the CPU off stage, or in the air ([Guard the Edge](../guide/guard-the-edge.
 | Saved set-ups | Opens this game's set-ups on this stage | Load, rename, duplicate or delete; also made from a replay frame. Loading checks the floor. |
 | Save this set-up… | Opens the name keyboard | In all three games: saves the starts, percent and start options. |
 | Session (Juggler: Attempts) | **10**, 20, Free | How many attempts are scored. |
-| <a id="zoom-landing-window"></a>Zoom landing window | 1–30 frames, **10** | Hit or grab Hero during descent or after landing. Guard shows this only for Zoom. |
+| <a id="zoom-landing-window"></a>Zoom landing window | 1–30 frames, **10** | Hit or grab Hero during descent or within this many frames of landing. In Guard this appears directly below the fighter picker, only for Zoom. |
 | Guard the Edge: Start conditions ▸ | CPU percent, CPU midair jumps, Under the stage | Loading a set-up updates the summary and the editable rows. |
-| Guard the Edge: Under the stage | On, **Off** | On: the CPU's start may be under the stage. |
 | Guard the Edge: CPU percent | 0 to 300%, **100%** | The CPU's damage at the start of each attempt. |
 | Guard the Edge: CPU midair jumps | **Kept**, Used | Used: the CPU starts with every midair jump already spent. |
+| Guard the Edge: Under the stage | On, **Off** | On: the CPU's start may be under the stage. |
 
 ## Ledge Trap
 
