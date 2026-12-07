@@ -58,21 +58,15 @@ fn the_nro_path_checker_rejects_embedded_build_machine_paths() {
 
 #[test]
 fn the_switch_wrapper_preserves_cargos_arguments() {
-    use std::{env, fs};
-
-    let directory = env::temp_dir().join(format!("tr-test-switch-rustc-{}", std::process::id()));
-    fs::create_dir(&directory).expect("create Switch wrapper test directory");
-    let executable = directory.join(format!("wrapper-test{}", env::consts::EXE_SUFFIX));
+    let directory = crate::test_scratch::Scratch::new("tr-test-switch-rustc");
+    let executable = directory.join(format!("wrapper-test{}", std::env::consts::EXE_SUFFIX));
     let built = Command::new("rustc")
         .args(["--edition=2024", "--test", "-D", "warnings", "tools/switch_rustc.rs", "-o"])
         .arg(&executable)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output();
-    let tested = built.as_ref().ok().filter(|output| output.status.success())
-        .map(|_| Command::new(&executable).output());
-    fs::remove_dir_all(&directory).expect("remove Switch wrapper test directory");
-    let built = built.expect("start rustc wrapper test build");
+        .output()
+        .expect("start rustc wrapper test build");
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
-    let tested = tested.expect("compiled wrapper test").expect("start wrapper tests");
+    let tested = Command::new(&executable).output().expect("start wrapper tests");
     assert!(tested.status.success(), "{}", String::from_utf8_lossy(&tested.stdout));
 }
