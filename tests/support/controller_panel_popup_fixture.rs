@@ -49,7 +49,31 @@ mod runtime {
     pub mod scene { pub use crate::model::scene::session::{Session, PRACTICE}; }
     pub mod published {
         use std::sync::atomic::AtomicU8;
-        pub static INPUT_OWNERS: AtomicU8 = AtomicU8::new(0);
+        use std::sync::atomic::{AtomicBool, Ordering};
+        pub static INTERRUPT: AtomicBool = AtomicBool::new(false);
+        pub struct Mask(AtomicU8);
+        impl std::ops::Deref for Mask {
+            type Target = AtomicU8;
+            fn deref(&self) -> &AtomicU8 { &self.0 }
+        }
+        impl Mask {
+            pub fn fetch_or(&self, bits: u8, order: Ordering) -> u8 {
+                if INTERRUPT.swap(false, Ordering::AcqRel) {
+                    // Stop at the real raw-owner write, after POPUP has risen. The game
+                    // sees and dismisses the panel, and offers a successor immediately.
+                    use super::{scene::PRACTICE, ui};
+                    let scene = Some(PRACTICE.current().unwrap().scene());
+                    ui::report_visibility(true);
+                    let end = PRACTICE.sample(PRACTICE.observe(), scene, true, false).unwrap();
+                    PRACTICE.finish(end);
+                    ui::report_visibility(false);
+                    PRACTICE.sample(PRACTICE.observe(), scene, true, false);
+                    assert!(PRACTICE.current().is_none(), "admitted successor during old publication");
+                }
+                self.0.fetch_or(bits, order)
+            }
+        }
+        pub static INPUT_OWNERS: Mask = Mask(AtomicU8::new(0));
     }
     pub mod features {
         pub mod input_delay { pub fn retire_native_pause() {} }
@@ -93,11 +117,13 @@ mod runtime {
             use super::state::*;
             pub static INPUT: Ring<8> = Ring::new();
             static OPEN_REQUEST: AtomicU64 = AtomicU64::new(0);
+            static OPENED_IN: AtomicU64 = AtomicU64::new(0);
             static DROPPED: AtomicU32 = AtomicU32::new(0);
             pub fn wake() {}
             // PUBLISH
             pub fn open_recording_popup() { publish_popup(true); }
-            pub fn show_clip() {
+            pub fn start_menu(a: crate::runtime::scene::Session) { OPENED_IN.store(a.serial(), Ordering::Release); }
+            pub fn show_clip(layer_owner: Option<crate::runtime::scene::Session>) {
                 // CLIP_PUBLISHED
             }
         }
@@ -151,6 +177,29 @@ fn a_worker_finishing_a_clip_frame_cannot_repaint_in_the_new_practice() {
 }
 
 #[test]
+fn retirement_between_popup_and_owner_writes_unwinds_before_the_new_owner() {
+    use runtime::{published::{INPUT_OWNERS, INTERRUPT}, scene::PRACTICE, ui};
+    use std::sync::atomic::Ordering::{Acquire, Release};
+    if let Some(end) = PRACTICE.sample(PRACTICE.observe(), None, false, false) { PRACTICE.finish(end); }
+    ui::clear_session_state();
+    PRACTICE.sample(PRACTICE.observe(), Some(model::scene::Scene::Lobby), true, true);
+    let old = PRACTICE.current().unwrap();
+    ui::worker::start_menu(old);
+    INPUT_OWNERS.store(4, Release); // Native UI's unrelated bit must survive the retraction.
+    INTERRUPT.store(true, Release);
+    ui::worker::open_recording_popup();
+    assert!(!INTERRUPT.load(Acquire));
+    let fresh = PRACTICE.current().unwrap();
+    assert_ne!(fresh, old);
+    assert_eq!(INPUT_OWNERS.load(Acquire), 4);
+    assert!(!ui::draws_plugin_surface());
+    ui::worker::start_menu(fresh);
+    ui::worker::open_recording_popup();
+    assert!(ui::draws_plugin_surface());
+    assert_eq!(INPUT_OWNERS.swap(0, std::sync::atomic::Ordering::AcqRel), 5);
+}
+
+#[test]
 fn a_delayed_clip_owner_cannot_neutralize_the_reassigned_pad() {
     use runtime::{macros, published::INPUT_OWNERS, scene::PRACTICE};
     use std::sync::atomic::Ordering::{Acquire, Release};
@@ -189,9 +238,10 @@ fn check_handback(surface: Surface, delayed: bool) {
     ui::state::EXT_SHOWN.store(false, std::sync::atomic::Ordering::Release);
     while INPUT.pop().is_some() {}
 
-    let scene = Some(Scene::Training);
+    let scene = Some(if delayed { Scene::Lobby } else { Scene::Training });
     assert!(PRACTICE.sample(PRACTICE.observe(), scene, true, true).is_none());
     let a = PRACTICE.current().unwrap();
+    ui::worker::start_menu(a);
     let mut adapter = (Adapter::new(), INPUT.generation());
     match surface {
         Surface::RecordingPopup => {
@@ -199,15 +249,14 @@ fn check_handback(surface: Surface, delayed: bool) {
             assert_ne!(INPUT_OWNERS.load(Acquire), 0);
         }
         Surface::Clip => {
-            ui::worker::show_clip();
+            ui::worker::show_clip(Some(a));
             ui::state::release_menu();
             assert!(ui::draws_plugin_surface(), "ordinary menu release preserves clip handoff");
         }
     }
     assert!(ui::draws_plugin_surface());
 
-    // The only worker has returned from publication and is now in a
-    // card read. The UI and game finish the panel cycle before it runs again.
+    // The worker makes no progress while UI and game complete the panel cycle.
     ui::report_visibility(true);
     assert!(!ui::draws_plugin_surface());
     let departed = PRACTICE.sample(PRACTICE.observe(), scene, true, false).unwrap();
@@ -225,7 +274,7 @@ fn check_handback(surface: Surface, delayed: bool) {
         // already selected Phase::Clip. Resume its production publication now.
         match surface {
             Surface::RecordingPopup => ui::worker::open_recording_popup(),
-            Surface::Clip => ui::worker::show_clip(),
+            Surface::Clip => ui::worker::show_clip(Some(a)),
         }
         assert!(!ui::draws_plugin_surface(), "late {surface:?} repainted across controller reassignment");
     }

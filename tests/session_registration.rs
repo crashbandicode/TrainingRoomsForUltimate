@@ -981,18 +981,18 @@ fn idle_plugin_surfaces_do_not_return_after_the_stock_controller_panel() {
             item(flow, "pub fn popup_closed("), item(flow, "pub fn menu_owns_input(")))
         .replace("// RING", include_str!("../src/model/ui/events.rs"))
         .replace("// CLIP_OWNER", item(include_str!("../src/runtime/macros/mod.rs"), "pub(crate) fn sync_owner("))
-        .replace("// SYNC_OWNER", "macros::sync_owner();")
+        .replace("// SYNC_OWNER", "macros::sync_owner(origin);")
         .replace("// RELEASE", item(state, "pub fn release_menu()"))
         .replace("// CLEAR", item(ui, "pub fn clear_session_state()"))
         .replace("// OBSERVE", item(tick, "fn observe_controller_panel("))
-        .replace("// PUBLISH", &["fn publish_popup(", "fn sync_popup_owner(", "fn start_close_window(",
+        .replace("// PUBLISH", &["pub(crate) fn menu_session(", "fn publish_surface(", "fn publish_popup(", "fn sync_popup_owner(", "fn start_close_window(",
             "fn push(", "pub fn input_generation(", "pub fn push_open(", "pub fn push_reset(", "pub fn push_poll("]
             .into_iter().map(|h| {
                 if h == "pub fn input_generation(" {
                     worker.lines().find(|line| line.starts_with(h)).unwrap()
                 } else { item(worker, h) }
             }).collect::<Vec<_>>().join("\n"))
-        .replace("// CLIP_PUBLISHED", worker.lines().find(|line| line.trim_start().starts_with("EXT_SHOWN.store(true,")).unwrap())
+        .replace("// CLIP_PUBLISHED", &section(worker, "    if s.phase == Phase::Clip {\n", "\n    }").replace("s.layer_owner", "layer_owner"))
         .replace("// DRAW", &["let open = OPEN.load(", "let ext = EXT_SHOWN.load(",
             "let popup = state::POPUP.load(", "let mut showing = ",
             "let paused = PAUSE_ACTIVE.load(", "let visible = showing "].into_iter()

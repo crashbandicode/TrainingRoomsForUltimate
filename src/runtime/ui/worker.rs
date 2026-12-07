@@ -368,6 +368,7 @@ fn combo_note(s: &mut Session, note: &str) {
 #[derive(Default)]
 struct Session {
     input_generation: u32,
+    layer_owner: Option<crate::runtime::scene::Session>,
     menu: Option<Menu>,
     /// Where the menu was when its model was last dropped (every close resets the input generation, which drops the
     /// model): the next opening comes back here. Kept for the rest of the boot, across scenes and Training resets.
@@ -433,6 +434,7 @@ fn run() {
     loop {
         let names_pending = crate::runtime::features::move_names::service();
         // Retire departing layer state before accepting a new scene's panel input.
+        session.layer_owner = crate::runtime::scene::PRACTICE.current();
         crate::runtime::macros::port::worker_events();
         // An accepted wizard Apply precedes inputs for the next menu opening.
         flush_egg_zone();
@@ -790,11 +792,25 @@ fn save_roles(menu: &Menu) {
 /// Publish the pop-up's state. A close starts the close window before `POPUP` falls (`flow::popup_closed`), so
 /// `sync_popup_owner` keeps the owner bit through it (CODE-FINDINGS #23).
 fn publish_popup(now: bool) {
-    if flow::popup_closed(OPEN.load(Ordering::Acquire), POPUP.load(Ordering::Acquire), now) {
-        start_close_window(false);
-    }
-    POPUP.store(now, Ordering::Release);
-    sync_popup_owner();
+    publish_surface(menu_session(), || {
+        if flow::popup_closed(OPEN.load(Ordering::Acquire), POPUP.load(Ordering::Acquire), now) {
+            start_close_window(false);
+        }
+        POPUP.store(now, Ordering::Release);
+        sync_popup_owner();
+    });
+}
+
+/// OPENED_IN belongs to the single worker, not the next Open still waiting in the ring.
+/// Layer frames instead use the receipt captured before draining the layer's end events.
+fn publish_surface(origin: Option<crate::runtime::scene::Session>, write: impl FnOnce()) -> bool {
+    origin.is_some_and(|owner| crate::runtime::scene::PRACTICE.publish_for(owner, write, || {
+        POPUP.store(false, Ordering::Release);
+        EXT_SHOWN.store(false, Ordering::Release);
+        PROMPT.store(false, Ordering::Release);
+        CLOSING.store(false, Ordering::Release);
+        crate::runtime::published::INPUT_OWNERS.fetch_and(!Owners::MENU.bits(), Ordering::AcqRel);
+    }))
 }
 
 fn sync_popup_owner() {
@@ -1424,8 +1440,10 @@ fn sync_panels(s: &mut Session) {
                 let settings = SETTINGS.lock().clone().unwrap_or_else(Settings::factory);
                 s.keeper.open(&mut s.menu, settings, env());
             }
-            crate::runtime::published::INPUT_OWNERS.fetch_or(Owners::MENU.bits(), Ordering::AcqRel);
-            PROMPT.store(true, Ordering::Release);
+            if !publish_surface(s.layer_owner, || {
+                crate::runtime::published::INPUT_OWNERS.fetch_or(Owners::MENU.bits(), Ordering::AcqRel);
+                PROMPT.store(true, Ordering::Release);
+            }) { s.phase = Phase::Menu; return; }
             diagnostic(format_args!("[Ui] fighter prompt shown"));
         }
         flow::Step::HidePrompt => {
@@ -1434,7 +1452,7 @@ fn sync_panels(s: &mut Session) {
         }
     }
     if s.phase == Phase::Clip {
-        EXT_SHOWN.store(true, Ordering::Release);
+        publish_surface(s.layer_owner, || EXT_SHOWN.store(true, Ordering::Release));
     }
     if open || s.phase == Phase::Clip || s.phase == Phase::Prompt {
         publish_frame(s);
@@ -1854,11 +1872,13 @@ fn close(menu: &mut Menu, setups: &mut super::setups::Ui) {
     }
     #[cfg(feature = "diag")]
     crate::runtime::stall_watch::worker_step(12);
-    start_close_window(true);
-    INPUT.reset();
-    OPEN.store(false, Ordering::Release);
-    crate::runtime::ui::menu_app::note_open();
-    FRAME_SEQ.fetch_add(1, Ordering::Release);
+    publish_surface(menu_session(), || {
+        start_close_window(true);
+        INPUT.reset();
+        OPEN.store(false, Ordering::Release);
+        crate::runtime::ui::menu_app::note_open();
+        FRAME_SEQ.fetch_add(1, Ordering::Release);
+    });
     if let Some(action) = outbox.target_trace {
         use crate::runtime::features::target_trace;
         if super::facts::fact_practice_enabled() {

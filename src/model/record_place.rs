@@ -974,7 +974,7 @@ mod tests {
         let session = states.split("fn clear_session(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(session.contains("preview::clear()"));
         let named = include_str!("../runtime/macros/named_macros.rs");
-        let publish = named.split("pub fn publish_queries()").nth(1).unwrap().split("\n}").next().unwrap();
+        let publish = named.split("pub fn publish_queries(").nth(1).unwrap().split("\n}").next().unwrap();
         let clip_previewing = publish.split("let clip_previewing =").nth(1).unwrap().split(';').next().unwrap();
         assert!(clip_previewing.contains("rr_host::preview_away()"));
         assert!(!named.contains("fn begin_restore()"));

@@ -112,6 +112,18 @@ impl PracticeClock {
         (self.state.fetch_add(0, Ordering::AcqRel) == owner.0).then_some(guard)
     }
 
+    /// Publish a short group of shared fields for their producer. If departure won during
+    /// the writes, retract them before a successor can use those same fields. Both callbacks
+    /// must be nonblocking; preparing the publication belongs outside this dispatch.
+    pub fn publish_for(&self, owner: Session, publish: impl FnOnce(), retract: impl FnOnce()) -> bool {
+        let Some(_dispatch) = self.reset_dispatch(owner) else { return false };
+        publish();
+        // An RMW orders the writes before a later departure, or observes an earlier one.
+        if self.state.fetch_add(0, Ordering::AcqRel) == owner.0 { return true; }
+        retract();
+        false
+    }
+
     fn admit_pending(&self) {
         let _ = self.state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
             let phase = match word & MASK { PENDING_TRAINING => TRAINING, PENDING_WAITING => WAITING, _ => return None };
