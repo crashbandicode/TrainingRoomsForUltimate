@@ -939,6 +939,20 @@ mod tests {
     }
 
     #[test]
+    fn legacy_names_migrate_beside_rules() {
+        let choice = |number: u32, ordinal: u32| serde_json::json!({"number":number,"key":{
+            "kind":0,"motion":super::super::hash40::hash40("attack_air_b"),"line":3,"slot":1,"part":0,"ordinal":ordinal}});
+        let rules = serde_json::json!({"selections":[choice(9,2),choice(4,1)]});
+        let settings = parse(&serde_json::json!({"menu":{"eggsercise_precision":rules}}).to_string()).settings;
+        let saved: Value = serde_json::from_str(&settings.to_json()).unwrap();
+        let names = &saved["menu"]["eggsercise_names"];
+        assert_eq!(names["4"]["suffix"], 1, "first saved number gets first move-local suffix");
+        assert_eq!(names["9"]["suffix"], 2);
+        assert_eq!(saved["menu"]["eggsercise_precision"], rules);
+        assert!(saved["defaults_menu"].get("eggsercise_names").is_none());
+    }
+
+    #[test]
     fn eggs_hitbox_settings_default_to_unrestricted_with_projectiles_on() {
         let old = parse(r#"{"menu":{"eggsercise":[0,1,0,0,0]},"defaults_menu":{}}"#);
         assert!(old.issues.is_empty());
