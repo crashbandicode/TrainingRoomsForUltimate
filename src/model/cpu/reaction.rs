@@ -18,7 +18,8 @@ enum Press {
     Separated,
     DroppingShield,
     Launching,
-    Sent(i32),
+    /// None after native damage or landing overtook the press before it was acknowledged.
+    Sent(Option<i32>),
     InAction(i32),
 }
 
@@ -57,24 +58,22 @@ fn needs_shield_release(action: Action) -> bool {
     )
 }
 
-/// Shield drop, launch, landing and forced interruptions aren't the native action which consumed
-/// the final button. No fighter, item, or predicted attack status participates in this decision.
-fn observed_action(t: &Table, f: &CmdFacts, action: Action, from: i32) -> bool {
-    let st = f.status;
-    if st == from
-        || status::in_hitstun(t, st)
-        || status::in_tumble(t, st)
-        || status::in_clatter(t, st)
-        || status::in_landing(t, st)
+/// An unrelated native transition that can discard a pending button edge.
+fn interrupted(t: &Table, st: i32) -> bool {
+    status::in_hitstun(t, st) || status::in_tumble(t, st) || status::in_clatter(t, st)
+        || status::in_landing(t, st) || t.is(C::StatusGuardDamage, st)
+}
+
+/// The game's action, not a fighter- or item-specific prediction, acknowledges the press.
+fn observed_action(t: &Table, st: i32, action: Action, from: Option<i32>) -> bool {
+    if t.is(C::StatusGuardOn, st) || t.is(C::StatusGuard, st) {
+        return matches!(action, Action::SHIELD | Action::AIR_DODGE);
+    }
+    if Some(st) == from
         || t.is(C::StatusGuardOff, st)
-        || t.is(C::StatusGuardDamage, st)
         || t.is(C::StatusWait, st)
         || t.is(C::StatusFall, st)
         || t.is(C::StatusFallAerial, st)
-    {
-        return false;
-    }
-    if (t.is(C::StatusGuardOn, st) || t.is(C::StatusGuard, st)) && !matches!(action, Action::SHIELD | Action::AIR_DODGE)
     {
         return false;
     }
@@ -157,11 +156,7 @@ impl Mash {
             if action.is_aerial() && !grounded {
                 counters.get(CounterId::Aerial).full_reset();
             }
-            let air_dodge = if action == Action::AIR_DODGE && !grounded {
-                air_dodge
-            } else {
-                None
-            };
+            // Grounded air dodge already took the Guard phase; only AIR_DODGE reads these axes.
             PadPhase::Action {
                 air_dodge,
                 attack_angle: attack_angle_value(self, f.situation == Situation::Cliff, false),
@@ -190,19 +185,10 @@ impl Mash {
         let hold_guard = action == Action::SHIELD
             || action == Action::AIR_DODGE && f.situation == Situation::Ground
             || !accepted && matches!(action, Action::SPOT_DODGE | Action::ROLL_F | Action::ROLL_B);
-        if hold_guard {
-            return Inject {
-                buttons: super::reaction_pad::GUARD,
-                ..Inject::NEUTRAL
-            };
-        }
-        if action == Action::JUMP && self.rolled.full_hop && t.is(C::StatusJumpSquat, f.status) {
-            return Inject {
-                buttons: super::reaction_pad::JUMP,
-                ..Inject::NEUTRAL
-            };
-        }
-        Inject::NEUTRAL
+        let buttons = if hold_guard { super::reaction_pad::GUARD }
+            else if action == Action::JUMP && self.rolled.full_hop && t.is(C::StatusJumpSquat, f.status) { super::reaction_pad::JUMP }
+            else { 0 };
+        Inject { buttons, ..Inject::NEUTRAL }
     }
 
     fn acknowledge(&mut self, f: &CmdFacts, action: Action) {
@@ -287,23 +273,23 @@ impl Cpu {
         }
 
         let out = mash.check_buffer(t, &self.settings, &mut self.rng, ctx, f, false);
-        let Some(action) = mash.queue.current() else {
+        let Some(action) = mash.queue.current().filter(|a| !a.is_playback()) else {
             return (None, out.stop_playback);
         };
-        if action.is_playback() {
-            return (None, out.stop_playback);
-        }
-        let grounded = f.situation == Situation::Ground;
-        let in_guard = t.is(C::StatusGuard, f.status) || t.is(C::StatusGuardOn, f.status);
         if let Press::Sent(from) = mash.delivery.press {
-            let accepted = observed_action(t, f, action, from)
-                || (in_guard && matches!(action, Action::AIR_DODGE | Action::SHIELD));
-            let pad = mash.after_press(action, facing, f, t, accepted);
-            if accepted {
-                mash.acknowledge(f, action);
+            if interrupted(t, f.status) {
+                mash.delivery.press = Press::Sent(None);
+                return (None, false);
             }
-            mash.delivery.owns_pad = true;
-            return (Some(pad), false);
+            let accepted = observed_action(t, f.status, action, from);
+            // A buffered native action wins even on the first poll after the interruption.
+            if accepted || from.is_some() || !f.actionable {
+                let pad = mash.after_press(action, facing, f, t, accepted);
+                if accepted { mash.acknowledge(f, action); }
+                mash.delivery.owns_pad = true;
+                return (Some(pad), false);
+            }
+            mash.delivery.press = Press::Ready;
         }
         let air_dodge = fighter
             .defence
@@ -315,7 +301,7 @@ impl Cpu {
         let Some(mut pad) = sample(action, facing, phase) else {
             return (None, false);
         };
-        if final_press && action.is_aerial() && grounded {
+        if final_press && action.is_aerial() && f.situation == Situation::Ground {
             // The native short-hop aerial shortcut is Jump plus Attack on the same sample.
             pad.buttons |= super::reaction_pad::JUMP;
         }
@@ -332,7 +318,7 @@ impl Cpu {
                 mash.delivery.press = Press::Separated;
                 pad = Inject::NEUTRAL;
             } else {
-                mash.delivery.press = Press::Sent(f.status);
+                mash.delivery.press = Press::Sent(Some(f.status));
             }
         }
         mash.delivery.owns_pad = true;
