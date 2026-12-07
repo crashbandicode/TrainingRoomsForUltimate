@@ -105,6 +105,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 | `edge-juggle-juggler-start` | "Pick a point over the stage or beside it" | [Reason](#restrictions-62) | tr-primary-2 2026-11-25 17:11:49Z and 18:06:32Z |
 | `edge-juggle-player-no-floor` | "Pick a point above a floor" | [Reason](#restrictions-63) | [Approval](#restrictions-64) |
 | `drill-preview-rerecord` | "Re-record to preview" | [Reason](#restrictions-65) | tr-primary-2 2026-11-23 18:05:17Z ruling 5 ("old drills say 'Re-record to preview'") |
+| `switch-build-identity` | Switch release and diagnostic builds require `./tools/build_switch.ps1`. | An unwrapped build stops with the launcher command. | Operator, 2026-12-07, “yes land it once those points are closed” (launcher guard). |
 | `scrub-point-not-standable` | "Can't stand there on this stage." | [Reason](#restrictions-66) | [Approval](#restrictions-67) |
 | `trace-pose` | "Pose unavailable here" | The shared scrub worker could not apply the recorded pose. Returning or stepping to another frame releases the request. | Operator approved 0.4.0 design, "size increase and design approved", 2026-12-02. See DESIGN r3, Selectable playback and Scene ownership. |
 | `trace-arm` | "Trace recorder unavailable" | A trace needs the existing recorder ready in practice, exclusive editor ownership and memory for its take. A failed start preserves the preceding take. | Operator approved the session-only capture and existing Record lifecycle in DESIGN r3, 2026-12-02. |

@@ -6973,4 +6973,14 @@ contained no build username. The Ally release had the same size but used backsla
 Its code, read-only data and writable data also differed byte for byte from the Linux releases. The comparison
 did not establish what caused all of those differences. See the [artifact path check](BUILD.md#source-paths-in-switch-artifacts).
 
+## Native Windows release matching (operator, 2026-12-07)
+
+The release must have the same bytes on the Yoga, XPS and native Windows Ally and keep readable source paths.
+The first three-host comparison retained all 336 source locations with forward slashes. All three files were
+5,935,104 bytes and reserved 1,732,608 bytes of BSS, the same sizes as main before this change.
+
+Cargo spells the edition as `--edition=2021` for TrainingRooms. Review found that the first wrapper omitted it
+from the crate identity. The wrapper now reads both joined and separate option values. See the
+[build commands and crate identity inputs](BUILD.md#match-release-and-diagnostic-builds-across-hosts).
+
 {% endraw %}
