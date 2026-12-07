@@ -123,6 +123,15 @@ fn interrupted_press_reaches_the_next_legal_window_with_its_followup() {
         frame(&mut cpu, key, &resolved);
         assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(Action::SHIELD));
     }
+
+    // A late native acceptance is not a second input opportunity, on either side of a hit.
+    let (mut cpu, key) = queued(Action::JAB);
+    assert_eq!(pads(&mut cpu, key, &facts(WAIT)).buttons, ATTACK);
+    assert_eq!(pads(&mut cpu, key, &facts(WAIT)).buttons, 0);
+    assert_eq!(pads(&mut cpu, key, &facts(DAMAGE)).buttons, 0);
+    let attack = facts(cpu.ids.get(C::StatusAttack));
+    assert_eq!(pads(&mut cpu, key, &attack).buttons, 0);
+    assert!(cpu.fighters[key.index()].mash.queue.is_empty());
 }
 
 #[test]
