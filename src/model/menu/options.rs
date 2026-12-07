@@ -71,6 +71,7 @@ pub static DIRECTIONS: [&str; 11] =
     ["Out", "Up Out", "Up", "Up In", "In", "Down In", "Down", "Down Out", "Neutral", "Left", "Right"];
 
 /// The seven swap-group switches (MENU-DRAFT §2): each is its own On/Off setting.
+pub const TRAP_TIME: [&str; 4] = ["20 s", "30 s", "60 s", "Until KO"];
 pub static SWAP_GROUPS: [&str; 7] = [
     "Ice Climbers pair bank", "Original fighter bank", "Solo climber groups", "Ice Climbers pair groups",
     "PT / Aegis groups", "Ice Climbers pair group", "Mii groups",

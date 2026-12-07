@@ -31,6 +31,7 @@ use super::practice_games::retired;
 use super::settings::{self, Settings};
 use super::mashout::moves;
 use super::edge_juggle::{Drill, picker::{self as cpu_picker, Picker}};
+mod practice_layout;
 use super::state::buff::{self, BuffKind, Cells};
 use super::state::settings::{Buffs, BUFF_KEYS};
 use super::recording_menu::Face;
@@ -356,6 +357,7 @@ pub struct Place {
     expanded: u32,
     /// The page and the sub-screen open on it, when that screen can be resumed.
     screen: Option<(Page, Screen)>,
+    root_row: Option<usize>,
 }
 
 /// The worker's memory of where the menu was, across the model drops of a close, a scene change or a Training reset,
@@ -630,7 +632,8 @@ impl Menu {
     /// every close, so the next opening comes back here (`restore_place`).
     pub fn place(&self) -> Place {
         let screen = self.stack.first().copied().and_then(resumable);
-        Place { page: self.page, cursor: self.cursor, expanded: self.expanded, screen: screen.map(|s| (self.page, s)) }
+        let root_row = screen.and_then(|s| match s { Screen::Rows { group, cursor } => self.sub_row(group, cursor), _ => None });
+        Place { page: self.page, cursor: self.cursor, expanded: self.expanded, screen: screen.map(|s| (self.page, s)), root_row }
     }
 
     /// Come back to `place` after an opening: its page when that page is still in the ring (else the page `last_page`
@@ -652,6 +655,12 @@ impl Menu {
         self.page = page;
         self.stack.clear();
         if let Some((saved, screen)) = place.screen {
+            let screen = match (screen, place.root_row) {
+                (Screen::Rows { group, .. }, Some(row)) if ROWS[row].group == group => {
+                    Screen::Rows { group, cursor: self.row_position(group, row).0 }
+                }
+                _ => screen,
+            };
             if saved == page && self.resumes(screen) {
                 self.stack.push(screen);
             }
@@ -773,6 +782,7 @@ impl Menu {
     }
 
     fn row_visible(&self, row: &Row) -> bool {
+        if !self.practice_visible(row) { return false; }
         match row.vis {
             table::Vis::Trace => self.env.btt_trace_available,
             table::Vis::TraceOrChoices => self.env.btt_trace_available || if self.hitbox_game() == Game::Eggs { !self.egg_rules.selections.is_empty() } else { self.env.course_has_choices },
@@ -904,7 +914,11 @@ impl Menu {
     }
 
     fn hitbox_key<'a>(&self, id: &'a str) -> &'a str {
-        if id == "btt_projectiles" && self.hitbox_game() == Game::Eggs { "eggsercise_projectiles" } else { id }
+        match id {
+            "egg_requirement" => "btt_requirement",
+            "btt_projectiles" if self.hitbox_game() == Game::Eggs => "eggsercise_projectiles",
+            _ => id,
+        }
     }
 
     fn hitbox_options(&self) -> super::btt::CourseOptions {
@@ -926,7 +940,7 @@ impl Menu {
     }
 
     fn get(&self, id: &str) -> &[u8] {
-        if let Some(value) = Self::hitbox_value(self.hitbox_options(), id) { return value; }
+        if let Some(value) = Self::hitbox_value(self.hitbox_options(), self.hitbox_key(id)) { return value; }
         self.settings.menu.get(self.hitbox_key(id)).unwrap_or(&[])
     }
 
@@ -1215,6 +1229,8 @@ impl Menu {
     /// Replace a row; notes the change, and the re-rolls it causes (Q18 A, B11).
     fn put(&mut self, id: &str, elements: &[u8]) {
         if self.get(id) == elements { return; }
+        let id = self.hitbox_key(id);
+        let focus = self.changing_layout(id);
         let mut options = self.hitbox_options();
         if id == "btt_requirement" {
             options.any_hit = elements.get(2) == Some(&1);
@@ -1222,8 +1238,8 @@ impl Menu {
         } else if let Some(flag) = Self::course_flag(&mut options, id) {
             *flag = elements.get(1) == Some(&1);
         } else {
-            let id = self.hitbox_key(id);
             if self.settings.menu.set(id, elements).is_ok() { self.note_setting(id); }
+            self.restore_layout_focus(focus);
             return;
         }
         if self.hitbox_game() == Game::Eggs {
@@ -1233,6 +1249,7 @@ impl Menu {
             self.env.course_options = options;
             self.outbox.course_options = Some(options);
         }
+        self.restore_layout_focus(focus);
     }
 
     fn note_setting(&mut self, id: &str) {
@@ -1369,7 +1386,11 @@ impl Menu {
         pick.select_fighter(fighter.map(TrioFighter::encoded));
         self.put_selected(cpu_picker::rows(game).fighter, pick.fighter_index(), fighter.map_or(1, TrioFighter::pick_value));
         self.put_one_hot(game.difficulty_rows().difficulty, pick.choice);
-        self.practice_cpu_pop = Some(cell);
+        if game == Drill::LedgeTrap {
+            self.stack.pop();
+        } else {
+            self.practice_cpu_pop = Some(cell);
+        }
     }
 
     /// The menu was closed (B on the page); the runtime commits.
@@ -1897,7 +1918,12 @@ impl Menu {
         if let Control::Editor(Editor::PracticeCpu(game)) = row.control {
             let rows = cpu_picker::rows(game);
             changed |= self.reset_row(rows.fighter);
-            changed |= self.reset_row(rows.level);
+            if game != Drill::LedgeTrap { changed |= self.reset_row(rows.level); }
+        }
+        if row.group == table::TECH_LAUNCH {
+            if let Control::SubRows(group) = row.control {
+                for child in ROWS.iter().filter(|r| r.group == group) { changed |= self.reset_row(child.id); }
+            }
         }
         // One row, two kept keys. The row id is the Player key; the CPU key is the sibling.
         if matches!(row.control, Control::Editor(Editor::CharacterCycles)) {
@@ -2193,7 +2219,8 @@ impl Menu {
                 let value = if lower_handle { lower } else { upper };
                 let next = if raising { (value / step + 1) * step }
                     else { value.saturating_sub(1) / step * step };
-                let (lower, upper) = if lower_handle { (next.min(upper), upper) }
+                let (lower, upper) = if self.fixed_tech_value(id) { (next.min(top), upper.max(next.min(top))) }
+                    else if lower_handle { (next.min(upper), upper) }
                     else { (lower, next.clamp(lower, top)) };
                 if half {
                     let (values, len) = settings::half_row(lower, upper);
@@ -2202,7 +2229,7 @@ impl Menu {
                     self.put(id, &[lower as u8, upper as u8]);
                 }
             }
-            Button::Up | Button::Down if !selected => self.top(screen(if lower_handle {
+            Button::Up | Button::Down if !selected && !self.fixed_tech_value(id) => self.top(screen(if lower_handle {
                 SliderState::UpperHover
             } else {
                 SliderState::LowerHover

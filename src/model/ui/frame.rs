@@ -592,6 +592,32 @@ fn named(out: &mut Text<72>, name: &str) -> fmt::Result {
 /// How a row's value reads on the page (the mockups' right-hand column).
 pub fn write_value(menu: &Menu, row: usize, out: &mut Text<72>) {
     let r = &ROWS[row];
+    if let Control::SubRows(group) = r.control {
+        use super::menu::{options as o, table};
+        let settings = &menu.settings().menu;
+        let selected = |id| super::tech_settings::selected(settings, id);
+        let _ = match group {
+            table::EGG_FLIGHT => write!(out, "{} · {}  >", o::EGGS_TARGET[selected("eggsercise_target")], o::EGGS_SPEED[selected("eggsercise_speed")]),
+            _ if r.id == "eggsercise_hitboxes" => write!(out, "{} selected  >", menu.egg_choice_count()),
+            table::EDGE_START => write!(out, "{}% · Jumps {}  >", selected("edge_cpu_percent"), if selected("edge_jumps") == 0 { "kept" } else { "used" }),
+            table::TRAP_RULES => write!(out, "{}% · {}  >", selected("trap_cpu_percent"), o::TRAP_TIME[selected("trap_time")]),
+            table::TECH_ATTEMPT => write!(out, "DI {} · {}  >", o::TECH_DI[selected("tech_di")], o::TECH_CAMERA[selected("tech_camera")]),
+            table::TECH_LAUNCH => {
+                write_tech_summary(settings, "tech_damage_range", false, out);
+                let _ = out.write_str(" · ");
+                write_tech_summary(settings, "tech_speed_range", false, out);
+                out.write_str("  >")
+            }
+            _ if r.group == table::TECH_LAUNCH => {
+                if let Some(child) = ROWS.iter().find(|r| r.group == group && matches!(r.control, Control::Slider)) {
+                    write_tech_summary(settings, child.id, true, out);
+                }
+                out.write_str("  >")
+            }
+            _ => out.write_str(">"),
+        };
+        return;
+    }
     if r.id == LOOP_ROW {
         let _ = write!(out, "<  {}  >", menu.recording().loop_label(menu.recording().page_role()));
         return;
@@ -633,8 +659,10 @@ pub fn write_value(menu: &Menu, row: usize, out: &mut Text<72>) {
         RowValue::Slider { lower, upper } => {
             if let Some(spec) = super::tech_settings::scale(r.id) {
                 let _ = spec.write(lower as u8, out);
-                let _ = out.write_str(" - ");
-                let _ = spec.write(upper as u8, out);
+                if !menu.fixed_tech_value(r.id) {
+                    let _ = out.write_str(" - ");
+                    let _ = spec.write(upper as u8, out);
+                }
                 let _ = out.write_str("  >");
             } else if super::settings::is_half_slider(r.id) {
                 let _ = super::settings::write_half(lower, out);
@@ -672,10 +700,14 @@ pub fn write_value(menu: &Menu, row: usize, out: &mut Text<72>) {
                 Control::Editor(Editor::PracticeCpu(game)) => {
                     let pick = menu.practice_cpu_pick(game);
                     let fighter = pick.fighter_choice().map_or("Current CPU", crate::model::trio::TrioFighter::name);
-                    let _ = write!(out, "{fighter} · ");
-                    let _ = pick.mode().write(out);
+                    let _ = out.write_str(fighter);
+                    if !pick.stock {
+                        let _ = out.write_str(" · ");
+                        let _ = pick.mode().write(out);
+                    }
                     out.write_str("  >")
                 }
+                Control::Editor(Editor::TechWizard) => out.write_str("Tech wizard  >"),
                 Control::Game(game) | Control::Start(game) => match menu.session_status(game) {
                     Some(status) => write!(out, "{}  >", status.label()),
                     None => out.write_str(">"),
@@ -687,6 +719,18 @@ pub fn write_value(menu: &Menu, row: usize, out: &mut Text<72>) {
     if cycles {
         let _ = out.write_str("  >");
     }
+}
+
+fn write_tech_summary(settings: &super::settings::Snapshot, id: &str, show_mode: bool, out: &mut Text<72>) {
+    use super::tech_settings::{self as tech, Mode};
+    let Some(spec) = tech::scale(id) else { return };
+    let n = tech::numeric(settings, id);
+    let unit = if spec.unit == "f" { " f" } else { spec.unit };
+    let _ = match n.mode {
+        Mode::Auto => out.write_str("Auto (approximate)"),
+        Mode::Set => write!(out, "{}{:.0}{unit}", if show_mode { "Set · " } else { "" }, n.lo),
+        Mode::Random => write!(out, "{}{:.0}–{:.0}{unit}", if show_mode { "Random · " } else { "" }, n.lo,n.hi),
+    };
 }
 
 fn value_tone(menu: &Menu, row: usize) -> Tone {
@@ -705,6 +749,7 @@ fn value_tone(menu: &Menu, row: usize) -> Tone {
 /// A row's label: its title, except that a game's Start row reads Stop while that game runs.
 pub fn row_title(menu: &Menu, row: usize) -> &'static str {
     match ROWS[row].control {
+        Control::Slider if menu.fixed_tech_value(ROWS[row].id) => "Value",
         Control::Start(game) if menu.running() == Some(game) => "Stop",
         _ => ROWS[row].title,
     }

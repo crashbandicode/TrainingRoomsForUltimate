@@ -287,7 +287,8 @@ fn slider_frame(menu: &Menu, screen: &Screen, row: usize, state: SliderState, fr
     let values = menu.settings().menu.get(ROWS[row].id).map(<[u8]>::to_vec).unwrap_or_default();
     let selected = matches!(state, SliderState::LowerSelected | SliderState::UpperSelected);
     let lower = matches!(state, SliderState::LowerHover | SliderState::LowerSelected);
-    for (i, name) in ["Min", "Max"].into_iter().enumerate() {
+    let handles: &[&str] = if menu.fixed_tech_value(ROWS[row].id) { &["Value"] } else { &["Min", "Max"] };
+    for (i, &name) in handles.iter().enumerate() {
         let value = values.get(i).copied().unwrap_or(0);
         let mut label = String::new();
         if let Some(spec) = super::tech_settings::scale(ROWS[row].id) {
