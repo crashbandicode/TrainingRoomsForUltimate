@@ -58,6 +58,11 @@ mod runtime { pub mod clock { pub fn uptime_ms() -> u64 { 42 } }
 pub mod scene { pub(crate) fn layout_write_admitted() -> bool { true } }
 pub mod ui {
     pub(crate) use crate::{pane, thumbs, view};
+    pub mod fighter_tag {
+        // Substitute the native observer only. Exercise the real cue and egg draw over consecutive frames.
+        thread_local! { pub static P1: std::cell::Cell<Option<[f32; 4]>> = const { std::cell::Cell::new(None) }; }
+        pub fn p1_bounds() -> Option<[f32; 4]> { P1.get() }
+    }
     pub(crate) use crate::ui_thumb_lifecycle::{effect_texture, texture};
     pub mod chips {
         pub const NEUTRAL: usize = 8;
@@ -791,6 +796,38 @@ fn quiz_review_pin_uses_joint_depth() {
 
 #[path = "../src/runtime/features/hitbox_choice.rs"]
 mod quiz_choice;
+
+#[test]
+fn quiz_pin_native_tag_bounds() {
+    use core::fmt::Write;
+    let mut panes = absent();
+    let mut cue: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    let mut number: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    panes.all[p::IDX_TILE + 1] = &mut cue.pane;
+    panes.all[p::IDX_TILE] = &mut number.pane;
+    let mut hud = view::TargetHud::egg(Some(([10., 20.], 4)), None);
+    let mut caption = model::frame::Text::new(); write!(caption, "bair 1 · #4").unwrap();
+    // Native bounds are [left, bottom, right, top] in the centred, Y-up HUD canvas.
+    // Move the tag independently of the head; a constant head offset cannot satisfy these reads.
+    for waiting in [false, true] {
+        let mut shown = view::CoursePanes::EMPTY;
+        for (name, head, bounds, center, has_number) in [
+            ("hidden", [40., 100., 0.], None, [40., 148.], true),
+            ("ground", [40., 100., 0.], Some([12., 170., 88., 206.]), [50., 224.], true),
+            ("jump", [190., 278., 0.], Some([148., 335., 244., 387.]), [196., 405.], true),
+            ("flipped", [210., 510., 0.], Some([155., 402., 253., 448.]), [204., 384.], true),
+            ("top-right", [930., 450., 0.], Some([920., 478., 960., 530.]), [849., 522.], true),
+            ("offscreen P1", [961., 480., 0.], Some([920., 478., 960., 530.]), [10., 68.], false),
+            ("hidden again", [80., 60., 20.], None, [100., 108.], true),
+        ] {
+            runtime::ui::fighter_tag::P1.set(bounds);
+            hud.egg_cue = Some((caption, Some(head)));
+            unsafe { panes.draw_precision(&mut shown, &hud, None, None, waiting) };
+            assert_eq!([cue.pane.pos_x, cue.pane.pos_y], center, "{name}, waiting={waiting}");
+            assert_eq!(number.pane.flags & 1 != 0, has_number, "short label: {name}");
+        }
+    }
+}
 use quiz_choice as hitbox_choice;
 #[path = "../src/runtime/features/target_precision.rs"]
 mod target_precision;
