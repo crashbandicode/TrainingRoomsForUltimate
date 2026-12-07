@@ -120,15 +120,25 @@ enum Surface { RecordingPopup, Clip }
 
 #[test]
 fn an_idle_recording_popup_stays_hidden_after_the_panel() {
-    check_handback(Surface::RecordingPopup);
+    check_handback(Surface::RecordingPopup, false);
 }
 
 #[test]
 fn an_idle_clip_stays_hidden_after_the_panel() {
-    check_handback(Surface::Clip);
+    check_handback(Surface::Clip, false);
 }
 
-fn check_handback(surface: Surface) {
+#[test]
+fn a_worker_finishing_a_popup_poll_cannot_repossess_the_new_practice() {
+    check_handback(Surface::RecordingPopup, true);
+}
+
+#[test]
+fn a_worker_finishing_a_clip_frame_cannot_repaint_in_the_new_practice() {
+    check_handback(Surface::Clip, true);
+}
+
+fn check_handback(surface: Surface, delayed: bool) {
     use std::sync::atomic::Ordering::Acquire;
     use model::{adapter::Adapter, chords::bit, menu::{input::Button, Menu}, scene::Scene, ui_events::Event};
     use runtime::{published::INPUT_OWNERS, scene::PRACTICE, ui};
@@ -175,6 +185,15 @@ fn check_handback(surface: Surface) {
     assert!(PRACTICE.sample(PRACTICE.observe(), scene, true, false).is_none());
     assert_ne!(PRACTICE.current().unwrap(), a);
 
+    if delayed {
+        // The old Poll was already inside handle/save_roles, or sync_panels had
+        // already selected Phase::Clip. Resume its production publication now.
+        match surface {
+            Surface::RecordingPopup => ui::worker::open_recording_popup(),
+            Surface::Clip => ui::worker::show_clip(),
+        }
+        assert!(!ui::draws_plugin_surface(), "late {surface:?} repainted across controller reassignment");
+    }
     assert_eq!(INPUT_OWNERS.load(Acquire), 0);
     assert!(!ui::draws_plugin_surface(), "A's {surface:?} would repaint before B's explicit input");
     ui::raw_poll(&mut adapter, bit::A);
