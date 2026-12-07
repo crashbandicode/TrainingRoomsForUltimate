@@ -13,6 +13,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 - **Mash out:** `MASH-R2-NO-END`, `MASH-R2-NO-SAVING`, `M3-T2-NATIVE-EPOCH`, `MASH-M1-MISMATCH`, `mashout-not-mashable`, `mashout-blizzard-practice`, `mashout-ganon-tech`, `M3-READER-GUARD`, `MASH-NATIVE-SLOT`, `MASH-NATIVE-END`, `MASH-RIDLEY-FIXTURE`, `mashout-sora-prep`, `MASH-TROLLEY-FLOOR`
 - **Tech practice:** `tech-wizard-preview-blocked`, `tech-wizard-preview-unavailable`, `tech-surface-unavailable-after-rebuild`, `tech-hit-damage-multiplier-unavailable`, `tech-no-launch-fits`, `tech-calibration-unmeasured`, `tech-native-observation-unavailable`
 - **Parry practice:** `parry-practice-start-save-missing`, `parry-practice-macro-missing`, `parry-practice-no-recording`, `parry-mash-ignored`
+- **Ledge Trap:** `trap-stage-time`
 - **Practice games:** `btt-moving-path-count`, `btt-path-terrain`, `btt-placement-terrain`, `btt-projectile-guard`, `edge-juggle-cpu-playback-busy`, `edge-juggle-start-over-stage`, `edge-juggle-stage-unread`, `edge-juggle-start-no-floor`, `edge-juggle-no-open-ledge`, `edge-juggle-juggler-start`, `edge-juggle-player-no-floor`, `drill-setup-other-floor`, `drill-setup-none-to-save`, `drill-frame-not-off-stage`, `drill-frame-not-above-stage`, `drill-frame-not-at-ledge`, `drill-frame-no-floor`
 
 ![Five placement pages and four refusal notices.](diagrams/placement-flow.svg)
@@ -21,6 +22,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 
 | ID | Message | Why | Approved |
 | --- | --- | --- | --- |
+| `trap-stage-time` | Time allowed on stage | Names the existing Fail after timer; its three choices and scoring are unchanged. | Practice menus 1A, 2026-12-07 |
 | `native-request-owner` | Stage mode unavailable, saved Mii install retired, or waiting card unavailable | A pending native operation requires its issuing mode and live owner at the write. A changed owner or mode ends that operation. | tr-primary-4, 2026-12-06 00:12:11Z session-gate design and 07:50:36Z actuator ruling |
 | `record-place-practice` | `Stop the practice game to place fighters` | A running practice game owns the fighters, so placement does not open over it. | Operator record-placement design, R1 handoff |
 | `record-place-start` | `Not recorded · {fighter} could not start in {state}` | A placed recording does not start if readiness or the final placement check fails. | Operator record-placement design, R1 handoff |

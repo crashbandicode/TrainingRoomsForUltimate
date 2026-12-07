@@ -795,6 +795,7 @@ pub static ROWS: [Row; 219] = [
       "CPU damage at the start of each attempt."),
     delay(TRAP_RULES, "Ledge Delay", "ledge_delay", 10, "ledge_delay_range",
           "Frames the CPU waits before its ledge option.\nThe same setting as CPU > Ledge & Tech > Ledge Delay."),
+    // restriction: trap-stage-time
     r(TRAP_RULES, "Time allowed on stage", "trap_fail", Control::Dropdown(&["2.0 s", "2.5 s", "3.0 s"]),
       "How long the CPU may stand on the stage.\nA grab resets the count; time in the air doesn't count."),
     r(TRAP_RULES, "Round time", "trap_time", Control::Dropdown(&o::TRAP_TIME),
