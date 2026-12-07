@@ -66,7 +66,7 @@ pub mod ui {
 pub mod features {
     pub mod hitbox {
         pub(crate) fn target_projector<const N: usize>() -> Option<impl Fn([f32; N]) -> Option<[f32; 2]>> {
-            Some(|p| Some([p[0] + p.get(2).copied().unwrap_or_default(), p[1]]))
+            Some(|p: [f32; N]| Some([p[0] + p.get(2).copied().unwrap_or_default(), p[1]]))
         }
     }
 }
