@@ -6981,3 +6981,11 @@ The first three-host comparison retained all 336 source locations with forward s
 Cargo spells the edition as `--edition=2021` for TrainingRooms. Review found that the first wrapper omitted it
 from the crate identity. The wrapper now reads both joined and separate option values. See the
 [build commands and crate identity inputs](BUILD.md#match-release-and-diagnostic-builds-across-hosts).
+
+## Practice game menus and Eggs-ercise Quiz (2026-12-07)
+
+1. Adopt the proposed four game menus with context-specific controls, including direct Trap CPU level.
+2. Make Quiz draw selectable: draw on every new egg by default (repeats allowed), deal without replacement with expired choices returned, or keep a choice through expiry until hit.
+3. Require the requested hit and keep both eligibility filters. With no choices, show the notice and play ordinary Eggs.
+4. Show the full name and number at the egg. An optional local P1 pin moves the full cue to the player while leaving the number at the egg.
+5. Assign stable move-local suffixes, keep the original trace number, and allow a caption-only rename with **Use default**.

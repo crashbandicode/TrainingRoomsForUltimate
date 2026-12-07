@@ -37,7 +37,7 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose part of a move.
 | Edit the list | L/R browses choices. A removes the focused choice. Y twice clears. |  |
 | Play or review | B pauses playback or returns when paused. **Start** plays. **Review Trace** edits. |  |
 | Any selected | Any chosen hitbox breaks the egg if **Breaks on** also allows it. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3c43e79dc163fa7978f18cff30fa035b70a08587" autoplay muted loop playsinline controls></video> [Clip](../media/eggs-hitbox-disc.mp4) |
-| Random per target | Each egg shows the number of its required hitbox. |  |
+| Quiz (formerly Random per target) | Break the egg with the one selected hitbox it asks for. Another selected hit leaves it in play. |  |
 | Any hit | Allows ordinary hits and keeps your choices. |  |
 | Projectiles break targets | Allows eligible projectiles from Player 1. |  |
 | Wrong hit flash | Wrong hits leave the egg in play. The optional flash marks contact. |  |
@@ -46,3 +46,21 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose part of a move.
 | Saved settings | Eggs keeps separate choices, projectile settings and saved defaults. |  |
 | Session best | Fighter, goal, chosen hitboxes, requirement and projectile setting determine which scores compete. |  |
 | Recording | Available until you leave the practice session. |  |
+
+### Read and name a Quiz choice
+
+`bair 1 · #4` means the first part of a back air you selected. `#4` is its original trace number. Select a different part of the same back air and it gets its own suffix. Removing the first choice leaves the second one's name alone. An unknown move or projectile gets a fallback name.
+
+In **Hitboxes → Selected names**, choose a hitbox and **Rename** it (for example, `tip`). **Use default** brings back its move name and suffix. Neither action changes which hit counts.
+
+### Choose when Quiz draws again
+
+| Quiz draw | After a break | After an egg expires |
+|---|---|---|
+| **Any, repeats allowed** (default) | Draw from all choices. | Draw from all choices. |
+| **No repeats** | Draw from what remains; refill when every choice has been used. | Put the choice back before drawing. |
+| **Keep until hit** | Draw from all choices. | Ask for the same hit again. |
+
+The required hit must still pass **Breaks on** and the projectile setting. With no choices, Start plays ordinary Eggs. Each active Quiz draw has its own best scores; changing a caption or the pin does not split them.
+
+By default the full cue appears at the egg. Turn on **Pin name above P1** to put it above your fighter and leave just the number at the egg. If the player is outside the view, read the full cue at the egg again. The pin is local in Lobby Practice.
