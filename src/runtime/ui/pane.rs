@@ -27,6 +27,23 @@ unsafe fn name_is(pane: *const Pane, name: &[u8]) -> bool {
     i == name.len()
 }
 
+/// Read a known child in resource order, checking its identity without a recursive search.
+/// The caller owns the same live child list as `find_child` for the duration of this call.
+pub(super) unsafe fn child_at(parent: *mut Pane, index: usize, name: &[u8]) -> Option<*mut Pane> {
+    let parent = parent.as_ref()?;
+    let head = core::ptr::addr_of!(parent.children_list).cast_mut();
+    let mut link = (*head).next;
+    for i in 0..=index {
+        if link.is_null() || link == head { break; }
+        if i == index {
+            let pane = pane_of_node(link);
+            return name_is(pane, name).then_some(pane);
+        }
+        link = (*link).next;
+    }
+    None
+}
+
 /// The pane called `name` below `root` (depth first), or null.
 /// # Safety
 /// `root` may be null; otherwise it and every reachable child/list link must

@@ -88,6 +88,7 @@ impl CoursePanes {
 #[derive(Clone, Copy)]
 pub(crate) struct TargetHud {
     pub(crate) egg_cue: Option<(Text<64>, Option<[f32; 3]>)>,
+    pub(crate) egg_tag: Option<[f32; 4]>,
     pub(crate) looks: [crate::model::eggs::Look; crate::model::btt::LOOKS],
     pub(crate) whole_slots: u32,
     pub(crate) numbers: [u32; crate::model::btt::MAX],
@@ -102,6 +103,7 @@ impl TargetHud {
     pub(crate) const EMPTY: Self = Self {
         looks: [None; crate::model::btt::LOOKS],
         egg_cue: None,
+        egg_tag: None,
         whole_slots: 0,
         numbers: [0; crate::model::btt::MAX],
         moving: 0,
@@ -1291,12 +1293,22 @@ impl Panes {
         let mut used = 0;
         // Quiz owns one egg. A valid player anchor keeps the short label at
         // that egg; otherwise its full label takes the short one's place.
+        const CUE_HEIGHT: f32 = 36.0;
         let cue = targets.egg_cue.as_ref().and_then(|(caption, player)| {
             let (egg, _, _) = targets.label(0)?;
             let pin = player.and_then(world).filter(|[x, y]| x.abs() <= 960.0 && y.abs() <= 540.0);
             let point = pin.or_else(|| project(egg))?;
             let width = 18.0 * caption.units().len() as f32 + 24.0;
-            Some((caption, course_label_position(point, width, &[]), pin.is_some()))
+            let rect = match (pin, targets.egg_tag) {
+                (Some([_, head_y]), Some([left, bottom, right, top])) => {
+                    let x = (left + right) * 0.5;
+                    let half = CUE_HEIGHT * 0.5;
+                    let y = if (bottom + top) * 0.5 >= head_y { top + half } else { bottom - half };
+                    [x.clamp(-960.0 + width * 0.5, 960.0 - width * 0.5), y.clamp(-540.0 + half, 540.0 - half), width]
+                }
+                _ => course_label_position(point, width, &[]),
+            };
+            Some((caption, rect, pin.is_some()))
         });
         if let Some((_, rect, true)) = cue {
             occupied[0] = rect;
@@ -1340,7 +1352,7 @@ impl Panes {
         }
 
         if let Some((caption, [x, y, width], _)) = cue {
-            self.rect_at(IDX_TILE + 1, x, y, width, 36.0, p::PANEL);
+            self.rect_at(IDX_TILE + 1, x, y, width, CUE_HEIGHT, p::PANEL);
             self.label(IDX_CONN, caption.units(), x, y, width - 8.0, TEXT);
         } else {
             self.hide(IDX_CONN);

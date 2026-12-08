@@ -21,7 +21,10 @@ pub mod nn { pub mod ui2d {
         pub alpha: u8, pub flags: u8, pub pos_x: f32, pub pos_y: f32,
         pub size_x: f32, pub size_y: f32, pub rot_z: f32,
         pub scale_x: f32, pub scale_y: f32,
+        pub vtable: u64, pub base_position: u8, pub global_alpha: u8, pub global_matrix: [[f32;3];4],
     }
+    #[repr(C)] pub struct Parts { pub pane: Pane, pub layout: *mut Layout }
+    #[repr(C)] pub struct Layout { pub root_pane: *mut Pane, pub layout_name: *const std::ffi::c_char }
     impl Pane { pub fn set_visible(&mut self, on: bool) { self.flags = u8::from(on); } }
     pub enum PaneFlag { Visible = 0, IsGlobalMatrixDirty = 1 }
     #[repr(C)] pub struct Picture {
@@ -36,6 +39,9 @@ pub mod nn { pub mod ui2d {
 #[path = "../src/runtime/ui/pane.rs"]
 #[allow(dead_code)]
 mod pane;
+#[path = "../src/runtime/ui/registry.rs"] mod registry;
+#[path = "../src/runtime/ui/fighter_tag.rs"] mod fighter_tag;
+#[path = "support/quiz_tag_tree.rs"] mod quiz_tag_tree;
 #[path = "../src/runtime/ui/view.rs"]
 mod view;
 #[path = "../src/runtime/ui/thumbs.rs"]
@@ -55,14 +61,10 @@ mod engine {
 }
 
 mod runtime { pub mod clock { pub fn uptime_ms() -> u64 { 42 } }
+pub mod game { pub fn text_base() -> usize { 0x7100_0000 } }
 pub mod scene { pub(crate) fn layout_write_admitted() -> bool { true } }
 pub mod ui {
     pub(crate) use crate::{pane, thumbs, view};
-    pub mod fighter_tag {
-        // Substitute the native observer only. Exercise the real cue and egg draw over consecutive frames.
-        thread_local! { pub static P1: std::cell::Cell<Option<[f32; 4]>> = const { std::cell::Cell::new(None) }; }
-        pub fn p1_bounds() -> Option<[f32; 4]> { P1.get() }
-    }
     pub(crate) use crate::ui_thumb_lifecycle::{effect_texture, texture};
     pub mod chips {
         pub const NEUTRAL: usize = 8;
@@ -820,7 +822,7 @@ fn quiz_pin_native_tag_bounds() {
             ("offscreen P1", [961., 480., 0.], Some([920., 478., 960., 530.]), [10., 68.], false),
             ("hidden again", [80., 60., 20.], None, [100., 108.], true),
         ] {
-            runtime::ui::fighter_tag::P1.set(bounds);
+            hud.egg_tag = bounds;
             hud.egg_cue = Some((caption, Some(head)));
             unsafe { panes.draw_precision(&mut shown, &hud, None, None, waiting) };
             assert_eq!([cue.pane.pos_x, cue.pane.pos_y], center, "{name}, waiting={waiting}");
