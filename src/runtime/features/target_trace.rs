@@ -159,7 +159,10 @@ pub(crate) fn arm(owner: Game) -> bool {
 
 pub(crate) fn armed() -> bool { phase() == ARMED && facts::fact_practice_enabled() }
 pub(crate) fn busy() -> bool { phase() != IDLE }
-pub(crate) fn record_chord_owned() -> bool { matches!(phase(), ARMED | RECORDING | FINISH) }
+pub(super) fn record_owner() -> Option<(u32, u32)> {
+    let current = status();
+    matches!(current & PHASE, ARMED | RECORDING | FINISH).then(|| (current, (GAPS.load(Acquire) >> 32) as u32))
+}
 pub(super) fn wants_sample() -> bool { phase() == RECORDING }
 pub(super) fn sample_status() -> Option<(u32, u32)> {
     let serial = (GAPS.load(Acquire) >> 32) as u32;
@@ -167,9 +170,9 @@ pub(super) fn sample_status() -> Option<(u32, u32)> {
     (current & PHASE == RECORDING && GAPS.load(Acquire) >> 32 == u64::from(serial)).then_some((current, serial))
 }
 
-pub(super) fn record_chord(origin: scene::Session) {
-    let current = status();
+pub(super) fn record_chord(origin: scene::Session, (current, serial): (u32, u32)) {
     if !practice::enabled() || !practice::owned() || scene::receipt() != Some(origin) { return; }
+    if GAPS.load(Acquire) >> 32 != u64::from(serial) { return; }
     match current & PHASE {
         ARMED if transition(current, RECORDING) => {
             super::hitbox::expire_trace_receipts();

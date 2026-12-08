@@ -1667,11 +1667,18 @@ fn foreign_record_press_survives_a_reused_player_accessor() {
     let chords = include_str!("../src/runtime/features/chords.rs");
     let recorder = include_str!("../src/runtime/features/recorder.rs");
     let trace = include_str!("../src/runtime/features/target_trace.rs");
-    let consumer = ["pub(super) fn consume_for(", "fn consume_owned("].map(|name| item(chords, name)).join("\n");
+    let poll = item(chords, "pub unsafe fn on_poll(");
+    let sample = poll.find("let record_owner = super::target_trace::record_owner();").unwrap();
+    let buttons = poll.find("let buttons = field::BUTTONS.map(read);").unwrap();
+    let bind = poll.find("bind_record(&mut state, record_owner);").unwrap();
+    assert!(sample < buttons && buttons < bind && bind < poll.find("detector.poll_owned(").unwrap());
+    let consumer = ["fn bind_record(", "pub(super) fn consume_record("].map(|name| item(chords, name)).join("\n");
     let fixture = include_str!("support/session_record_chord.rs")
         .replace("// CHORD_OWNER", &consumer)
         .replace("// TRACE_CAS", item(trace, "fn transition("))
+        .replace("// TRACE_OWNER", item(trace, "pub(super) fn record_owner("))
         .replace("// TRACE_CHORD", item(trace, "pub(super) fn record_chord("))
+        .replace("pub(super) fn", "pub(crate) fn") // Expose the extracted siblings to the fixture driver.
         .replace("// TINT_PLAYER", item(recorder, "pub(crate) unsafe fn tint_player("));
     super::roster_request_handoff::run_fixture("foreign-record-edge", &fixture);
 }

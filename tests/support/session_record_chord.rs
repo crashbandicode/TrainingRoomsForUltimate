@@ -24,19 +24,25 @@ const FINISH: u32 = 3;
 const PHASE: u32 = 7;
 static STATUS: AtomicU32 = AtomicU32::new(IDLE);
 static EDGE: AtomicBool = AtomicBool::new(false);
+static GAPS: AtomicU64 = AtomicU64::new(1 << 32);
 static SWITCH_AT_BODY: AtomicBool = AtomicBool::new(false);
 
 mod chords {
     use super::*;
+    use features::target_trace;
     #[derive(Copy, Clone)] pub enum Request { InputRecord }
-    struct Holder { detector: Detector }
+    struct State { detector: Detector, record_owner: Option<(u32, u32)> }
     struct Detector;
     impl Detector { fn consume(&mut self, _: Request) -> bool { EDGE.swap(false, AcqRel) } }
-    struct Lock(std::sync::Mutex<Holder>);
-    impl Lock { fn lock(&self) -> std::sync::MutexGuard<'_,Holder> { self.0.lock().unwrap() } }
-    static STATE: Lock = Lock(std::sync::Mutex::new(Holder { detector: Detector }));
-    fn retire_detector(_: &mut Holder) {}
-    fn note_pending(_: &Holder) {}
+    struct Lock(std::sync::Mutex<State>);
+    impl Lock { fn lock(&self) -> std::sync::MutexGuard<'_,State> { self.0.lock().unwrap() } }
+    static STATE: Lock = Lock(std::sync::Mutex::new(State { detector: Detector, record_owner: None }));
+    fn retire_detector(_: &mut State) {}
+    fn note_pending(_: &State) {}
+    pub fn press() {
+        bind_record(&mut STATE.lock(), super::target_trace::record_owner());
+        EDGE.store(true, Release);
+    }
     // CHORD_OWNER
 }
 mod features {
@@ -50,7 +56,7 @@ mod features {
         fn phase() -> u32 { status() & PHASE }
         // TRACE_CAS
         // TRACE_CHORD
-        pub fn record_chord_owned() -> bool { matches!(phase(), ARMED | RECORDING | FINISH) }
+        // TRACE_OWNER
     }
     pub mod recorder {
         use super::*;
@@ -65,7 +71,7 @@ mod features {
                 if SWITCH_AT_BODY.swap(false, AcqRel) {
                     scene::SERIAL.store(2, Release);
                     STATUS.store(8 | ARMED, Release);
-                    EDGE.store(true, Release);
+                    chords::press();
                 }
                 Some(77)
             }
@@ -74,8 +80,9 @@ mod features {
         fn tint(_: scene::Session, _: usize, _: u8) {}
         // TINT_PLAYER
     }
-    pub fn late_phase(owner: u64) { target_trace::record_chord(owner); }
+    pub fn late_phase(owner: u64) { target_trace::record_chord(owner, (ARMED, 1)); }
 }
+use features::target_trace;
 
 #[test]
 fn a_suspended_player_cannot_consume_or_act_on_the_next_practice_record_press() {
@@ -92,14 +99,28 @@ fn a_suspended_player_cannot_consume_or_act_on_the_next_practice_record_press() 
     assert_eq!(STATUS.load(Acquire), 8 | RECORDING);
     features::late_phase(1);
     assert_eq!(STATUS.load(Acquire), 8 | RECORDING, "a delayed A edge cannot finish B's recording");
-    EDGE.store(true, Release);
+    chords::press();
     unsafe { features::recorder::tint_player(2, 77); }
     assert_eq!(STATUS.load(Acquire), 8 | FINISH);
 
     // Native Change Stage replaces the terrain, not the practice or P1 body.
     STATUS.store(8 | ARMED, Release);
-    EDGE.store(true, Release); // Start was pressed for the outgoing take.
+    chords::press(); // Start was pressed for the outgoing take.
     STATUS.store(16 | ARMED, Release); // The worker arms a fresh take after activation.
     unsafe { features::recorder::tint_player(2, 77); }
     assert_eq!(STATUS.load(Acquire), 16 | ARMED, "an outgoing stage press started the successor take");
+    features::target_trace::record_chord(2, (8 | ARMED, 1)); // Already consumed on the old stage.
+    assert_eq!(STATUS.load(Acquire), 16 | ARMED);
+    chords::press();
+    GAPS.store(2 << 32, Release); // Same stage and phase, another take.
+    unsafe { features::recorder::tint_player(2, 77); }
+    assert_eq!(STATUS.load(Acquire), 16 | ARMED);
+    chords::press();
+    unsafe { features::recorder::tint_player(2, 77); }
+    assert_eq!(STATUS.load(Acquire), 16 | RECORDING);
+    chords::press(); // Stop must not become ordinary Record on retirement.
+    STATUS.store(24 | IDLE, Release);
+    assert!(!chords::consume_record(2, None));
+    chords::press();
+    assert!(chords::consume_record(2, None));
 }

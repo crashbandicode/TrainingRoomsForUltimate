@@ -28,6 +28,7 @@ use crate::runtime::published;
 struct State {
     chords: ChordSet,
     detector: Detector,
+    record_owner: Option<(u32, u32)>,
     /// The sample of the last poll (the cycle chord of an operator controller reads its own).
     style: u32,
 }
@@ -45,7 +46,16 @@ fn retire_detector(state: &mut State) {
     if DEPARTED.swap(false, Ordering::AcqRel) { state.detector.clear_session(); }
 }
 
-static STATE: Mutex<State> = Mutex::new(State { chords: ChordSet::factory(), detector: Detector::new(), style: 5 });
+static STATE: Mutex<State> = Mutex::new(State { chords: ChordSet::factory(), detector: Detector::new(), record_owner: None, style: 5 });
+
+// A pending Record belongs to the recorder that received the physical press. Stage activation
+// changes a raw take without changing the practice or the fighter that consumes the detector.
+fn bind_record(state: &mut State, owner: Option<(u32, u32)>) {
+    if state.record_owner != owner {
+        state.detector.consume(Request::InputRecord);
+        state.record_owner = owner;
+    }
+}
 
 /// The two menu shortcuts as the INI and the menu's edits have them (chord masks, slot 0 low, slot 1 high), for the
 /// menu's input adapter and the menu's display: read without a lock on the game's input thread.
@@ -82,6 +92,7 @@ pub unsafe fn on_poll(controller: usize, mapped: usize, origin: Option<crate::ru
     let Some(origin) = origin else { return };
     let live = || crate::runtime::scene::receipt() == Some(origin);
     if !live() { return; }
+    let record_owner = super::target_trace::record_owner();
     let read = |offset: usize| ((controller + offset) as *const u32).read_volatile();
     let style = read(field::STYLE);
     // rc.15: a step button this stage keeps out of the current set is still held, and no new press (`StepKeep`).
@@ -122,6 +133,7 @@ pub unsafe fn on_poll(controller: usize, mapped: usize, origin: Option<crate::ru
         let [first, second] = shortcuts();
         state.chords.shortcuts = MenuShortcuts::new(first, second);
         state.style = style;
+        bind_record(&mut state, record_owner);
         let State { chords: set, detector, .. } = &mut *state;
         detector.own(took);
         let passed = detector.poll_owned(set, sample, block, wizard);
@@ -304,6 +316,16 @@ pub fn consume(request: Request) -> bool {
 
 pub(super) fn consume_for(origin: crate::runtime::scene::Session, request: Request) -> bool {
     consume_owned(request, Some(origin))
+}
+
+pub(super) fn consume_record(origin: crate::runtime::scene::Session, owner: Option<(u32, u32)>) -> bool {
+    let mut state = STATE.lock();
+    if !crate::runtime::scene::PRACTICE.owns(origin) || super::target_trace::record_owner() != owner { return false; }
+    retire_detector(&mut state);
+    bind_record(&mut state, owner);
+    let consumed = state.detector.consume(Request::InputRecord);
+    note_pending(&state);
+    consumed
 }
 
 fn consume_owned(request: Request, origin: Option<crate::runtime::scene::Session>) -> bool {
