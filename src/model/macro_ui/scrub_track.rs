@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize
 use crate::engine::macros::{InputFrame, PackedPose, ReplayFrame, StartState, MAX_FRAMES};
 use crate::model::crosshair::CpuPreview;
 use crate::model::stage_geometry::{Place, Unread};
-use crate::model::target_trace::TraceTake;
 
 /// A fighter's place and facing on one frame; as a delta, how far from the target fighter's home.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,7 +35,8 @@ pub enum Ask {
 }
 
 impl Ask {
-    pub(crate) fn trace_frame(take: &TraceTake, frame: usize) -> Self {
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn trace_frame(take: &crate::model::target_trace::TraceTake, frame: usize) -> Self {
         take.pose(frame).map_or(Self::None, |pose| Self::Recorded(Spot {
             at: pose.at, facing: pose.facing, kind: pose.kind, pose: PackedPose(pose.motion),
         }))
@@ -785,7 +785,7 @@ mod tests {
 
     #[test]
     fn raw_trace_seeks_the_sampled_platform_and_floor_from_either_review_home() {
-        use crate::model::target_trace::TracePose;
+        use crate::model::target_trace::{TracePose, TraceTake};
         let platform = [-40.0, 24.0];
         let floor = [29.5, 0.01];
         let mut take = TraceTake::new(3, 8).unwrap();

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::AcqRel, Ordering::Acquire, Ordering::Release};
 
 use crate::engine::macro_ui::scrub_track::{self, Ask, Block, SLOT};
-use crate::engine::macros::{MAX_FRAMES, PackedPose};
+use crate::engine::macros::MAX_FRAMES;
 use crate::model::eggs::Hit;
 use crate::model::hitbox_choice::{CourseEdit, CourseSelection};
 use crate::model::practice_games::Game;
@@ -243,7 +243,7 @@ pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, (current, ser
         #[cfg(feature = "diag")]
         if let Some(pose) = pose.filter(|_| crate::runtime::diag_reload::path_observing()) {
             use crate::runtime::diag_reload::{pack_floats, path_event};
-            if let Some(animation) = PackedPose(pose.motion).get() {
+            if let Some(animation) = crate::engine::macros::PackedPose(pose.motion).get() {
                 path_event(29, index as u64, pose.at, animation.motion, pack_floats([animation.frame, pose.facing]));
             }
             for hit in hits {
