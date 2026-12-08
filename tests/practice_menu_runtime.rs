@@ -1371,7 +1371,7 @@ fn trace_native_reads_follow_practice_ownership_and_editor_generation() {
     }
     before(item(&hitbox, "fn sample_target_trace("), "origin.filter(|s| scene::receipt() == Some(*s))", "natives::module_accessor(");
     before(item(&trace, "unsafe fn sample("), "!facts::fact_practice_enabled()", "replay_capture::state_if_current(");
-    before(item(&trace, "unsafe fn sample("), "status() == current", "replay_capture::state_if_current(");
+    before(item(&trace, "unsafe fn sample("), "STATUS.load(Acquire) == word", "replay_capture::state_if_current(");
     before(item(&trace, "unsafe fn sample("), "replay_capture::state_if_current(", "SESSION.try_lock()");
     before(item(&trace, "fn hold_result("), "visit.model_current(block)", "held_root(");
     before(item(&trace, "fn hold_result("), "held_root(", "SESSION.try_lock()");

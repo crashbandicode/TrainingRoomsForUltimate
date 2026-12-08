@@ -22,7 +22,12 @@ const ARMED: u32 = 1;
 const RECORDING: u32 = 2;
 const FINISH: u32 = 3;
 const PHASE: u32 = 7;
-static STATUS: AtomicU32 = AtomicU32::new(IDLE);
+static STATUS: AtomicU64 = AtomicU64::new(0);
+fn status() -> u32 { STATUS.load(Acquire) as u32 }
+fn seed(current: u32, serial: u32) {
+    GAPS.store(u64::from(serial) << 32, Release);
+    STATUS.store((u64::from(serial) << 32) | u64::from(current), Release);
+}
 static EDGE: AtomicBool = AtomicBool::new(false);
 static GAPS: AtomicU64 = AtomicU64::new(1 << 32);
 static SWITCH_AT_BODY: AtomicBool = AtomicBool::new(false);
@@ -53,8 +58,6 @@ mod features {
         use super::*;
         use runtime::scene;
         mod worker { pub fn wake() {} }
-        fn status() -> u32 { STATUS.load(Acquire) }
-        fn phase() -> u32 { status() & PHASE }
         type Game = ();
         struct TraceTake;
         impl TraceTake { fn new(_: usize, _: usize) -> Option<Self> { Some(Self) } }
@@ -95,7 +98,7 @@ mod features {
             pub fn module_accessor(_: usize) -> Option<usize> {
                 if SWITCH_AT_BODY.swap(false, AcqRel) {
                     scene::SERIAL.store(2, Release);
-                    STATUS.store(8 | ARMED, Release);
+                    seed(8 | ARMED, 1);
                     chords::press();
                 }
                 Some(77)
@@ -112,46 +115,45 @@ use features::target_trace;
 #[test]
 fn a_suspended_player_cannot_consume_or_act_on_the_next_practice_record_press() {
     runtime::scene::SERIAL.store(1, Release);
-    STATUS.store(ARMED, Release);
+    seed(ARMED, 1);
     SWITCH_AT_BODY.store(true, Release);
     unsafe { features::recorder::tint_player(1, 77); }
     assert!(EDGE.load(Acquire), "B retains its new Record chord");
-    assert_eq!(STATUS.load(Acquire), 8 | ARMED);
+    assert_eq!(status(), 8 | ARMED);
     features::late_phase(1);
-    assert_eq!(STATUS.load(Acquire), 8 | ARMED, "a delayed accepted A edge cannot move B to Recording");
+    assert_eq!(status(), 8 | ARMED, "a delayed accepted A edge cannot move B to Recording");
     unsafe { features::recorder::tint_player(2, 77); }
     assert!(!EDGE.load(Acquire));
-    assert_eq!(STATUS.load(Acquire), 8 | RECORDING);
+    assert_eq!(status(), 8 | RECORDING);
     features::late_phase(1);
-    assert_eq!(STATUS.load(Acquire), 8 | RECORDING, "a delayed A edge cannot finish B's recording");
+    assert_eq!(status(), 8 | RECORDING, "a delayed A edge cannot finish B's recording");
     chords::press();
     unsafe { features::recorder::tint_player(2, 77); }
-    assert_eq!(STATUS.load(Acquire), 8 | FINISH);
+    assert_eq!(status(), 8 | FINISH);
 
     // Native Change Stage replaces the terrain, not the practice or P1 body.
-    STATUS.store(8 | ARMED, Release);
+    seed(8 | ARMED, 1);
     chords::press(); // Start was pressed for the outgoing take.
-    STATUS.store(16 | ARMED, Release); // The worker arms a fresh take after activation.
+    seed(16 | ARMED, 1); // Isolate the stage epoch change.
     unsafe { features::recorder::tint_player(2, 77); }
-    assert_eq!(STATUS.load(Acquire), 16 | ARMED, "an outgoing stage press started the successor take");
+    assert_eq!(status(), 16 | ARMED, "an outgoing stage press started the successor take");
     features::target_trace::record_chord(2, (8 | ARMED, 1)); // Already consumed on the old stage.
-    assert_eq!(STATUS.load(Acquire), 16 | ARMED);
+    assert_eq!(status(), 16 | ARMED);
     chords::press();
-    GAPS.store(2 << 32, Release); // Same stage and phase, another take.
+    seed(16 | ARMED, 2); // Same stage and phase, another take.
     unsafe { features::recorder::tint_player(2, 77); }
-    assert_eq!(STATUS.load(Acquire), 16 | ARMED);
+    assert_eq!(status(), 16 | ARMED);
     chords::press();
     unsafe { features::recorder::tint_player(2, 77); }
-    assert_eq!(STATUS.load(Acquire), 16 | RECORDING);
+    assert_eq!(status(), 16 | RECORDING);
     chords::press(); // Stop must not become ordinary Record on retirement.
-    STATUS.store(24 | IDLE, Release);
+    seed(24 | IDLE, 2);
     assert!(!chords::consume_record(2, None));
     chords::press();
     assert!(chords::consume_record(2, None));
 
     // Run the real cancel and arm after the old Start's validation, immediately before its CAS.
-    GAPS.store(1 << 32, Release);
-    STATUS.store(16 | ARMED, Release);
+    seed(16 | ARMED, 1);
     chords::press();
     REARM_AT_CAS.store(true, Release);
     unsafe { features::recorder::tint_player(2, 77); }

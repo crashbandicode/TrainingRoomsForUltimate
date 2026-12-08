@@ -78,7 +78,8 @@ pub(crate) fn service_egg_edits(mut apply: impl FnMut(CourseEdit, Option<Special
 }
 
 static SESSION: hos_lock::Mutex<Option<Session>> = hos_lock::Mutex::new(None);
-static STATUS: AtomicU32 = AtomicU32::new(IDLE);
+// High word: take serial. Low word: stage epoch and phase. Rearm and Record compare the whole word.
+static STATUS: AtomicU64 = AtomicU64::new(IDLE as u64);
 static CAPTURED: AtomicU32 = AtomicU32::new(0);
 static GAPS: AtomicU64 = AtomicU64::new(0);
 static FULL: AtomicBool = AtomicBool::new(false);
@@ -122,10 +123,10 @@ pub(super) fn camera_frame() -> Option<CameraFrame> {
 }
 
 
-fn status() -> u32 { STATUS.load(Acquire) }
+fn status() -> u32 { STATUS.load(Acquire) as u32 }
 fn phase() -> u32 { status() & PHASE }
-fn transition(current: u32, next: u32) -> bool {
-    STATUS.compare_exchange(current, (current & !PHASE) | next, AcqRel, Acquire).is_ok()
+fn transition(word: u64, next: u32) -> bool {
+    STATUS.compare_exchange(word, (word & !u64::from(PHASE)) | u64::from(next), AcqRel, Acquire).is_ok()
 }
 
 fn worker_session(stored: &mut Option<Session>, current: u32) -> &mut Session {
@@ -141,7 +142,8 @@ fn worker_session(stored: &mut Option<Session>, current: u32) -> &mut Session {
 }
 
 pub(crate) fn arm(owner: Game) -> bool {
-    let current = status();
+    let word = STATUS.load(Acquire);
+    let current = word as u32;
     if current & PHASE != IDLE || !replay_capture::capture_ready() || replay_capture::editor_open() {
         return false;
     }
@@ -149,36 +151,34 @@ pub(crate) fn arm(owner: Game) -> bool {
     let mut stored = SESSION.lock();
     let session = worker_session(&mut stored, current);
     session.pending = Some(take);
-    let next = (GAPS.load(Acquire) & !u64::from(u32::MAX)).wrapping_add(1 << 32);
+    let next = (word & !u64::from(u32::MAX)).wrapping_add(1 << 32);
     GAPS.store(next, Release);
     session.bind(owner);
     CAPTURED.store(0, Release);
     FULL.store(false, Release);
-    transition(current, ARMED)
+    STATUS.compare_exchange(word, next | u64::from(current | ARMED), AcqRel, Acquire).is_ok()
 }
 
 pub(crate) fn armed() -> bool { phase() == ARMED && facts::fact_practice_enabled() }
 pub(crate) fn busy() -> bool { phase() != IDLE }
 pub(super) fn record_owner() -> Option<(u32, u32)> {
-    let current = status();
-    matches!(current & PHASE, ARMED | RECORDING | FINISH).then(|| (current, (GAPS.load(Acquire) >> 32) as u32))
+    let word = STATUS.load(Acquire);
+    matches!(word as u32 & PHASE, ARMED | RECORDING | FINISH).then_some((word as u32, (word >> 32) as u32))
 }
 pub(super) fn wants_sample() -> bool { phase() == RECORDING }
 pub(super) fn sample_status() -> Option<(u32, u32)> {
-    let serial = (GAPS.load(Acquire) >> 32) as u32;
-    let current = status();
-    (current & PHASE == RECORDING && GAPS.load(Acquire) >> 32 == u64::from(serial)).then_some((current, serial))
+    record_owner().filter(|(current, _)| current & PHASE == RECORDING)
 }
 
 pub(super) fn record_chord(origin: scene::Session, (current, serial): (u32, u32)) {
     if !practice::enabled() || !practice::owned() || scene::receipt() != Some(origin) { return; }
-    if GAPS.load(Acquire) >> 32 != u64::from(serial) { return; }
+    let word = (u64::from(serial) << 32) | u64::from(current);
     match current & PHASE {
-        ARMED if transition(current, RECORDING) => {
+        ARMED if transition(word, RECORDING) => {
             super::hitbox::expire_trace_receipts();
             worker::wake();
         }
-        RECORDING if transition(current, FINISH) => worker::wake(),
+        RECORDING if transition(word, FINISH) => worker::wake(),
         _ => {}
     }
 }
@@ -208,7 +208,8 @@ unsafe fn root_z(accessor: usize) -> Option<f32> {
 /// An unavailable observation in this recording is a gap. A retired recording has no successor frame.
 pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, (current, serial): (u32, u32), hits: Option<&[TraceHit]>) {
     use smash::app::BattleObjectModuleAccessor;
-    let owned = || fighter.trace_owned() && status() == current && GAPS.load(Acquire) >> 32 == u64::from(serial);
+    let word = (u64::from(serial) << 32) | u64::from(current);
+    let owned = || fighter.trace_owned() && STATUS.load(Acquire) == word;
     if !owned() || !facts::fact_practice_enabled() { return; }
     let live = || owned() && fighter.trace_player_live();
     let pose = hits.and_then(|_| {
@@ -263,20 +264,23 @@ pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, (current, ser
         ));
     } else {
         FULL.store(true, Release);
-        if transition(current, FINISH) { worker::wake(); }
+        if transition(word, FINISH) { worker::wake(); }
     }
 }
 
 /// Retirement is also called on the game thread. Only the worker frees the take.
 pub(crate) fn session_clear() {
-    let _ = STATUS.fetch_update(AcqRel, Acquire, |current| Some((current & !PHASE).wrapping_add(PHASE + 1)));
+    let _ = STATUS.fetch_update(AcqRel, Acquire, |word| {
+        let epoch = (word as u32 & !PHASE).wrapping_add(PHASE + 1);
+        Some((word & !u64::from(u32::MAX)) | u64::from(epoch))
+    });
     super::btt::retire_course_requests();
     worker::wake();
 }
 
 pub(super) fn record_cancel() {
-    let current = status();
-    if current & PHASE != IDLE && transition(current, IDLE) {
+    let word = STATUS.load(Acquire);
+    if word as u32 & PHASE != IDLE && transition(word, IDLE) {
         worker::wake();
     }
 }
@@ -304,10 +308,10 @@ pub(super) fn may_hold() -> bool {
     owner == NONE || status() == (owner | REVIEW)
 }
 
-fn open_review(session: &mut Session, current: u32) -> bool {
+fn open_review(session: &mut Session, word: u64) -> bool {
     let Some(take) = session.take.as_ref() else { return false };
     CAMERA_REQUEST.fetch_add(1, AcqRel);
-    if !transition(current, REVIEW) { return false; }
+    if !transition(word, REVIEW) { return false; }
     session.cursor = TraceCursor::default();
     session.cursor.seek(take, 0);
     session.selection = ReviewSelection::default();
@@ -320,14 +324,15 @@ fn open_review(session: &mut Session, current: u32) -> bool {
 }
 
 pub(crate) fn review(owner: Game) -> bool {
-    let current = status();
+    let word = STATUS.load(Acquire);
+    let current = word as u32;
     if current & PHASE != IDLE || !replay_capture::capture_ready() || replay_capture::editor_open() {
         return false;
     }
     let mut stored = SESSION.lock();
     let session = worker_session(&mut stored, current);
     session.bind(owner);
-    open_review(session, current)
+    open_review(session, word)
 }
 
 /// A trace entering or using Review has first use of the shared scrub hold.
@@ -339,7 +344,8 @@ pub(crate) fn scrub_priority() -> bool {
 #[inline(never)]
 pub(crate) fn service() -> bool {
     let origin = crate::runtime::scene::PRACTICE.current();
-    let current = status();
+    let word = STATUS.load(Acquire);
+    let current = word as u32;
     if current & PHASE == IDLE {
         if let Some(mut stored) = SESSION.try_lock() {
             if stored.as_ref().is_some_and(|s| s.epoch != current & !PHASE) {
@@ -354,7 +360,7 @@ pub(crate) fn service() -> bool {
         return false;
     }
     let mut stored = SESSION.lock();
-    if status() != current { return false; }
+    if STATUS.load(Acquire) != word { return false; }
     let session = worker_session(&mut stored, current);
     if current & PHASE == FINISH {
         let valid = if let Some(mut take) = session.pending.take() {
@@ -365,8 +371,8 @@ pub(crate) fn service() -> bool {
                 true
             } else { false }
         } else { false };
-        if !(valid && open_review(session, current)) {
-            if transition(current, IDLE) { BACK.store(current & !PHASE, Release); }
+        if !(valid && open_review(session, word)) {
+            if transition(word, IDLE) { BACK.store(current & !PHASE, Release); }
             return false;
         }
     }
@@ -548,7 +554,8 @@ fn selection_input(session: &mut Session, browse: i32, clear: bool) -> Option<Ed
 }
 
 pub(crate) fn input(input: ReviewInput) {
-    let current = status();
+    let word = STATUS.load(Acquire);
+    let current = word as u32;
     if current & PHASE != REVIEW || !visible() { return; }
     {
         let mut stored = SESSION.lock();
@@ -562,7 +569,7 @@ pub(crate) fn input(input: ReviewInput) {
             if input.back || input.play { session.playing = false; }
             None
         } else if input.back {
-            if transition(current, IDLE) {
+            if transition(word, IDLE) {
                 session.held = None;
                 SLOT.close();
                 replay_capture::trace_session_changed(true);
