@@ -803,6 +803,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn pikachu_teeter_frame_9493_stays_on_its_recorded_platform() {
+        use crate::model::target_trace::{TracePose, TraceTake};
+        let start = [-40.0, 0.01026];
+        let edge = [-58.462, 24.129];
+        let mut take = TraceTake::new(10_335, 8).unwrap();
+        for i in 0..10_335 {
+            let at = if i == 0 { start } else { edge };
+            assert!(take.push(Some(TracePose { at, kind: 8, facing: -1.0, motion: [1, 0] }), 1, 0.0, &[]));
+        }
+        // Opening from the teeter endpoint cannot move either sample, including after stepping back.
+        let block = Block::new();
+        let got = [0, 9492, 10_334, 9492, 0].map(|frame| {
+            block.ask_at(Some(frame), Ask::trace_frame(&take, frame as usize));
+            block.point(0, |_| None, |_| Some(edge)).unwrap().at
+        });
+        assert_eq!(got, [start, edge, edge, edge, start]);
+    }
+
     /// The recorded (or selected) fighter walks right and up from (20, 0) and turns left on frame 6; the other one
     /// stands 40 to its left at the start and falls: every x, y and facing is its own.
     fn state(fighter: usize, i: u32) -> ReplayFrame {
