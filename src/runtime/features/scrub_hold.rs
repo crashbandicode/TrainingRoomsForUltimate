@@ -136,7 +136,11 @@ pub(super) unsafe fn frame(origin: scene::Session, slot: usize, accessor: usize)
         if !actor.live() { return; }
         block.set_seen(slot, seen);
         block.ack(slot, generation);
-        if let Some(trace) = trace { super::target_trace::hold_result(block, trace); }
+        if let Some(trace) = trace {
+            // Lift has placed the body but deliberately leaves it awake. The pose setter runs at Hold.
+            let lifting = seen == SEEN_HELD && holds[slot].is_some_and(|h| !h.asleep);
+            super::target_trace::hold_result(block, trace, lifting);
+        }
     });
 }
 

@@ -427,7 +427,7 @@ unsafe fn held_root(accessor: usize, live: &dyn Fn() -> bool) -> Option<[f32; 3]
 }
 
 /// The P1 pass acknowledges its original review, stage and body after the hold.
-pub(super) unsafe fn hold_result(block: &Block, visit: HoldVisit) {
+pub(super) unsafe fn hold_result(block: &Block, visit: HoldVisit, lifting: bool) {
     use scrub_track::{POSE_SHOWN, SEEN_HELD};
     if !visit.model_current(block) || !practice::owned() { return; }
     {
@@ -449,7 +449,7 @@ pub(super) unsafe fn hold_result(block: &Block, visit: HoldVisit) {
     #[cfg(feature = "diag")]
     let first = session.held.is_none();
     session.held = root.map(|root| (frame as usize, root));
-    session.refused = !matches!(block.ask(), Ask::None) && session.held.is_none();
+    session.refused = !lifting && !matches!(block.ask(), Ask::None) && session.held.is_none();
     if let (Some((cursor, root)), Some(take)) = (session.held, session.take.as_ref()) {
         let mut bounds = PreviewBounds::new(root);
         for (_, _, pill) in take.hitboxes(cursor) {

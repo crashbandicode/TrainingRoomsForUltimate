@@ -6994,3 +6994,5 @@ from the crate identity. The wrapper now reads both joined and separate option v
 The lead ruled that a raw take ends when the in-place stage replacement is accepted for activation. Review Trace disappears from both practice games. The games keep their saved hitbox selections and names. Opening or canceling the stage picker does not retire a take.
 
 Within that stage, raw Review holds P1 at the selected frame's recorded position. Otherwise, opening Review from the recording's endpoint adds the same displacement a second time: a pose recorded on a platform can appear above it. Clip Editor captures and saved macros still place their group relative to the target fighter's home.
+
+Closing Review puts P1 back where the hold found it, not where the cursor stopped. While acquiring a legal point, the hold first lifts the body awake, then poses it asleep. The lift is pending, not a terrain refusal; attack geometry still waits for the held pose and root to be acknowledged.
