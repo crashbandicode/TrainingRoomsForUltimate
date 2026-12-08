@@ -95,4 +95,11 @@ fn a_suspended_player_cannot_consume_or_act_on_the_next_practice_record_press() 
     EDGE.store(true, Release);
     unsafe { features::recorder::tint_player(2, 77); }
     assert_eq!(STATUS.load(Acquire), 8 | FINISH);
+
+    // Native Change Stage replaces the terrain, not the practice or P1 body.
+    STATUS.store(8 | ARMED, Release);
+    EDGE.store(true, Release); // Start was pressed for the outgoing take.
+    STATUS.store(16 | ARMED, Release); // The worker arms a fresh take after activation.
+    unsafe { features::recorder::tint_player(2, 77); }
+    assert_eq!(STATUS.load(Acquire), 16 | ARMED, "an outgoing stage press started the successor take");
 }
