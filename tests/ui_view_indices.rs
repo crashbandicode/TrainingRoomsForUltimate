@@ -103,6 +103,21 @@ fn absent() -> Panes {
     Panes { container: core::ptr::null_mut(), all: [core::ptr::null_mut(); p::MENU_COUNT] }
 }
 
+#[test]
+fn late_hud_only_resolves_a_saved_holder_still_in_the_registry() {
+    let mut layout = nn::ui2d::Layout { root_pane: core::ptr::null_mut(), layout_name: c"info_training".as_ptr() };
+    let layout = &raw mut layout;
+    let mut holder = [0usize; 0x460 / 8];
+    holder[0x458 / 8] = layout as usize;
+    let saved = holder.as_ptr().cast::<u8>();
+    // The unregistered fixture is still allocated and still contains the old layout.
+    // Reading its layout would appear to succeed; membership must decide first.
+    unsafe {
+        assert_eq!(registry::saved_layout(&[saved], saved as usize), Some(layout));
+        assert_eq!(registry::saved_layout(&[], saved as usize), None, "retired holder");
+    }
+}
+
 /// Every index range the renderer writes, by its constants, lies inside the resolved array; the roster grid's
 /// per-role marks (badges, All-stripes, Solo Popo) included. The notification panel and the input log are the
 /// input package's panes (found by name when it draws), after the menu's block.

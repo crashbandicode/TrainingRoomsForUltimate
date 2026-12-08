@@ -188,7 +188,7 @@ unsafe extern "C" fn late(frame: u64) -> usize {
             _ => Err(Decline::Stale),
         },
     };
-    match begun.and_then(|(seq, holder, layout, camera)| redraw(seq, holder as *const u8, layout as *mut Layout, &camera)) {
+    match begun.and_then(|(seq, holder, layout, camera)| redraw(seq, holder, layout, &camera)) {
         Ok(holder) => {
             count(Count::Drawn);
             holder
@@ -210,13 +210,11 @@ unsafe extern "C" fn cancel(frame: u64) {
 }
 
 /// Redraw pass `seq` on the holder's layout for the newest sample. The caller recalculates the holder.
-unsafe fn redraw(seq: u32, holder: *const u8, layout: *mut Layout, camera: &Camera) -> Result<usize, Decline> {
-    if registry::layout_of(holder) != Some(layout) {
-        return Err(Decline::Stale);
-    }
+unsafe fn redraw(seq: u32, holder: usize, expected: usize, camera: &Camera) -> Result<usize, Decline> {
+    let layout = registry::saved_layout(registry::holders(), holder).filter(|p| *p as usize == expected).ok_or(Decline::Stale)?;
     hitbox::late_orbs(seq, layout as usize, camera)?;
     if let Err(decline) = tick::late_cue(seq, layout as usize, camera) {
         count(decline.into());
     }
-    Ok(holder as usize)
+    Ok(holder)
 }

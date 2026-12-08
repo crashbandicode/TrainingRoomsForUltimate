@@ -53,6 +53,11 @@ pub unsafe fn layout_of(holder: *const u8) -> Option<*mut Layout> {
     (!layout.is_null()).then_some(layout)
 }
 
+/// Layout for a holder identity retained across the scene update.
+pub unsafe fn saved_layout(_live: &[*const u8], saved: usize) -> Option<*mut Layout> {
+    layout_of(saved as *const u8)
+}
+
 /// `Layout::layout_name` as bytes (compared against ASCII names; never converted to a string).
 pub unsafe fn layout_name<'a>(layout: *mut Layout) -> Option<&'a [u8]> {
     let name = (*layout).layout_name;
