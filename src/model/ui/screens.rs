@@ -73,6 +73,10 @@ fn crumb(menu: &Menu, screen: &Screen, out: &mut Text<120>) {
 /// The page's frame with its right-hand side cleared for a sub-screen or a panel: no groups, no rows of the page, no help.
 fn cleared_page(menu: &Menu, frame: &mut Frame) {
     page_frame(menu, frame);
+    // A Recording file already supplied its breadcrumb; the sub-screen appends its own path.
+    if !frame.crumb.is_empty() {
+        let _ = frame.crumb.write_str("  >  ");
+    }
     frame.group_count = 0;
     frame.rows.fill(RowLine::default());
     frame.row_count = 0;

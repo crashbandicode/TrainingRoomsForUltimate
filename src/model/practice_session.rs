@@ -32,6 +32,15 @@ const GENERATION: u64 = 1 << 11;
 // remembers any first-player initialization, even when a subsequent gap cancels that scene.
 const QUEUED_SCENE: u64 = 3 << 3;
 const REPLACED_PLAYER: u64 = 1 << 5;
+// The clock's modal bits do not overlap its queued scene or replacement flag.
+const PANEL_VISIBLE: u64 = 1 << 6;
+const PANEL_ENTERED: u64 = 1 << 7;
+const PANEL_BITS: u64 = PANEL_VISIBLE | PANEL_ENTERED;
+
+/// A visible input pane on the stock controller-assignment layout is the modal.
+pub fn controller_panel_visible(name: &[u8], input_visible: bool) -> bool {
+    name == b"controller_entry" && input_visible
+}
 
 /// Opaque receipt captured where work originates. A receipt cannot be made by a consumer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,8 +65,14 @@ impl Observation {
     pub fn generation(self) -> u64 { self.0 / GENERATION }
 
     pub fn session(self) -> Option<Session> {
+        if self.0 & PANEL_BITS != 0 { return None; }
+        self.active_owner()
+    }
+
+    // Departure still needs the original receipt after the panel suspends it.
+    fn active_owner(self) -> Option<Session> {
         match self.0 & MASK {
-            TRAINING | WAITING => Some(Session(self.0)),
+            TRAINING | WAITING => Some(Session(self.0 & !DATA)),
             _ => None,
         }
     }
@@ -97,10 +112,22 @@ impl PracticeClock {
         (self.state.fetch_add(0, Ordering::AcqRel) == owner.0).then_some(guard)
     }
 
+    /// Publish a short group of shared fields for their producer. If departure won during
+    /// the writes, retract them before a successor can use those same fields. Both callbacks
+    /// must be nonblocking; preparing the publication belongs outside this dispatch.
+    pub fn publish_for(&self, owner: Session, publish: impl FnOnce(), retract: impl FnOnce()) -> bool {
+        let Some(_dispatch) = self.reset_dispatch(owner) else { return false };
+        publish();
+        // An RMW orders the writes before a later departure, or observes an earlier one.
+        if self.state.fetch_add(0, Ordering::AcqRel) == owner.0 { return true; }
+        retract();
+        false
+    }
+
     fn admit_pending(&self) {
         let _ = self.state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
             let phase = match word & MASK { PENDING_TRAINING => TRAINING, PENDING_WAITING => WAITING, _ => return None };
-            (self.resets.load(Ordering::Acquire) == 0).then_some((word & !MASK) | phase)
+            (word & PANEL_BITS == 0 && self.resets.load(Ordering::Acquire) == 0).then_some((word & !MASK) | phase)
         });
     }
 
@@ -112,6 +139,22 @@ impl PracticeClock {
     }
 
     pub fn current(&self) -> Option<Session> { Observation(self.state.load(Ordering::Acquire), None).session() }
+
+    pub fn controller_panel_blocks(&self) -> bool {
+        self.state.load(Ordering::Acquire) & PANEL_BITS != 0
+    }
+
+    /// The UI thread reports the stock panel. Keep its entry until the game
+    /// thread retires the receipt, even if the panel goes away first.
+    /// Returns whether the panel just became visible during admitted practice.
+    pub fn observe_controller_panel(&self, visible: bool) -> bool {
+        self.state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            if (word & PANEL_VISIBLE != 0) == visible { return None; }
+            if !visible { return Some(word & !PANEL_VISIBLE); }
+            let entered = if Observation(word, None).session().is_some() { PANEL_ENTERED } else { 0 };
+            Some(word | PANEL_VISIBLE | entered)
+        }).is_ok_and(|previous| visible && Observation(previous, None).session().is_some())
+    }
 
     pub fn owns(&self, session: Session) -> bool {
         self.state.load(Ordering::Acquire) == session.0
@@ -136,13 +179,13 @@ impl PracticeClock {
     /// This departure can hand a borrowed fighter field back before admitting another owner.
     pub fn retiring_without_destruction(&self, owner: Session) -> bool {
         let retiring = (owner.0 & !MASK).wrapping_add(GENERATION) | RETIRING;
-        self.state.load(Ordering::Acquire) == retiring
+        self.state.load(Ordering::Acquire) & !PANEL_BITS == retiring
     }
 
     /// A callback already using this owner can finish a hand-back after a mode-only close.
     /// Another admission, or the P1 destructor even at the same address, changes the word.
     pub fn closed_without_destruction(&self, owner: Session) -> bool {
-        self.state.load(Ordering::Acquire) == (owner.0 & !MASK).wrapping_add(GENERATION)
+        self.state.load(Ordering::Acquire) & !PANEL_BITS == (owner.0 & !MASK).wrapping_add(GENERATION)
     }
 
     fn change(&self, from: Observation, phase: u64) -> Option<u64> {
@@ -166,16 +209,21 @@ impl PracticeClock {
             let seen = before.0 & QUEUED_SCENE;
             let next = if initialized { desired << 3 } else if seen == desired << 3 { seen } else { 0 };
             let replaced = if initialized { REPLACED_PLAYER } else { before.0 & REPLACED_PLAYER };
-            if next | replaced != before.0 & DATA {
+            let queued = QUEUED_SCENE | REPLACED_PLAYER;
+            if next | replaced != before.0 & queued {
                 let base = before.0 & !(DATA | MASK);
                 let _ = self.state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
                     if before.1.is_some_and(|d| self.destructions.load(Ordering::Acquire) != d) { return None; }
-                    if word == before.0 { return Some((word & !DATA) | next | replaced); }
+                    if word & !PANEL_BITS == before.0 & !PANEL_BITS {
+                        return Some((word & !queued) | next | replaced);
+                    }
                     // End dispatch finished during the on-init's native reads. Only the same completed
                     // departure and the very same unbroken P1 lifetime may finish that admission.
-                    if initialized && before.1.is_some() && (word == base || word == (base | DESTROYED)) {
+                    let identity = word & !PANEL_BITS;
+                    if initialized && before.1.is_some() && (identity == base || identity == (base | DESTROYED)) {
+                        let pending = base | (word & PANEL_VISIBLE);
                         return Some(match desired {
-                            TRAINING => base | PENDING_TRAINING, WAITING => base | PENDING_WAITING,
+                            TRAINING => pending | PENDING_TRAINING, WAITING => pending | PENDING_WAITING,
                             _ => word.wrapping_add(GENERATION),
                         });
                     }
@@ -185,13 +233,14 @@ impl PracticeClock {
             }
             return None;
         }
-        if phase == desired { return None; }
-        if before.session().is_some() {
+        let blocked = before.0 & PANEL_BITS != 0;
+        if phase == desired && (!blocked || phase == CLOSED) { return None; }
+        if before.active_owner().is_some() {
             return self.end(before, CLOSED);
         }
         if phase == DESTROYED && desired != CLOSED && !initialized { return None; }
         let pending = if desired == TRAINING { PENDING_TRAINING } else { PENDING_WAITING };
-        if desired == CLOSED || self.resets.load(Ordering::Acquire) == 0 {
+        if desired == CLOSED || (!blocked && self.resets.load(Ordering::Acquire) == 0) {
             self.change(before, desired);
         } else {
             if phase != pending { self.change(before, pending); }
@@ -212,19 +261,19 @@ impl PracticeClock {
             // must not release the barrier before that cleanup completes.
             if phase == RETIRING { return Some((word & !QUEUED_SCENE) | 1); }
             if phase == (RETIRING | 1) { return (word & QUEUED_SCENE != 0).then_some(word & !QUEUED_SCENE); }
-            let phase = if Observation(word, None).session().is_some() { RETIRING | 1 } else { DESTROYED };
+            let phase = if Observation(word, None).active_owner().is_some() { RETIRING | 1 } else { DESTROYED };
             Some((word & !MASK).wrapping_add(GENERATION) | phase)
         }).ok()?;
-        Observation(previous, None).session().map(|owner| Departure {
+        Observation(previous, None).active_owner().map(|owner| Departure {
             owner,
-            retiring: (previous & !MASK).wrapping_add(GENERATION) | RETIRING | 1,
+            retiring: (previous & !(MASK | DATA)).wrapping_add(GENERATION) | RETIRING_DESTROYED,
             next: DESTROYED,
         })
     }
 
     fn end(&self, before: Observation, next: u64) -> Option<Departure> {
-        let owner = before.session()?;
-        self.change(before, RETIRING).map(|retiring| Departure { owner, retiring, next })
+        let owner = before.active_owner()?;
+        self.change(before, RETIRING).map(|retiring| Departure { owner, retiring: retiring & !DATA, next })
     }
 
     pub fn finish(&self, departure: Departure) {
@@ -243,7 +292,7 @@ impl PracticeClock {
             let base = if matches!(phase, CLOSED | DESTROYED) && word & REPLACED_PLAYER != 0 {
                 base.wrapping_add(GENERATION)
             } else { base };
-            Some(base | phase)
+            Some(base | phase | (word & PANEL_VISIBLE))
         });
         self.admit_pending();
     }
@@ -382,4 +431,119 @@ pub enum Activity {
 impl Activity {
     pub const ALL: [Self; 12] = [Self::Recording, Self::Editors, Self::Drills, Self::Cpu, Self::States,
         Self::Games, Self::GameSpeed, Self::Input, Self::Requests, Self::Pilot, Self::StageLoad, Self::MatchReplayAndVault];
+}
+
+#[cfg(test)]
+mod controller_panel_tests {
+    use super::*;
+
+    fn practice(scene: Scene) -> (PracticeClock, Session) {
+        let clock = PracticeClock::new();
+        assert!(clock.sample(clock.observe(), Some(scene), true, true).is_none());
+        let receipt = clock.current().unwrap();
+        (clock, receipt)
+    }
+
+    #[test]
+    fn only_the_live_native_controller_panel_takes_over() {
+        assert!(controller_panel_visible(b"controller_entry", true));
+        assert!(!controller_panel_visible(b"controller_entry", false));
+        for name in [b"info_training".as_slice(), b"info_waiting", b"TrModPort", b"controller_entry_other"] {
+            assert!(!controller_panel_visible(name, true));
+        }
+    }
+
+    #[test]
+    fn controller_panel_revokes_the_menu_before_the_game_poll() {
+        for scene in [Scene::Training, Scene::Lobby] {
+            let (clock, owner) = practice(scene);
+            let menu = Request::new();
+            menu.post(&clock, owner, 1);
+            assert_eq!(menu.peek(&clock), Some(1));
+            let before = clock.observe();
+            assert!(clock.observe_controller_panel(true));
+            assert!(!clock.observe_controller_panel(true));
+            assert!(clock.controller_panel_blocks());
+            assert_eq!(clock.current(), None);
+            assert!(!clock.owns(owner));
+            assert_eq!(menu.peek(&clock), None);
+            assert!(clock.sample(before, Some(scene), true, false).is_none());
+
+            let end = clock.sample(clock.observe(), Some(scene), true, false).unwrap();
+            assert_eq!(end.owner, owner);
+            assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+            clock.finish(end);
+            assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+            assert_eq!(clock.current(), None);
+
+            assert!(!clock.observe_controller_panel(false));
+            assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+            let fresh = clock.current().unwrap();
+            assert_ne!(fresh, owner);
+            menu.post(&clock, owner, 2);
+            assert_eq!(menu.take(&clock), None);
+        }
+    }
+
+    #[test]
+    fn controller_panel_pulse_still_retires_the_old_receipt() {
+        let scene = Scene::Training;
+        let (clock, owner) = practice(scene);
+        assert!(clock.observe_controller_panel(true));
+        assert!(!clock.observe_controller_panel(false));
+        assert!(clock.controller_panel_blocks());
+        assert_eq!(clock.current(), None);
+
+        let end = clock.sample(clock.observe(), Some(scene), true, false).unwrap();
+        assert_eq!(end.owner, owner);
+        // There is no second menu to close while the old receipt is retiring.
+        assert!(!clock.observe_controller_panel(true));
+        assert!(clock.controller_panel_blocks());
+        clock.finish(end);
+        assert!(clock.controller_panel_blocks());
+        assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+        assert_eq!(clock.current(), None);
+
+        clock.observe_controller_panel(false);
+        assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+        assert_ne!(clock.current(), Some(owner));
+        assert!(clock.current().is_some());
+    }
+
+    #[test]
+    fn controller_panel_does_not_release_a_dying_fighter() {
+        let scene = Scene::Training;
+        let (clock, owner) = practice(scene);
+        clock.observe_controller_panel(true);
+        let end = clock.sample(clock.observe(), Some(scene), true, false).unwrap();
+        assert_eq!(end.owner, owner);
+        assert!(clock.player_destroyed().is_none());
+        clock.observe_controller_panel(false);
+        clock.finish(end);
+
+        assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());
+        assert_eq!(clock.current(), None);
+        assert!(clock.sample(clock.observe(), Some(scene), true, true).is_none());
+        assert!(clock.current().is_some());
+    }
+
+    #[test]
+    fn controller_panel_preserves_replacement_but_defers_its_admission() {
+        let scene = Scene::Training;
+        let (clock, owner) = practice(scene);
+        assert!(clock.observe_controller_panel(true));
+        let end = clock.sample(clock.observe(), Some(scene), true, false).unwrap();
+        assert!(clock.retiring_without_destruction(owner));
+        clock.sample(clock.observe(), Some(Scene::Lobby), true, true);
+        assert!(!clock.retiring_before_replacement(owner));
+        clock.finish(end);
+        assert_eq!(clock.current(), None);
+        assert!(clock.controller_panel_blocks());
+
+        clock.observe_controller_panel(false);
+        clock.sample(clock.observe(), Some(Scene::Lobby), true, false);
+        let fresh = clock.current().unwrap();
+        assert_eq!(fresh.scene(), Scene::Lobby);
+        assert_ne!(fresh, owner);
+    }
 }

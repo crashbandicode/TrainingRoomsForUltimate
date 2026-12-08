@@ -358,7 +358,12 @@ fn the_runtime_uses_the_close_window_rules() {
     ]);
     let close = body(worker, "close");
     assert!(close.contains("start_close_window(true)") && !close.contains("CLOSING.store(true"), "the menu's close uses the shared window");
-    assert_eq!(worker.matches("POPUP.store(").count(), 2, "POPUP is published outside publish_popup and the session clear");
+    assert_eq!(worker.matches("POPUP.store(").count(), 3, "only publication, retraction and generation reset write POPUP");
+    ordered(body(worker, "publish_surface"), &["PRACTICE.publish_for(owner, write", "POPUP.store(false", "INPUT_OWNERS.fetch_and(!Owners::MENU.bits()"]);
+    ordered(body(worker, "run"), &["session.layer_owner = crate::runtime::scene::PRACTICE.current()", "port::worker_events()", "sync_panels(&mut session)"]);
+    let layer = include_str!("../src/runtime/macros/port.rs");
+    ordered(body(layer, "worker_tick"), &["PRACTICE.current()", "named_macros::session_revision()", "worker_events();",
+        "publish_queries(revision)", "sync_owner(origin)", "service_keyboard()", "publish_queries(revision)", "sync_owner(origin)"]);
     assert_eq!(worker.matches("sync_popup_owner();").count(), 1, "the owner is synced without publish_popup's close window");
     ordered(body(worker, "toggle_popup"), &["on_request(", "publish_popup(", "post_recording_effect("]);
     ordered(body(worker, "handle"), &["press(button, s)", "publish_popup(menu.recording().popup_open())"]);

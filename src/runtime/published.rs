@@ -170,7 +170,12 @@ pub static INPUT_OWNERS: AtomicU8 = AtomicU8::new(0);
 
 /// The owners now (pkg4's chords, recorder and notices and pkg5's display read it).
 pub fn input_owners() -> crate::model::input_delay::Owners {
-    crate::model::input_adapter::owners(&INPUT_OWNERS)
+    use crate::model::input_delay::Owners;
+    let owners = crate::model::input_adapter::owners(&INPUT_OWNERS);
+    if crate::runtime::scene::PRACTICE.controller_panel_blocks() {
+        return Owners::from_bits(owners.bits() & (Owners::VANILLA_PAUSE.bits() | Owners::NATIVE_UI_BUSY.bits()));
+    }
+    owners
 }
 
 /// Set while the hot-swap engine replaces a fighter (package 6); the reset hub does not run then.

@@ -612,7 +612,8 @@ fn throw_observer_graph(runtime: &Path) -> Graph {
     for contract in [
         "static PRACTICE: PracticeClock = PracticeClock::new();",
         "fn current(&self) -> Option<Session> { Observation(self.state.load(Ordering::Acquire), None).session() }",
-        "fn session(self) -> Option<Session> { match self.0 & MASK { TRAINING | WAITING => Some(Session(self.0)), _ => None, } }",
+        "fn session(self) -> Option<Session> { if self.0 & PANEL_BITS != 0 { return None; } self.active_owner() }",
+        "fn active_owner(self) -> Option<Session> { match self.0 & MASK { TRAINING | WAITING => Some(Session(self.0 & !DATA)), _ => None, } }",
     ] {
         let body = callgraph::lex(contract);
         assert!(model.windows(body.len()).any(|tokens| tokens == body), "review model observer contract {contract}");
