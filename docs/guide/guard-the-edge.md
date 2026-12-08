@@ -2,6 +2,10 @@
 
 ## Stop the recovery and get back
 
+![Guard the Edge with the stock CPU, three adjacent set-up actions, Session and Start conditions.](../media/055-guard-root.webp)
+
+*Choose the fighter and mode below Start. [Start conditions](../media/055-guard-conditions.webp) sets the CPU’s percent, whether it keeps its midair jumps and whether you can place it under the stage. Training, v0.5.5.*
+
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4f617bfcf12709db297f3a6d204e1dc029aef9b4" autoplay muted loop playsinline controls></video>
 
 *Place the CPU offstage, then secure a stock.* [Open the clip](../media/tut-guard-edge-setup-and-score.mp4)

@@ -2,6 +2,10 @@
 
 ## Break a flying target
 
+![Eggs-ercise with three hitboxes selected. Hit rule is Quiz, Pin name above P1 is On, and Quiz draw is Keep until hit.](../media/055-eggs-quiz-root.webp)
+
+*Choose the allowed attacks in **Breaks on**, then choose the matching rule in **Hit rule**. Training, v0.5.5.* [Hitboxes](../media/055-eggs-hitboxes.webp) · [Target flight](../media/055-eggs-flight.webp) · [Run settings](../media/055-eggs-run.webp)
+
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d146fc36a0ab8dacc74690ea1c4e9dd700ddb96d" autoplay muted loop playsinline controls></video>
 
 *Start Eggs-ercise, watch the target appear, then stop.* [Open the clip](../media/tut-practice-start-stop.mp4)
@@ -51,6 +55,8 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose which part of a mov
 | Run settings | Change Hit streak or CPU during a game. |  |
 
 ### Read and name a Quiz choice
+
+Pikachu’s two recorded Jab parts appear as [`jab1 1 · #0` and `jab1 2 · #1` in Selected names](../media/055-eggs-jab-names.webp). With the [name pinned above P1](../media/055-eggs-jab-pin.webp), match the number on the egg to the name above your tag.
 
 | What you see | What it means |
 |---|---|

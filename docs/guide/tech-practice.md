@@ -2,6 +2,10 @@
 
 ## Tech a surface on impact
 
+![Tech practice with Set up…, Surface and Tech point above Launch settings and Attempt settings.](../media/055-tech-root.webp)
+
+*Use [Launch settings](../media/055-tech-launch.webp) for the hit and its timing. Use [Attempt settings](../media/055-tech-attempt.webp) for DI, facing, camera and the wizard preview. Training, v0.5.5.*
+
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/06f2e177fd688cb83df11218d9683acbd09a3c47" autoplay muted loop playsinline controls></video>
 
 *The third attempt is a missed tech.* [Open the clip](../media/tut-tech-practice.mp4)

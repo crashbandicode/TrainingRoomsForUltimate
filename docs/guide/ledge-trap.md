@@ -2,6 +2,10 @@
 
 ## Keep the CPU off the stage
 
+![Ledge Trap with CPU level directly below Start and Round rules at the bottom.](../media/055-trap-root.webp)
+
+*Change CPU level here; pressing Right at 9 wraps to 1. Open [Round rules](../media/055-trap-rules.webp) for CPU percent, Ledge Delay and the two timers. Training, v0.5.5.*
+
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0efe3cf261fcd828bc112098bc06d90bc7a55da2" autoplay muted loop playsinline controls></video>
 
 *Set up…: the CPU hangs left, then Y moves it right.* [Open the clip](../media/tut-ledge-trap-hang.mp4)
