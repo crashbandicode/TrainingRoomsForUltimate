@@ -47,4 +47,10 @@ fn quiz_pin_native_tag_tree_replacement_visibility_and_transforms() {
     manager[1]=manager[0]; assert_eq!(read(),None); manager[1]=unsafe{manager[0].add(1)};
     outer.layout_name=c"info_melee".as_ptr(); assert_eq!(read(),None); outer.layout_name=c"info_playercursor".as_ptr();
     assert_eq!(read(),Some([98.,-3.,102.,3.]));
+    // A rebuild can insert a sibling without changing the native lookup name or the live P1 sublayout.
+    let mut p2 = node("set_cursor_p2");
+    children(&mut canvas, &mut [&mut p2, &mut part.pane]);
+    assert_eq!(read(), Some([98.,-3.,102.,3.]), "a visible P1 tag is identified by name, not its sibling index");
+    children(&mut canvas, &mut [&mut p2]);
+    assert_eq!(read(), None, "never substitute P2 for an absent P1");
 }
