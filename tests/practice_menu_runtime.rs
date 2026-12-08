@@ -1480,7 +1480,7 @@ fn native_scene_departure_retires_trace_and_fences_borrowed_hud() {
     assert!(end.contains("target_trace::session_clear();"));
     assert!(end.contains("ui::clear_session_state();"));
     let trace = src("src/runtime/features/target_trace.rs");
-    assert!(item(&trace, "pub(super) fn session_clear()").contains("STATUS.fetch_update("));
+    assert!(item(&trace, "fn session_clear()").contains("STATUS.fetch_update("));
     let ui = src("src/runtime/ui/mod.rs");
     assert!(item(&ui, "pub fn clear_session_state()").contains("facts::forget_frame_facts();"));
 
