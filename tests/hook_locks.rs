@@ -62,6 +62,11 @@ const HOOK_LOCKS: &[(&str, &str)] = &[
     // rc.14 Eggs-ercise: the run is stepped by the fighter pass and reset by the on-init wrapper (game thread); the layout
     // tick reads its egg. The menu worker reaches it only through atomics (`eggs_start`, `publish`).
     ("features/hitbox.rs", "RUN"),
+    // The Less Lag late HUD step (2026-12-08): the UI walk notes its plan and caption, the caller's Draw job and main thread
+    // redraw them; every taker uses `try_lock`, and no plugin thread may reach them.
+    ("late_hud.rs", "STATE"),
+    ("features/hitbox.rs", "LATE_ORBS"),
+    ("ui/tick.rs", "LATE_CUE"),
     // rc.14 Break the Targets: P1's poll (the input thread), P1's pass (the game thread) and the layout tick take it; the menu worker
     // reaches it only through atomics and a mailbox.
     ("features/btt.rs", "BTT"),

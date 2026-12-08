@@ -28,10 +28,13 @@ pub fn install(usable: &dyn Fn(&crate::model::sites::Site) -> bool) -> bool {
 #[skyline::hook(offset = UI_PASS_CALCULATE_OFFSET, inline)]
 unsafe fn ui_pass_calculate(ctx: &mut InlineCtx) {
     let _scope = HookScope::enter_hook(HookId::UiPassCalculate);
-    if let Some(layout) = registry::layout_of(ctx.registers[23].x() as *const u8) {
+    let holder = ctx.registers[23].x() as *const u8;
+    if let Some(layout) = registry::layout_of(holder) {
         #[cfg(feature = "diag")]
         context_reference(ctx, layout, false);
+        let pass = crate::runtime::late_hud::open_pass(holder, layout);
         tick::tick(layout, false);
+        crate::runtime::late_hud::close_pass(pass);
     }
 }
 

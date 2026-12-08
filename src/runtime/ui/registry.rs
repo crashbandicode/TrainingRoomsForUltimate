@@ -44,6 +44,18 @@ pub unsafe fn holders() -> &'static [*const u8] {
     std::slice::from_raw_parts(begin, end.offset_from(begin) as usize)
 }
 
+/// The holders the manager draws as render kind `kind` (`main+0x3785da0`'s list at `+0x18 + kind * 0x18`).
+pub unsafe fn kind_holders(kind: usize) -> &'static [*const u8] {
+    use crate::model::late_hud::{MANAGER_KIND_LIST, MANAGER_KIND_STRIDE};
+    let Some(manager) = manager() else { return &[] };
+    let vector = manager.add(MANAGER_KIND_LIST + kind * MANAGER_KIND_STRIDE) as *const *const *const u8;
+    let (begin, end) = (*vector, *vector.add(1));
+    if begin.is_null() || end < begin {
+        return &[];
+    }
+    std::slice::from_raw_parts(begin, end.offset_from(begin) as usize)
+}
+
 /// A holder's layout; `None` for a null holder or layout.
 pub unsafe fn layout_of(holder: *const u8) -> Option<*mut Layout> {
     if holder.is_null() {

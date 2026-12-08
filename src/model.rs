@@ -43,6 +43,8 @@ pub mod developer_debug;
 pub mod developer_reload;
 #[path = "model/deluxe_overlay.rs"]
 pub mod deluxe_overlay;
+#[path = "model/late_hud.rs"]
+pub mod late_hud;
 #[path = "model/cut_file.rs"]
 pub mod cut_file;
 #[cfg(any(test, target_os = "switch"))]

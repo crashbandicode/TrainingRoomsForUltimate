@@ -15,7 +15,8 @@ use crate::runtime::diag_log::diagnostic;
 use crate::runtime::published::INPUT_OWNERS;
 use crate::runtime::ui::state::{self, CLOSE_COUNT, CLOSING, EXT_SHOWN, FRAME, FRAME_SEQ, LAYOUT_READY, MENU_SHOWN, OPEN, PAUSE_ACTIVE, POLLS_AT_TICK};
 use crate::runtime::ui::{chips, thumbs, hud, pane, registry};
-use crate::runtime::ui::view::{CoursePanes, Crop, Panes};
+use crate::runtime::ui::view::{CoursePanes, Crop, Panes, PinnedCue};
+use crate::model::late_hud::{Camera, Count, Decline};
 use crate::runtime::{game, scene::{self, PRACTICE}};
 use crate::model::practice_games::TargetHudOwner;
 
@@ -264,7 +265,8 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     if matches!(mode, 3 | 4) { panes.draw_border(border); }
     if let Some(hud) = course_hud.filter(|_| course) {
         course_panes.notice_bottom = hud.notice_bottom;
-        panes.draw_precision(course_panes, &hud.targets, hud.paths.as_ref(), summary, waiting);
+        let cue = panes.draw_precision(course_panes, &hud.targets, hud.paths.as_ref(), summary, waiting);
+        note_late_cue(layout as usize, origin, cue);
     }
     #[cfg(feature = "diag")]
     if let (Some(start), Some(hud)) = (course_timer, course_hud) {
@@ -314,6 +316,49 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     if chips::run(panes) {
         FRAME_SEQ.fetch_add(1, Ordering::Release);
     }
+}
+
+/// The quiz caption a practice pass drew, for the Less Lag late step (`late_cue`).
+#[derive(Clone, Copy)]
+struct LateCue {
+    seq: u32,
+    layout: usize,
+    origin: Option<scene::Session>,
+    cue: Option<PinnedCue>,
+}
+
+static LATE_CUE: Mutex<Option<LateCue>> = Mutex::new(None);
+
+/// Only while a caller is armed and this layout's pass is open (`late_hud::pass_seq`).
+fn note_late_cue(layout: usize, origin: Option<scene::Session>, cue: Option<PinnedCue>) {
+    let Some(seq) = crate::runtime::late_hud::pass_seq(layout) else { return };
+    match LATE_CUE.try_lock() {
+        Some(mut slot) => *slot = Some(LateCue { seq, layout, origin, cue }),
+        None => crate::runtime::late_hud::count(Count::Busy),
+    }
+}
+
+/// The Less Lag late step's quiz caption: move the caption pass `seq` pinned to P1's head to the head of the newest
+/// sample projected with `camera`. Nothing to do when that pass drew no pinned caption; declines when the pin, the
+/// layout or the panes changed since.
+///
+/// # Safety
+/// The main thread after the UI walk joined and before the frame is submitted; `layout` is that pass's live layout.
+pub(crate) unsafe fn late_cue(seq: u32, layout: usize, camera: &Camera) -> Result<(), Decline> {
+    use crate::runtime::features::hitbox;
+    let Some(note) = (*LATE_CUE.try_lock().ok_or(Decline::Busy)?).filter(|note| note.seq == seq && note.layout == layout)
+    else { return Ok(()) };
+    let Some(pinned) = note.cue else { return Ok(()) };
+    let head = hitbox::late_quiz_head(note.origin.ok_or(Decline::Stale)?)?;
+    let pin = hitbox::late_projector(camera)(head).filter(|[x, y]| x.abs() <= 960.0 && y.abs() <= 540.0)
+        .ok_or(Decline::Stale)?;
+    let rect = pinned.moved(pin).ok_or(Decline::Stale)?;
+    let r = RESOLVED.try_lock().ok_or(Decline::Busy)?;
+    if r.layout != layout || INVALIDATE.load(Ordering::Acquire) || r.trace_mode != 3 {
+        return Err(Decline::Stale);
+    }
+    r.panes.as_ref().ok_or(Decline::Stale)?.draw_cue(&pinned.caption, rect);
+    Ok(())
 }
 
 /// Sample only borrowed panes on the UI job thread. The stock in/out
