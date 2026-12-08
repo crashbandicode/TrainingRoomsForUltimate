@@ -745,10 +745,13 @@ mod tests {
             "if !actor.live() { return; }",
             "block.set_seen(slot, seen);",
             "block.ack(slot, generation);",
+            "if let Some(trace) = trace {",
+            "let lifting = seen == SEEN_HELD && holds[slot].is_some_and(|h| !h.asleep);",
+            "super::target_trace::hold_result(block, trace, lifting);",
+            "}",
         ];
         let taken = at(start[1]).expect("the partner is taken in the role's callback");
         assert_eq!(frame[taken - 1..taken - 1 + start.len()], start);
-        assert_eq!(frame[taken - 1 + start.len()], "if let Some(trace) = trace { super::target_trace::hold_result(block, trace); }");
         assert_eq!(lines(item("unsafe fn put_back(block: &Block, index: usize, hold: &mut CpuPreview, actor: Actor) {")), [
             "let accessor = actor.accessor;",
             "let live = || actor.live();",
