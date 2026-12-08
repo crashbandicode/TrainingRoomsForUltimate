@@ -22,21 +22,33 @@ const ARMED: u32 = 1;
 const RECORDING: u32 = 2;
 const FINISH: u32 = 3;
 const PHASE: u32 = 7;
-static STATUS: AtomicU32 = AtomicU32::new(IDLE);
+static STATUS: AtomicU64 = AtomicU64::new(0);
+fn status() -> u32 { STATUS.load(Acquire) as u32 }
+fn seed(current: u32, serial: u32) {
+    GAPS.store(u64::from(serial) << 32, Release);
+    STATUS.store((u64::from(serial) << 32) | u64::from(current), Release);
+}
 static EDGE: AtomicBool = AtomicBool::new(false);
+static GAPS: AtomicU64 = AtomicU64::new(1 << 32);
 static SWITCH_AT_BODY: AtomicBool = AtomicBool::new(false);
+static REARM_AT_CAS: AtomicBool = AtomicBool::new(false);
 
 mod chords {
     use super::*;
+    use features::target_trace;
     #[derive(Copy, Clone)] pub enum Request { InputRecord }
-    struct Holder { detector: Detector }
+    struct State { detector: Detector, record_owner: Option<(u32, u32)> }
     struct Detector;
     impl Detector { fn consume(&mut self, _: Request) -> bool { EDGE.swap(false, AcqRel) } }
-    struct Lock(std::sync::Mutex<Holder>);
-    impl Lock { fn lock(&self) -> std::sync::MutexGuard<'_,Holder> { self.0.lock().unwrap() } }
-    static STATE: Lock = Lock(std::sync::Mutex::new(Holder { detector: Detector }));
-    fn retire_detector(_: &mut Holder) {}
-    fn note_pending(_: &Holder) {}
+    struct Lock(std::sync::Mutex<State>);
+    impl Lock { fn lock(&self) -> std::sync::MutexGuard<'_,State> { self.0.lock().unwrap() } }
+    static STATE: Lock = Lock(std::sync::Mutex::new(State { detector: Detector, record_owner: None }));
+    fn retire_detector(_: &mut State) {}
+    fn note_pending(_: &State) {}
+    pub fn press() {
+        bind_record(&mut STATE.lock(), super::target_trace::record_owner());
+        EDGE.store(true, Release);
+    }
     // CHORD_OWNER
 }
 mod features {
@@ -46,11 +58,33 @@ mod features {
         use super::*;
         use runtime::scene;
         mod worker { pub fn wake() {} }
-        fn status() -> u32 { STATUS.load(Acquire) }
-        fn phase() -> u32 { status() & PHASE }
+        type Game = ();
+        struct TraceTake;
+        impl TraceTake { fn new(_: usize, _: usize) -> Option<Self> { Some(Self) } }
+        const MAX_FRAMES: usize = 1;
+        const MAX_HITS: usize = 1;
+        struct Session { pending: Option<TraceTake> }
+        impl Session { fn bind(&mut self, _: Game) {} }
+        struct Lock(std::sync::Mutex<Session>);
+        impl Lock { fn lock(&self) -> std::sync::MutexGuard<'_, Session> { self.0.lock().unwrap() } }
+        static SESSION: Lock = Lock(std::sync::Mutex::new(Session { pending: None }));
+        static CAPTURED: AtomicU32 = AtomicU32::new(0);
+        static FULL: AtomicBool = AtomicBool::new(false);
+        fn worker_session(s: &mut Session, _: u32) -> &mut Session { s }
+        mod replay_capture { pub fn capture_ready() -> bool { true } pub fn editor_open() -> bool { false } }
+        fn interpose_at_cas() {
+            if REARM_AT_CAS.swap(false, AcqRel) {
+                record_cancel();
+                assert_eq!(status(), 16 | IDLE);
+                assert!(arm(()));
+                assert_eq!(record_owner(), Some((16 | ARMED, 2)));
+            }
+        }
+        // TRACE_ARM
+        // TRACE_CANCEL
         // TRACE_CAS
         // TRACE_CHORD
-        pub fn record_chord_owned() -> bool { matches!(phase(), ARMED | RECORDING | FINISH) }
+        // TRACE_OWNER
     }
     pub mod recorder {
         use super::*;
@@ -64,8 +98,8 @@ mod features {
             pub fn module_accessor(_: usize) -> Option<usize> {
                 if SWITCH_AT_BODY.swap(false, AcqRel) {
                     scene::SERIAL.store(2, Release);
-                    STATUS.store(8 | ARMED, Release);
-                    EDGE.store(true, Release);
+                    seed(8 | ARMED, 1);
+                    chords::press();
                 }
                 Some(77)
             }
@@ -74,25 +108,58 @@ mod features {
         fn tint(_: scene::Session, _: usize, _: u8) {}
         // TINT_PLAYER
     }
-    pub fn late_phase(owner: u64) { target_trace::record_chord(owner); }
+    pub fn late_phase(owner: u64) { target_trace::record_chord(owner, (ARMED, 1)); }
 }
+use features::target_trace;
 
 #[test]
 fn a_suspended_player_cannot_consume_or_act_on_the_next_practice_record_press() {
     runtime::scene::SERIAL.store(1, Release);
-    STATUS.store(ARMED, Release);
+    seed(ARMED, 1);
     SWITCH_AT_BODY.store(true, Release);
     unsafe { features::recorder::tint_player(1, 77); }
     assert!(EDGE.load(Acquire), "B retains its new Record chord");
-    assert_eq!(STATUS.load(Acquire), 8 | ARMED);
+    assert_eq!(status(), 8 | ARMED);
     features::late_phase(1);
-    assert_eq!(STATUS.load(Acquire), 8 | ARMED, "a delayed accepted A edge cannot move B to Recording");
+    assert_eq!(status(), 8 | ARMED, "a delayed accepted A edge cannot move B to Recording");
     unsafe { features::recorder::tint_player(2, 77); }
     assert!(!EDGE.load(Acquire));
-    assert_eq!(STATUS.load(Acquire), 8 | RECORDING);
+    assert_eq!(status(), 8 | RECORDING);
     features::late_phase(1);
-    assert_eq!(STATUS.load(Acquire), 8 | RECORDING, "a delayed A edge cannot finish B's recording");
-    EDGE.store(true, Release);
+    assert_eq!(status(), 8 | RECORDING, "a delayed A edge cannot finish B's recording");
+    chords::press();
     unsafe { features::recorder::tint_player(2, 77); }
-    assert_eq!(STATUS.load(Acquire), 8 | FINISH);
+    assert_eq!(status(), 8 | FINISH);
+
+    // Native Change Stage replaces the terrain, not the practice or P1 body.
+    seed(8 | ARMED, 1);
+    chords::press(); // Start was pressed for the outgoing take.
+    seed(16 | ARMED, 1); // Isolate the stage epoch change.
+    unsafe { features::recorder::tint_player(2, 77); }
+    assert_eq!(status(), 16 | ARMED, "an outgoing stage press started the successor take");
+    features::target_trace::record_chord(2, (8 | ARMED, 1)); // Already consumed on the old stage.
+    assert_eq!(status(), 16 | ARMED);
+    chords::press();
+    seed(16 | ARMED, 2); // Same stage and phase, another take.
+    unsafe { features::recorder::tint_player(2, 77); }
+    assert_eq!(status(), 16 | ARMED);
+    chords::press();
+    unsafe { features::recorder::tint_player(2, 77); }
+    assert_eq!(status(), 16 | RECORDING);
+    chords::press(); // Stop must not become ordinary Record on retirement.
+    seed(24 | IDLE, 2);
+    assert!(!chords::consume_record(2, None));
+    chords::press();
+    assert!(chords::consume_record(2, None));
+
+    // Run the real cancel and arm after the old Start's validation, immediately before its CAS.
+    seed(16 | ARMED, 1);
+    chords::press();
+    REARM_AT_CAS.store(true, Release);
+    unsafe { features::recorder::tint_player(2, 77); }
+    assert!(!REARM_AT_CAS.load(Acquire));
+    assert_eq!(target_trace::record_owner(), Some((16 | ARMED, 2)), "the old Start changed the rearmed take at the CAS boundary");
+    chords::press();
+    unsafe { features::recorder::tint_player(2, 77); }
+    assert_eq!(target_trace::record_owner(), Some((16 | RECORDING, 2)));
 }

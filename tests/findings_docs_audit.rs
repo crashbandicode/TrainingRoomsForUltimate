@@ -671,16 +671,16 @@ fn the_record_chord_starts_a_recording_whatever_the_old_trigger_row_holds() {
     let player = body(recorder, "tint_player");
     assert!(!step.contains("trigger_chord") && !player.contains("trigger_chord"));
     ordered(step, &[
-        "let record = !super::target_trace::record_chord_owned() && chords::consume_for(session, Request::InputRecord);",
+        "let record = chords::consume_record(session, None);",
         "record_chord(record, recording_host::capturing()",
     ]);
     ordered(player, &[
-        "if super::target_trace::record_chord_owned()",
+        "if let Some(owner) = super::target_trace::record_owner()",
         "&& natives::module_accessor(0) == Some(accessor)",
-        "&& chords::consume_for(session, Request::InputRecord)",
-        "super::target_trace::record_chord(session);",
+        "&& chords::consume_record(session, Some(owner))",
+        "super::target_trace::record_chord(session, owner);",
     ]);
-    assert_eq!(recorder.matches("chords::consume_for(session, Request::InputRecord)").count(), 2);
+    assert_eq!(recorder.matches("chords::consume_record(session, ").count(), 2);
     for request in ["PlayPlayer", "InputPlayback"] {
         assert!(step.contains(&format!("chords::consume_for(session, Request::{request})")));
     }

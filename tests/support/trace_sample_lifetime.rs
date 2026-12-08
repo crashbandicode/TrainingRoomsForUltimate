@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering:
 use std::sync::{Mutex, MutexGuard};
 static OWNER: AtomicU64 = AtomicU64::new(1);
 static EPOCH: AtomicU32 = AtomicU32::new(11);
-static STATUS: AtomicU32 = AtomicU32::new(10);
+static STATUS: AtomicU64 = AtomicU64::new((11 << 32) | 10);
 static INTERPOSE: AtomicU32 = AtomicU32::new(0);
 static STATE_READS: AtomicUsize = AtomicUsize::new(0);
 static GAPS: AtomicU64 = AtomicU64::new(11 << 32);
@@ -10,8 +10,7 @@ static CAPTURED: AtomicU32 = AtomicU32::new(0);
 static FULL: AtomicBool = AtomicBool::new(false);
 const PHASE: u32 = 7;
 const FINISH: u32 = 3;
-fn status() -> u32 { STATUS.load(Acquire) }
-fn transition(_: u32, _: u32) -> bool { false }
+fn transition(_: u64, _: u32) -> bool { false }
 mod worker { pub fn wake() {} }
 mod scene {
     pub static PRACTICE: Clock = Clock;
@@ -38,7 +37,7 @@ mod facts { pub fn fact_practice_enabled() -> bool { true } }
 fn interpose(step: u32) {
     assert!(SESSION.try_lock().is_some(), "native read ran with the trace session held");
     if INTERPOSE.compare_exchange(step, 0, AcqRel, Acquire).is_ok() {
-        OWNER.store(2, Release); EPOCH.store(12, Release); STATUS.store(18, Release); GAPS.store(12 << 32, Release);
+        OWNER.store(2, Release); EPOCH.store(12, Release); STATUS.store((12 << 32) | 18, Release); GAPS.store(12 << 32, Release);
     }
 }
 fn root_z(_: usize) -> Option<f32> { interpose(1); Some(2.0) }
@@ -86,7 +85,7 @@ fn trace_sample_lifetime_interposition() {
     let accessor = &mut actor as *mut _ as usize;
     let fighter = hitbox::QueuedFighter { origin: 1, life: hitbox::Life { id: 9 }, accessor, trace_epoch: 11 };
     for interrupt in [1, 2, 3] {
-        OWNER.store(1, Release); EPOCH.store(11, Release); STATUS.store(10, Release); GAPS.store(11 << 32, Release);
+        OWNER.store(1, Release); EPOCH.store(11, Release); STATUS.store((11 << 32) | 10, Release); GAPS.store(11 << 32, Release);
         *SESSION.try_lock().unwrap() = Some(Session { epoch: 8, pending: Some(TraceTake::default()) });
         STATE_READS.store(0, Release); INTERPOSE.store(interrupt, Release);
         unsafe { target_trace::sample(fighter, (10, 11), Some(&[])) };

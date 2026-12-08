@@ -1374,7 +1374,7 @@ fn trace_native_reads_follow_practice_ownership_and_editor_generation() {
     }
     before(item(&hitbox, "fn sample_target_trace("), "origin.filter(|s| scene::receipt() == Some(*s))", "natives::module_accessor(");
     before(item(&trace, "unsafe fn sample("), "!facts::fact_practice_enabled()", "replay_capture::state_if_current(");
-    before(item(&trace, "unsafe fn sample("), "status() == current", "replay_capture::state_if_current(");
+    before(item(&trace, "unsafe fn sample("), "STATUS.load(Acquire) == word", "replay_capture::state_if_current(");
     before(item(&trace, "unsafe fn sample("), "replay_capture::state_if_current(", "SESSION.try_lock()");
     before(item(&trace, "fn hold_result("), "visit.model_current(block)", "held_root(");
     before(item(&trace, "fn hold_result("), "held_root(", "SESSION.try_lock()");
@@ -1730,11 +1730,21 @@ fn foreign_record_press_survives_a_reused_player_accessor() {
     let chords = include_str!("../src/runtime/features/chords.rs");
     let recorder = include_str!("../src/runtime/features/recorder.rs");
     let trace = include_str!("../src/runtime/features/target_trace.rs");
-    let consumer = ["pub(super) fn consume_for(", "fn consume_owned("].map(|name| item(chords, name)).join("\n");
+    let poll = item(chords, "pub unsafe fn on_poll(");
+    let sample = poll.find("let record_owner = super::target_trace::record_owner();").unwrap();
+    let buttons = poll.find("let buttons = field::BUTTONS.map(read);").unwrap();
+    let bind = poll.find("bind_record(&mut state, record_owner);").unwrap();
+    assert!(sample < buttons && buttons < bind && bind < poll.find("detector.poll_owned(").unwrap());
+    let consumer = ["fn bind_record(", "pub(super) fn consume_record("].map(|name| item(chords, name)).join("\n");
     let fixture = include_str!("support/session_record_chord.rs")
         .replace("// CHORD_OWNER", &consumer)
+        .replace("// TRACE_ARM", item(trace, "pub(crate) fn arm("))
+        .replace("// TRACE_CANCEL", item(trace, "pub(super) fn record_cancel("))
         .replace("// TRACE_CAS", item(trace, "fn transition("))
+        .replace("// TRACE_OWNER", item(trace, "pub(super) fn record_owner("))
         .replace("// TRACE_CHORD", item(trace, "pub(super) fn record_chord("))
+        .replace("STATUS.compare_exchange(", "{ interpose_at_cas(); &STATUS }.compare_exchange(")
+        .replace("pub(super) fn", "pub(crate) fn") // Expose the extracted siblings to the fixture driver.
         .replace("// TINT_PLAYER", item(recorder, "pub(crate) unsafe fn tint_player("));
     super::roster_request_handoff::run_fixture("foreign-record-edge", &fixture);
 }

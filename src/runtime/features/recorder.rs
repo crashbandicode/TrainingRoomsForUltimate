@@ -459,12 +459,11 @@ pub(crate) unsafe fn tint_player(session: scene::Session, accessor: usize) {
     if !ENABLED.load(Ordering::Acquire) {
         return;
     }
-    if super::target_trace::record_chord_owned()
-        && crate::runtime::lobby::training::practice::enabled()
-        && natives::module_accessor(0) == Some(accessor)
-        && chords::consume_for(session, Request::InputRecord)
-    {
-        super::target_trace::record_chord(session);
+    if let Some(owner) = super::target_trace::record_owner() {
+        if crate::runtime::lobby::training::practice::enabled() && natives::module_accessor(0) == Some(accessor)
+            && chords::consume_record(session, Some(owner)) {
+            super::target_trace::record_chord(session, owner);
+        }
     }
     let Some(rgb) = recording_host::player_tint() else { return };
     if load_consts() && natives::module_accessor(0) == Some(accessor) {
@@ -544,7 +543,7 @@ unsafe fn mash_start(session: scene::Session, settings: &RecorderSettings, key: 
 unsafe fn chord_step(session: scene::Session, body: Body) -> bool {
     let play_player = chords::consume_for(session, Request::PlayPlayer);
     let playback = chords::consume_for(session, Request::InputPlayback);
-    let record = !super::target_trace::record_chord_owned() && chords::consume_for(session, Request::InputRecord);
+    let record = chords::consume_record(session, None);
     if super::record_place::wizard_active() {
         return false;
     }
