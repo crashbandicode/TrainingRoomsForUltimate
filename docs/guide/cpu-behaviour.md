@@ -12,6 +12,8 @@
 | Add a second action | Choose Air Dodge in **Followup**. |
 | <a id='mash-triggers'></a>Tell it when | Open **Mash Triggers**. Hitstun starts ticked. Press A only if the box is clear. |
 | Try the response | Close the menu, hit the CPU, then watch for Jump followed by Air Dodge. |
+| React from shield | Tick Close, Mid or Far in **Mash Triggers** to react without a shield hit. |
+| Record at the ledge | The CPU hangs until you command a climb, jump or drop during its take. |
 | <a id='situation-overrides'></a>Change just this situation | In **Situation overrides**, choose Hitstun, then Up Special. Other situations keep Mash. |
 
 ## Steer a launch
