@@ -1,5 +1,5 @@
 # Getting started
-Install [TrainingRooms v0.5.4](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.4) for Smash Ultimate 13.0.5, then try one change in Training.
+For Smash Ultimate 13.0.5, use the [stable v0.5.4 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.4) or the [Eden-tested v0.5.5 pre-release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.5). Then try one change in Training.
 
 ## Requirements
 

@@ -852,6 +852,7 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 | Release | Details |
 | --- | --- |
 | [Stable release v0.5.4](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.4) | Build identification, changes and known issues. |
+| [Pre-release v0.5.5](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.5) | The menu footer identifies the build as `0.5.5 · release` followed by its commit ID. |
 
 ## Build
 

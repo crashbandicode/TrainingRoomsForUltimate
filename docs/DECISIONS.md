@@ -7007,3 +7007,7 @@ from the crate identity. The wrapper now reads both joined and separate option v
 3. Require the requested hit and keep both eligibility filters. With no choices, show the notice and play ordinary Eggs.
 4. Show the full name and number at the egg. An optional local P1 pin moves the full cue to the player while leaving the number at the egg.
 5. Assign stable move-local suffixes, keep the original trace number, and allow a caption-only rename with **Use default**.
+
+## v0.5.5 product version (2026-12-08)
+
+The practice update uses version 0.5.5 in Cargo and the native menu footer. It is an Eden-tested pre-release; v0.5.4 remains the stable download. The final footer and trace review are checked on the versioned release file.
