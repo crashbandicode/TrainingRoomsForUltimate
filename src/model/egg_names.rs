@@ -59,6 +59,11 @@ impl Entry {
         format!("{} {}", bounded(base), self.suffix)
     }
     pub fn rename(&mut self, name: &str) { self.alias = bounded(name).to_owned(); }
+    pub fn reset_alias(&mut self, saved: &Self) -> bool {
+        if self.alias == saved.alias { return false; }
+        self.alias.clone_from(&saved.alias);
+        true
+    }
 }
 
 pub type Book = BTreeMap<u32, Entry>;

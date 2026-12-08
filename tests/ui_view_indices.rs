@@ -21,7 +21,10 @@ pub mod nn { pub mod ui2d {
         pub alpha: u8, pub flags: u8, pub pos_x: f32, pub pos_y: f32,
         pub size_x: f32, pub size_y: f32, pub rot_z: f32,
         pub scale_x: f32, pub scale_y: f32,
+        pub vtable: u64, pub base_position: u8, pub global_alpha: u8, pub global_matrix: [[f32;3];4],
     }
+    #[repr(C)] pub struct Parts { pub pane: Pane, pub layout: *mut Layout }
+    #[repr(C)] pub struct Layout { pub root_pane: *mut Pane, pub layout_name: *const std::ffi::c_char }
     impl Pane { pub fn set_visible(&mut self, on: bool) { self.flags = u8::from(on); } }
     pub enum PaneFlag { Visible = 0, IsGlobalMatrixDirty = 1 }
     #[repr(C)] pub struct Picture {
@@ -36,6 +39,9 @@ pub mod nn { pub mod ui2d {
 #[path = "../src/runtime/ui/pane.rs"]
 #[allow(dead_code)]
 mod pane;
+#[path = "../src/runtime/ui/registry.rs"] mod registry;
+#[path = "../src/runtime/ui/fighter_tag.rs"] mod fighter_tag;
+#[path = "support/quiz_tag_tree.rs"] mod quiz_tag_tree;
 #[path = "../src/runtime/ui/view.rs"]
 mod view;
 #[path = "../src/runtime/ui/thumbs.rs"]
@@ -54,7 +60,9 @@ mod engine {
     }
 }
 
-mod runtime { pub mod scene { pub(crate) fn layout_write_admitted() -> bool { true } }
+mod runtime { pub mod clock { pub fn uptime_ms() -> u64 { 42 } }
+pub mod game { pub fn text_base() -> usize { 0x7100_0000 } }
+pub mod scene { pub(crate) fn layout_write_admitted() -> bool { true } }
 pub mod ui {
     pub(crate) use crate::{pane, thumbs, view};
     pub(crate) use crate::ui_thumb_lifecycle::{effect_texture, texture};
@@ -65,8 +73,8 @@ pub mod ui {
 }
 pub mod features {
     pub mod hitbox {
-        pub(crate) fn target_projector() -> Option<impl Fn([f32; 2]) -> Option<[f32; 2]>> {
-            Some(Some)
+        pub(crate) fn target_projector() -> Option<impl Fn([f32; 3]) -> Option<[f32; 2]>> {
+            Some(|[x,y,z]: [f32; 3]| Some([x + z, y]))
         }
     }
 }
@@ -78,6 +86,7 @@ pub mod alloc {
 }
 pub mod diag_log {
     pub fn diagnostic(_: core::fmt::Arguments<'_>) {}
+    #[cfg(feature = "diag")] pub fn enqueue_diagnostic(_: core::fmt::Arguments<'_>) {}
 }
 pub mod roster {
     pub mod character_roster {
@@ -760,7 +769,7 @@ fn quiz_cue_lifecycle_and_anchor() {
             (Some([80.0,150.0]),80.0,198.0,true), (Some([970.0, 80.0]),10.0,68.0,false)] {
             let mut hud = view::TargetHud::egg(Some(([10.0,20.0], 4)), None);
             let mut caption = model::frame::Text::new(); write!(caption, "bair 1 · #4").unwrap();
-            hud.egg_cue = Some((caption, player));
+            hud.egg_cue = Some((caption, player.map(|[px, py]| [px, py, 0.])));
             unsafe { panes.draw_precision(&mut shown, &hud, None, None, waiting) };
             assert_ne!(full.pane.flags & 1, 0, "required name is visible");
             assert_eq!((plate.pane.pos_x, plate.pane.pos_y), (x,y));
@@ -769,6 +778,103 @@ fn quiz_cue_lifecycle_and_anchor() {
         unsafe { panes.draw_precision(&mut shown, &view::TargetHud::EMPTY, None, None, waiting) };
         assert_eq!((full.pane.flags & 1, short.pane.flags & 1, plate.pane.flags & 1), (0,0,0));
     }
+}
+
+#[test]
+fn quiz_review_pin_uses_joint_depth() {
+    use core::fmt::Write;
+    let mut panes = absent();
+    let mut plate: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    panes.all[p::IDX_TILE + 1] = &mut plate.pane;
+    let mut hud = view::TargetHud::egg(Some(([10.,20.], 4)), None);
+    let mut caption = model::frame::Text::new(); write!(caption, "tip · #4").unwrap();
+    for (head, expected) in [([50., 100., 30.], [80., 148.]), ([950., 100., 30.], [10., 68.])] {
+        hud.egg_cue = Some((caption, Some(head)));
+        let mut shown = view::CoursePanes::EMPTY;
+        unsafe { panes.draw_precision(&mut shown, &hud, None, None, false) };
+        assert_eq!([plate.pane.pos_x, plate.pane.pos_y], expected);
+    }
+}
+
+#[path = "../src/runtime/features/hitbox_choice.rs"]
+mod quiz_choice;
+
+#[test]
+fn quiz_pin_native_tag_bounds() {
+    use core::fmt::Write;
+    let mut panes = absent();
+    let mut cue: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    let mut number: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    panes.all[p::IDX_TILE + 1] = &mut cue.pane;
+    panes.all[p::IDX_TILE] = &mut number.pane;
+    let mut hud = view::TargetHud::egg(Some(([10., 20.], 4)), None);
+    let mut caption = model::frame::Text::new(); write!(caption, "bair 1 · #4").unwrap();
+    // Native bounds are [left, bottom, right, top] in the centred, Y-up HUD canvas.
+    // Move the tag independently of the head; a constant head offset cannot satisfy these reads.
+    for waiting in [false, true] {
+        let mut shown = view::CoursePanes::EMPTY;
+        for (name, head, bounds, center, has_number) in [
+            ("hidden", [40., 100., 0.], None, [40., 148.], true),
+            ("ground", [40., 100., 0.], Some([12., 170., 88., 206.]), [50., 224.], true),
+            ("jump", [190., 278., 0.], Some([148., 335., 244., 387.]), [196., 405.], true),
+            ("flipped", [210., 510., 0.], Some([155., 402., 253., 448.]), [204., 384.], true),
+            ("top-right", [930., 450., 0.], Some([920., 478., 960., 530.]), [849., 522.], true),
+            ("offscreen P1", [961., 480., 0.], Some([920., 478., 960., 530.]), [10., 68.], false),
+            ("hidden again", [80., 60., 20.], None, [100., 108.], true),
+        ] {
+            hud.egg_tag = bounds;
+            hud.egg_cue = Some((caption, Some(head)));
+            unsafe { panes.draw_precision(&mut shown, &hud, None, None, waiting) };
+            assert_eq!([cue.pane.pos_x, cue.pane.pos_y], center, "{name}, waiting={waiting}");
+            assert_eq!(number.pane.flags & 1 != 0, has_number, "short label: {name}");
+        }
+    }
+}
+use quiz_choice as hitbox_choice;
+#[path = "../src/runtime/features/target_precision.rs"]
+mod target_precision;
+mod hitbox {
+    pub fn trace_tick() -> u32 { 0 }
+    pub fn visit_btt_body_hits(_: usize, _: impl FnMut(crate::model::trace_hit::TraceHit)) -> bool { true }
+}
+mod btt {
+    use crate::model::hitbox_choice::{CourseSelection, CourseOptions};
+    pub(super) fn with_course_rules<R>(read: impl FnOnce(Option<(&[CourseSelection], CourseOptions)>) -> R) -> R { read(None) }
+    pub(super) fn selected_number(_: crate::model::trace_hit::TraceKey) -> Option<u32> { None }
+}
+
+#[test]
+fn quiz_review_rename_during_run_keeps_question_and_score() {
+    use model::{practice_games::Game, settings::parse};
+    let mut snapshot = parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"key":{"kind":1,"motion":123,"slot":1,"part":0,"line":17},"number":4}],"options":{"random":true,"counters":true}},"eggsercise_quiz_pin":[0,1]}}"#).settings.menu;
+    let rules = snapshot.egg_precision(); let c = rules.selections[0];
+    quiz_choice::publish(&snapshot); quiz_choice::latch_eggs();
+    target_precision::prepare();
+    let mut run = target_precision::PRECISION.get().unwrap().lock();
+    quiz_choice::with_egg_run(|r| run.prepare_egg(2, 1, r.unwrap()));
+    // A missing CPU contact is already in flight when the name is edited.
+    run.begin_native_hit(); run.native_key(&rules, (model::eggs::ANY, false), 9, 1, None);
+    unsafe { run.egg_frame(0, &rules, (model::eggs::ANY, false), None, (&[], true)) };
+    let clocks = (run.tick, run.signature);
+    let group = quiz_choice::egg_best_group();
+    for (alias, expected) in [("tip","tip · #4"),("","move 1 · #4")] {
+        let mut book = snapshot.egg_names(&rules); book.get_mut(&4).unwrap().rename(alias);
+        snapshot.set_kept(model::egg_names::KEY,serde_json::json!(book)).unwrap(); quiz_choice::publish(&snapshot);
+        quiz_choice::with_egg_run(|r| {
+            let r = r.unwrap();
+            let feedback = run.feedback(2,1,Some([1.,2.]),r).unwrap();
+            assert_eq!(feedback.number, Some(([1.,2.],4))); assert!(feedback.impact.is_none());
+            assert_eq!(feedback.summary, Some(Default::default()));
+            let cue = |generation, serial, position| run.feedback(generation, serial, position, r).and_then(|f| f.caption);
+            assert_eq!(cue(2,1,Some([0.;2])).unwrap().string_lossy(),expected);
+            assert!(cue(1,1,Some([0.;2])).is_none() && cue(2,2,Some([0.;2])).is_none() && cue(2,1,None).is_none());
+        });
+        assert_eq!(quiz_choice::selected_number(Game::Eggs,c.key),Some(4)); assert_eq!(run.attempt.requirement(0).unwrap().key,c.key);
+        assert_eq!(quiz_choice::egg_best_group(),group); assert!(quiz_choice::quiz_pin() && quiz_choice::egg_rules_needed() && quiz_choice::eggs_projectiles());
+        assert_eq!((run.tick, run.signature), clocks);
+    }
+    assert!(run.resolve_egg([1.,2.]).is_none()); assert!(run.leave_eggs());
+    quiz_choice::with_egg_run(|r| assert!(run.feedback(2,1,Some([1.,2.]),r.unwrap()).is_none()));
 }
 
 #[test]

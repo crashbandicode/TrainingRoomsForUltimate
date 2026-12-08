@@ -422,6 +422,17 @@ fn selected_name_keyboard_edits_caption_only() {
 }
 
 #[test]
+fn quiz_review_reset_names_retains_surviving_suffix() {
+    let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"number":7,"key":{"kind":1,"motion":123,"slot":0,"part":0,"line":17}}]},"eggsercise_names":{"7":{"key":{"kind":1,"motion":123,"slot":0,"part":0,"line":17},"suffix":2,"alias":"tip"}}}}"#).settings;
+    let mut menu = Menu::new(settings.clone(), Env::default());
+    on_list(&mut menu, Game::Eggs); menu.press(Button::A);
+    focus_btt_subrow(&mut menu,"eggsercise_hitboxes"); menu.press(Button::A);
+    focus_btt_subrow(&mut menu,"eggsercise_names"); menu.press(Button::Y);
+    assert_eq!(menu.egg_name_rows()[0].1,"move 2");
+    assert_eq!(menu.commit_onto(&settings).menu.egg_precision(),settings.menu.egg_precision());
+}
+
+#[test]
 fn quiz_menu_in_both_rooms() {
     for waiting_room in [false, true] {
         let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"options":{"random":true}}}}"#).settings;

@@ -60,6 +60,10 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose which part of a mov
 | **Hitboxes → Selected names → Rename** | Pick a choice and type a reminder like `tip`. The same hit still counts. |
 | **Use default** | Restore the move name and suffix. |
 
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9ea545dea2d95f9b804ccc4fed309e654523333a" autoplay muted loop playsinline controls></video>
+
+*Name at the egg · 2026-12-07 · f6c3b870.* [Open the clip](../media/055-quiz-egg.mp4)
+
 ### Choose when Quiz draws again
 
 Choose **Quiz** under **Hit rule** to show **Pin name above P1** and **Quiz draw**.
@@ -70,6 +74,10 @@ Choose **Quiz** under **Hit rule** to show **Pin name above P1** and **Quiz draw
 | **No repeats** | Draw from what remains; refill when every choice has been used. | Put the choice back before drawing. |
 | **Keep until hit** | Draw from all choices. | Ask for the same hit again. |
 
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a6413a3faaa1ee52ff4cd6e7d34d113c3f71eecd" autoplay muted loop playsinline controls></video>
+
+*Choose No repeats · 2026-12-07 · f6c3b870.* [Open the clip](../media/055-quiz-draw.mp4)
+
 | While playing Quiz | Result |
 |---|---|
 | Breaks on and projectile settings | Both still apply to the requested hit. |
@@ -79,3 +87,7 @@ Choose **Quiz** under **Hit rule** to show **Pin name above P1** and **Quiz draw
 | **Pin name above P1** | Read the full cue above your fighter. The egg still shows its number. |
 | P1 outside the view | Look at the egg for the full cue again. |
 | Lobby Practice | Only the local player sees the pin. |
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/56910c269d051be34bf83932ea5bf07c52ebafed" autoplay muted loop playsinline controls></video>
+
+*Pin follows P1 · 2026-12-07 · f6c3b870.* [Open the clip](../media/055-quiz-pin.mp4)

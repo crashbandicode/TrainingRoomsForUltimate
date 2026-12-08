@@ -36,17 +36,21 @@ static BEST_GROUP: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn publish(snapshot: &Snapshot) {
     let mut rules = EDITING.lock();
     rules.definition = snapshot.egg_precision();
-    rules.captions.clear();
-    if rules.definition.options.random {
+    let book = snapshot.egg_names(&rules.definition);
+    let table = crate::model::move_names::PUBLISHED.table();
+    rules.captions = rules.definition.selections.iter().map(|c| {
         use core::fmt::Write;
-        let book = snapshot.egg_names(&rules.definition);
-        let table = crate::model::move_names::PUBLISHED.table();
-        rules.captions = rules.definition.required_hits().iter().map(|c| {
-            let mut text = Text::new();
-            let _ = write!(text, "{} · #{}", book[&c.number].caption(table), c.number);
-            text
-        }).collect();
+        let mut text = Text::new();
+        let _ = write!(text, "{} · #{}", book[&c.number].caption(table), c.number);
+        text
+    }).collect();
+    // Names can change during a run. Its challenge (and any since-removed choices) still belongs to Start.
+    let mut playing = PLAYING.lock();
+    let EggRules { definition, captions, .. } = &mut *playing;
+    for (c, label) in definition.required_hits().iter().zip(captions) {
+        if let Some(i) = rules.definition.selections.iter().position(|e| e == c) { *label = rules.captions[i]; }
     }
+    drop(playing);
     rules.pin = snapshot.get("eggsercise_quiz_pin").is_some_and(|row| row.get(1) == Some(&1));
     rules.draw.policy = match snapshot.get("eggsercise_quiz_draw").and_then(|r| r.iter().position(|&v| v == 1)) {
         Some(1) => QuizDraw::Bag, Some(2) => QuizDraw::Keep, _ => QuizDraw::Any,
@@ -58,7 +62,7 @@ pub(crate) fn latch_eggs() {
     let editing = EDITING.lock();
     let mut live = PLAYING.lock();
     live.definition.clone_from(&editing.definition);
-    live.captions.clone_from(&editing.captions);
+    if live.definition.options.random { live.captions.clone_from(&editing.captions); } else { live.captions.clear(); }
     QUIZ_PIN.store(editing.pin && !live.captions.is_empty(), Ordering::Release);
     live.draw = QuizDeal::prepare(editing.draw.policy, live.definition.required_hits().len());
     live.projectiles = editing.projectiles;

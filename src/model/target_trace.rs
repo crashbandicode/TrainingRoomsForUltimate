@@ -11,8 +11,16 @@ pub(crate) struct TracePose {
 
 struct Frame {
     pose: Option<TracePose>,
-    special: Option<super::egg_names::Special>,
+    // The trace stores a Hash40, one variant and one slot. Zero means no slot.
+    special: u64,
     end: u16,
+}
+
+#[test]
+fn quiz_review_trace_frame_cost() {
+    let old = size_of::<(Option<TracePose>, u16)>();
+    let actual = size_of::<Frame>();
+    assert!(actual <= old + 8, "{actual} bytes per frame, previously {old}; a slot, variant and Hash40 fit in one word");
 }
 
 struct Observation {
@@ -260,14 +268,19 @@ impl TraceTake {
     pub(crate) fn pose(&self, at: usize) -> Option<TracePose> { self.frames.get(at)?.pose }
 
     pub(crate) fn mark_special(&mut self, special: Option<super::egg_names::Special>) {
-        if let Some(frame) = self.frames.last_mut() { frame.special = special; }
+        if let Some(frame) = self.frames.last_mut() {
+            frame.special = special.map_or(0, |s| ((u64::from(s.slot) + 1) << 56) |
+                s.fighter.map_or(0, |(hash, variant)| hash | ((u64::from(variant) + 1) << 40)));
+        }
     }
     pub(crate) fn special(&self, at: usize, raw: TraceKey) -> Option<super::egg_names::Special> {
         let frame = self.frames.get(at)?;
         let pose = frame.pose?;
         let motion = u64::from(pose.motion[0]) | (u64::from(pose.motion[1] & 255) << 32);
+        let slot = ((frame.special >> 56) as u8).checked_sub(1)?;
+        let variant = ((frame.special >> 40) as u8).checked_sub(1);
         (raw.kind == pose.kind && raw.motion == motion && self.frame_hits(at).iter().any(|h| h.body && h.raw == raw))
-            .then_some(frame.special).flatten()
+            .then_some(super::egg_names::Special { slot, fighter: variant.map(|v| (frame.special & 0xff_ffff_ffff, v)) })
     }
 
     fn first_hit(&self, at: usize) -> usize {
@@ -349,7 +362,7 @@ impl TraceTake {
             }
             self.anchor.get_or_insert(frame);
         }
-        self.frames.push(Frame { pose, end: self.hits.len() as u16, special: None });
+        self.frames.push(Frame { pose, end: self.hits.len() as u16, special: 0 });
         true
     }
 

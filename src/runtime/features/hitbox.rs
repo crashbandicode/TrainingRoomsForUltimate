@@ -180,7 +180,8 @@ pub(crate) fn egg_precision_feedback() -> Option<target_precision::EggFeedback> 
     let state = RUN.try_lock()?;
     let run = &state.run;
     let at = run.egg_at().filter(|_| Run::running(run) && !run.recovering());
-    target_precision::PRECISION.get()?.try_lock()?.feedback(EGG_GENERATION.load(Ordering::Acquire), run.target_id(), at)
+    hitbox_choice::with_egg_run(|rules| target_precision::PRECISION.get()?.try_lock()?.feedback(
+        EGG_GENERATION.load(Ordering::Acquire), run.target_id(), at, rules?))
 }
 
 fn seed() -> u32 {
@@ -689,12 +690,14 @@ unsafe fn eggs_cpu(
         let recovery = || natives::module_accessor(0).map_or(Recovery::Unknown, |p1| egg_recovery(p1));
         if filtered_cpu_contacts() {
             let generation = EGG_GENERATION.load(Ordering::Acquire);
-            let position = run.egg_at();
             let projectiles = hitbox_choice::eggs_projectiles();
             let mut post_sim = [TraceHit::EMPTY; trace_hit::POST_SIM_HITS];
             hitbox_choice::with_egg_run(|mut rules| {
                 let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
-                let observed = if let Some(((live, rules), owner)) = tracker.as_mut().zip(rules.as_deref_mut()).zip(natives::module_accessor(0)) {
+                let observed = (|| {
+                    let position = run.egg_at()?;
+                    let (live, rules) = tracker.as_mut().zip(rules.as_deref_mut())?;
+                    let owner = natives::module_accessor(0)?;
                     live.prepare_egg(generation, run.target_id(), rules);
                     let (count, complete) = egg_post_sim_attempt().and_then(|attempt| take_btt_projectiles(owner, attempt, &mut post_sim))
                         .unwrap_or((0, !projectiles));
@@ -702,10 +705,10 @@ unsafe fn eggs_cpu(
                     let lost = missed != u64::MAX && missed >> 32 == u64::from(generation)
                         && trace_tick().wrapping_sub(missed as u32) <= 1;
                     live.egg_frame(owner, &rules.definition, (eggs::ANY, false), None, (&post_sim[..count], complete && !lost));
-                    true
-                } else { false };
+                    Some(position)
+                })();
                 let moved = run.cpu_pass_contact(damage, stopped, &egg_clearance, recovery, |_| {
-                    observed && tracker.as_mut().zip(position).is_some_and(|(live, at)| live.resolve_egg(at).is_some())
+                    tracker.as_mut().zip(observed).is_some_and(|(live, at)| live.resolve_egg(at).is_some())
                 });
                 if let Some(live) = tracker.as_mut() {
                     live.finish_egg_frame();
@@ -1338,7 +1341,7 @@ struct OverlaySample {
     scene: Option<Scene>,
     pictures: PracticePictures,
     anchors: [Option<WorldAnchor>; hitbox::FIGHTER_SETS],
-    quiz_head: Option<(scene::Session, u32, FighterLife, [f32; 2])>,
+    quiz_head: Option<(scene::Session, u32, FighterLife, [f32; 3])>,
 }
 
 // All zero bytes, which keeps the board in `.bss`. No reader accepts a sample before the board's first frame.
@@ -1500,16 +1503,16 @@ pub(crate) unsafe fn trace_point(world: [f32; 3]) -> Option<[f32; 2]> {
     project_to_canvas(world, hud_half()?)
 }
 
-/// Snapshot the practice screen scale once for a batch of planar points.
-pub(crate) unsafe fn target_projector() -> Option<impl Fn([f32; 2]) -> Option<[f32; 2]>> {
+/// Snapshot the practice screen scale once for a batch of world points.
+pub(crate) unsafe fn target_projector() -> Option<impl Fn([f32; 3]) -> Option<[f32; 2]>> {
     if !INSTALLED.load(Ordering::Acquire) { return None; }
     scene::current()?;
     let half = hud_half()?;
-    Some(move |[x, y]: [f32; 2]| project_to_canvas([x, y, 0.0], half))
+    Some(move |world| project_to_canvas(world, half))
 }
 
 /// Only the local leader sampled in this practice, run and pose can own the pin.
-pub(crate) fn quiz_p1_head(origin: scene::Session) -> Option<[f32; 2]> {
+pub(crate) fn quiz_p1_head(origin: scene::Session) -> Option<[f32; 3]> {
     if !hitbox_choice::quiz_pin() { return None; }
     let (owner, generation, life, point) = read_overlay_sample(origin.scene())?.quiz_head?;
     (owner == origin && generation == EGG_GENERATION.load(Ordering::Acquire)
@@ -2254,7 +2257,7 @@ unsafe fn sample_overlay(origin: Option<scene::Session>) {
             let actor = CollisionFighter { origin, accessor, life };
             *quiz_head = collision_joint(accessor, hash40("head"), &[0.0; 3], &|| actor.collision_live())
                 .filter(|p| p.iter().all(|v| v.is_finite()))
-                .map(|[x, y, _]| (origin, EGG_GENERATION.load(Ordering::Acquire), life, [x, y]));
+                .map(|world| (origin, EGG_GENERATION.load(Ordering::Acquire), life, world));
         }
         if drawable {
             anchors[slot] = natives::joint_position(accessor, hash40("top"), &[0.0; 3])

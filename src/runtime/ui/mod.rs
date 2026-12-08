@@ -18,6 +18,7 @@ pub mod parry_saved;
 pub mod effect_texture;
 pub mod external;
 pub mod facts;
+mod fighter_tag;
 use crate::runtime::hook_tls::DRAW_STAMP;
 pub(crate) mod draw_scope;
 pub mod hud;

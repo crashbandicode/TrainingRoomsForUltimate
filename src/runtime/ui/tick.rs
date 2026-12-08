@@ -76,6 +76,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     super::native_pause::observe(layout, registration);
     if !state::INSTALLED.load(Ordering::Acquire) { return; }
     let Some(name) = registry::layout_name(layout) else { return };
+    super::fighter_tag::observe(layout, name);
     if registration { hud::registered(name); }
     let waiting = name == INFO_WAITING;
     let practice_layout = name == INFO_TRAINING || waiting;
@@ -143,6 +144,9 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         let feedback = target_owner.eggs(hitbox::egg_precision_feedback).flatten()?;
         hud.targets = super::view::TargetHud::egg(feedback.number, feedback.impact);
         hud.targets.egg_cue = feedback.caption.map(|caption| (caption, origin.and_then(hitbox::quiz_p1_head)));
+        if !registration && hud.targets.egg_cue.is_some_and(|(_, head)| head.is_some()) {
+            hud.targets.egg_tag = super::fighter_tag::p1_bounds();
+        }
         feedback.summary
     });
     // The zone editor's crop window, left by this layout's hitbox draw (`egg_zone::draw`). Taken on every pass,
