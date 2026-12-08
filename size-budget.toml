@@ -3634,3 +3634,11 @@ ceiling = 245301
 date = "2026-12-08"
 reason = "Measured p23/lesslag-shapes at a6c6d917: the Less Lag late HUD step, +647 normalized lines over 244654, no headroom. Sources: src/model/late_hud.rs (new), src/runtime/late_hud.rs (new), src/runtime/features/hitbox.rs, src/runtime/ui/tick.rs, src/runtime/ui/view.rs, src/runtime/ui/anchors.rs, src/runtime/ui/worker.rs, src/model.rs, src/runtime.rs, src/model/hitbox_orbs.rs."
 approved_by = "operator 2026-12-08: 'raising is fine'"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 245298
+date = "2026-12-08"
+reason = "Measured p23/lesslag-shapes at 0a836053 after review: live holder resolution, one-pass request, frame-owned camera, position-only caption move and enqueue-only diag warning. Three fewer normalized implementation lines than 5022fc95."
+approved_by = "tr-primary-4, 2026-12-08 17:44:01Z: record the final candidate's exact measured count."
