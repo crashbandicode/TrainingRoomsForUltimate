@@ -31,18 +31,19 @@ pub enum Ask {
     /// Each role (0 Player 1, 1 the CPU) stands its delta away from where the hold found the role in `target`. A role
     /// with no delta is not held.
     Group { target: u8, deltas: [Option<Spot>; 2] },
+    /// A raw hitbox trace belongs to this stage. Its P1 sample is already in stage coordinates.
+    Recorded(Spot),
 }
 
 impl Ask {
     pub(crate) fn trace_frame(take: &TraceTake, frame: usize) -> Self {
-        take.anchor().zip(take.pose(frame)).map_or(Self::None, |(anchor, pose)| {
-            let at = core::array::from_fn(|i| pose.at[i] - anchor.at[i]);
-            let spot = Spot { at, facing: pose.facing, kind: pose.kind, pose: PackedPose(pose.motion) };
-            Self::Group { target: 0, deltas: [Some(spot), None] }
-        })
+        take.pose(frame).map_or(Self::None, |pose| Self::Recorded(Spot {
+            at: pose.at, facing: pose.facing, kind: pose.kind, pose: PackedPose(pose.motion),
+        }))
     }
 
     fn held_at(&self, slot: usize, home: [f32; 2]) -> Option<Spot> {
+        if let Self::Recorded(spot) = self { return (slot == 0).then_some(*spot); }
         let Self::Group { deltas, .. } = self else { return None };
         let delta = (*deltas.get(slot)?)?;
         Some(Spot { at: [home[0] + delta.at[0], home[1] + delta.at[1]], ..delta })
@@ -332,7 +333,7 @@ impl Block {
     pub fn point_for(&self, ask: &Ask, slot: usize, origin: impl FnOnce(usize) -> Option<[f32; 2]>, free: impl FnOnce(usize) -> Option<[f32; 2]>) -> Option<Spot> {
         let Ask::Group { target, .. } = ask else {
             self.home.0.store(0, Ordering::Relaxed);
-            return None;
+            return ask.held_at(slot, [0.0; 2]);
         };
         let target = usize::from(*target);
         let role = target as u32 + 1;
@@ -390,8 +391,13 @@ impl Block {
 
     /// Publish an ask. A group ask names the roles a later "nobody" waits for, and ends an older start's wait.
     fn put(&self, ask: Ask) {
-        if let Ask::Group { deltas, .. } = ask {
-            self.moved.store(u32::from(deltas[0].is_some()) | u32::from(deltas[1].is_some()) << 1, Ordering::Release);
+        let moved = match ask {
+            Ask::None => None,
+            Ask::Recorded(_) => Some(1),
+            Ask::Group { deltas, .. } => Some(u32::from(deltas[0].is_some()) | u32::from(deltas[1].is_some()) << 1),
+        };
+        if let Some(moved) = moved {
+            self.moved.store(moved, Ordering::Release);
             self.settle.store(0, Ordering::Release);
         }
         self.ask.publish(ask);
@@ -468,9 +474,9 @@ impl Block {
     pub fn pos(&self) -> Pos {
         match self.ask() {
             Ask::None => Pos::None,
-            Ask::Group { .. } if self.forgotten() => Pos::None,
-            Ask::Group { .. } if (0..2).any(|slot| self.seen(slot) == SEEN_OFF) => Pos::Off,
-            Ask::Group { .. } => Pos::Held,
+            _ if self.forgotten() => Pos::None,
+            _ if (0..2).any(|slot| self.seen(slot) == SEEN_OFF) => Pos::Off,
+            _ => Pos::Held,
         }
     }
 }
