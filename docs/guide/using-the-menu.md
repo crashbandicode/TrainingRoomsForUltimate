@@ -27,6 +27,7 @@
 | Choose Start | The menu closes; starting another game ends the first. |
 | Choose Stop | The game ends and the menu stays open. |
 | Back out with B | The current game continues. |
+
 ## When P1 disconnects
 
 | What you see | What to do |

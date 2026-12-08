@@ -2,6 +2,10 @@
 
 ## Tech a surface on impact
 
+![Tech practice with Set up…, Surface and Tech point above Launch settings and Attempt settings.](../media/055-tech-root.webp)
+
+*Set the launch and the attempt separately.*
+
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/06f2e177fd688cb83df11218d9683acbd09a3c47" autoplay muted loop playsinline controls></video>
 
 *The third attempt is a missed tech.* [Open the clip](../media/tut-tech-practice.mp4)
@@ -14,6 +18,8 @@
 | 4. Launch | A or Plus starts from Preview. **Skip wizard preview** starts directly after Hit. |
 | 5. Tech | Press shield just before touching the surface; compare the grade and streak. |
 | Factory settings | A miss counts as an attempt; the next launch follows until the set ends. |
+| [Launch settings](../media/055-tech-launch.webp) | Set the hit and its timing. |
+| [Attempt settings](../media/055-tech-attempt.webp) | Set DI, facing, camera and wizard preview. |
 | No launch fits these Tech practice values | No launch with these values reaches a surface; change them or restore defaults, then restart. |
 | Start position Set or Random | The launch is checked first; Random draws only values that reach a surface, sometimes slowly. |
 | Pick just the impact point | Use **Tech point** instead of the wizard; X starts from a valid point. |
