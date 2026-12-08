@@ -122,6 +122,11 @@ fn late_hud_only_resolves_a_saved_holder_still_in_the_registry() {
 fn late_hud_moves_the_existing_quiz_panes_without_restyling_them() {
     let mut backing: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
     let mut label: nn::ui2d::TextBox = unsafe { core::mem::zeroed() };
+    let caption: Vec<_> = "bair 1 · #4".encode_utf16().collect();
+    let mut units = caption.clone();
+    label.text_buf = units.as_mut_ptr();
+    label.text_len = units.len() as u16;
+    label.text_buf_len = label.text_len;
     let mut panes = absent();
     panes.all[p::IDX_TILE + 1] = &mut backing.pane;
     panes.all[p::IDX_CONN] = &mut label.pane;
@@ -130,6 +135,9 @@ fn late_hud_moves_the_existing_quiz_panes_without_restyling_them() {
         assert_eq!([pane.pos_x, pane.pos_y], [12.0, 28.0]);
         assert_eq!(pane.size_x, 0.0, "the late move changed the walk's styling");
     }
+    assert_eq!(label.text_buf, units.as_mut_ptr());
+    assert_eq!(usize::from(label.text_len), caption.len());
+    assert_eq!(units, caption);
 }
 
 /// Every index range the renderer writes, by its constants, lies inside the resolved array; the roster grid's
@@ -856,14 +864,11 @@ fn quiz_pin_native_tag_bounds() {
             let pinned = unsafe { panes.draw_precision(&mut shown, &hud, None, None, waiting) };
             assert_eq!([cue.pane.pos_x, cue.pane.pos_y], center, "{name}, waiting={waiting}");
             assert_eq!(number.pane.flags & 1 != 0, has_number, "short label: {name}");
-            // The Less Lag late step's copy: the caption it redraws, and at the walk's own head the walk's place.
-            match pinned {
-                Some(pinned) => {
-                    assert_eq!(pinned.caption.units(), caption.units(), "{name}");
-                    let [x, y, _] = pinned.moved([head[0] + head[2], head[1]]).unwrap();
-                    assert_eq!([x, y], center, "late at the walk's pose: {name}");
-                }
-                None => assert!(!has_number, "only a head off the canvas leaves no pin: {name}"),
+            // The late step keeps geometry only. At the walk's head it must recover the full drawn rect.
+            assert_eq!(pinned.is_some(), has_number, "offscreen heads leave no pin: {name}");
+            if let Some(pinned) = pinned {
+                assert_eq!(pinned.moved([head[0] + head[2], head[1]]),
+                    Some([center[0], center[1], cue.pane.size_x]), "late at the walk's pose: {name}");
             }
         }
     }
