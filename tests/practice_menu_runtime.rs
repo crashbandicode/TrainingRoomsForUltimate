@@ -1675,9 +1675,12 @@ fn foreign_record_press_survives_a_reused_player_accessor() {
     let consumer = ["fn bind_record(", "pub(super) fn consume_record("].map(|name| item(chords, name)).join("\n");
     let fixture = include_str!("support/session_record_chord.rs")
         .replace("// CHORD_OWNER", &consumer)
+        .replace("// TRACE_ARM", item(trace, "pub(crate) fn arm("))
+        .replace("// TRACE_CANCEL", item(trace, "pub(super) fn record_cancel("))
         .replace("// TRACE_CAS", item(trace, "fn transition("))
         .replace("// TRACE_OWNER", item(trace, "pub(super) fn record_owner("))
         .replace("// TRACE_CHORD", item(trace, "pub(super) fn record_chord("))
+        .replace("STATUS.compare_exchange(", "{ interpose_at_cas(); &STATUS }.compare_exchange(")
         .replace("pub(super) fn", "pub(crate) fn") // Expose the extracted siblings to the fixture driver.
         .replace("// TINT_PLAYER", item(recorder, "pub(crate) unsafe fn tint_player("));
     super::roster_request_handoff::run_fixture("foreign-record-edge", &fixture);

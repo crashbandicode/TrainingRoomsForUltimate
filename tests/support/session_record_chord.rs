@@ -26,6 +26,7 @@ static STATUS: AtomicU32 = AtomicU32::new(IDLE);
 static EDGE: AtomicBool = AtomicBool::new(false);
 static GAPS: AtomicU64 = AtomicU64::new(1 << 32);
 static SWITCH_AT_BODY: AtomicBool = AtomicBool::new(false);
+static REARM_AT_CAS: AtomicBool = AtomicBool::new(false);
 
 mod chords {
     use super::*;
@@ -54,6 +55,30 @@ mod features {
         mod worker { pub fn wake() {} }
         fn status() -> u32 { STATUS.load(Acquire) }
         fn phase() -> u32 { status() & PHASE }
+        type Game = ();
+        struct TraceTake;
+        impl TraceTake { fn new(_: usize, _: usize) -> Option<Self> { Some(Self) } }
+        const MAX_FRAMES: usize = 1;
+        const MAX_HITS: usize = 1;
+        struct Session { pending: Option<TraceTake> }
+        impl Session { fn bind(&mut self, _: Game) {} }
+        struct Lock(std::sync::Mutex<Session>);
+        impl Lock { fn lock(&self) -> std::sync::MutexGuard<'_, Session> { self.0.lock().unwrap() } }
+        static SESSION: Lock = Lock(std::sync::Mutex::new(Session { pending: None }));
+        static CAPTURED: AtomicU32 = AtomicU32::new(0);
+        static FULL: AtomicBool = AtomicBool::new(false);
+        fn worker_session(s: &mut Session, _: u32) -> &mut Session { s }
+        mod replay_capture { pub fn capture_ready() -> bool { true } pub fn editor_open() -> bool { false } }
+        fn interpose_at_cas() {
+            if REARM_AT_CAS.swap(false, AcqRel) {
+                record_cancel();
+                assert_eq!(status(), 16 | IDLE);
+                assert!(arm(()));
+                assert_eq!(record_owner(), Some((16 | ARMED, 2)));
+            }
+        }
+        // TRACE_ARM
+        // TRACE_CANCEL
         // TRACE_CAS
         // TRACE_CHORD
         // TRACE_OWNER
@@ -123,4 +148,16 @@ fn a_suspended_player_cannot_consume_or_act_on_the_next_practice_record_press() 
     assert!(!chords::consume_record(2, None));
     chords::press();
     assert!(chords::consume_record(2, None));
+
+    // Run the real cancel and arm after the old Start's validation, immediately before its CAS.
+    GAPS.store(1 << 32, Release);
+    STATUS.store(16 | ARMED, Release);
+    chords::press();
+    REARM_AT_CAS.store(true, Release);
+    unsafe { features::recorder::tint_player(2, 77); }
+    assert!(!REARM_AT_CAS.load(Acquire));
+    assert_eq!(target_trace::record_owner(), Some((16 | ARMED, 2)), "the old Start changed the rearmed take at the CAS boundary");
+    chords::press();
+    unsafe { features::recorder::tint_player(2, 77); }
+    assert_eq!(target_trace::record_owner(), Some((16 | RECORDING, 2)));
 }
