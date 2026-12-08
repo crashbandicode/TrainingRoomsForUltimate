@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize
 use crate::engine::macros::{InputFrame, PackedPose, ReplayFrame, StartState, MAX_FRAMES};
 use crate::model::crosshair::CpuPreview;
 use crate::model::stage_geometry::{Place, Unread};
+use crate::model::target_trace::TraceTake;
 
 /// A fighter's place and facing on one frame; as a delta, how far from the target fighter's home.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,6 +34,14 @@ pub enum Ask {
 }
 
 impl Ask {
+    pub(crate) fn trace_frame(take: &TraceTake, frame: usize) -> Self {
+        take.anchor().zip(take.pose(frame)).map_or(Self::None, |(anchor, pose)| {
+            let at = core::array::from_fn(|i| pose.at[i] - anchor.at[i]);
+            let spot = Spot { at, facing: pose.facing, kind: pose.kind, pose: PackedPose(pose.motion) };
+            Self::Group { target: 0, deltas: [Some(spot), None] }
+        })
+    }
+
     fn held_at(&self, slot: usize, home: [f32; 2]) -> Option<Spot> {
         let Self::Group { deltas, .. } = self else { return None };
         let delta = (*deltas.get(slot)?)?;
@@ -766,6 +775,26 @@ mod tests {
 
     fn spot(x: f32, y: f32, facing: f32) -> Spot {
         Spot { at: [x, y], facing, kind: -1, pose: PackedPose::NONE }
+    }
+
+    #[test]
+    fn raw_trace_seeks_the_sampled_platform_and_floor_from_either_review_home() {
+        use crate::model::target_trace::TracePose;
+        let platform = [-40.0, 24.0];
+        let floor = [29.5, 0.01];
+        let mut take = TraceTake::new(3, 8).unwrap();
+        for at in [platform, floor] {
+            assert!(take.push(Some(TracePose { at, facing: 1.0, kind: 8, motion: [1, 2] }), 1, 0.0, &[]));
+        }
+        assert!(take.push(None, 0, 0.0, &[]));
+        for home in [floor, [11.0, 36.0]] {
+            let block = Block::new();
+            for (frame, expected) in [(0, Some(platform)), (1, Some(floor)), (0, Some(platform)), (2, None)] {
+                block.ask_at(Some(frame), Ask::trace_frame(&take, frame as usize));
+                assert_eq!(block.point(0, |_| Some(home), |_| None).map(|s| s.at), expected);
+                assert!(block.point(1, |_| Some(home), |_| None).is_none());
+            }
+        }
     }
 
     /// The recorded (or selected) fighter walks right and up from (20, 0) and turns left on frame 6; the other one

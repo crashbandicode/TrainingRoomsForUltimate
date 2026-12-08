@@ -2,7 +2,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::AcqRel, Ordering::Acquire, Ordering::Release};
 
-use crate::engine::macro_ui::scrub_track::{self, Ask, Block, Spot, SLOT};
+use crate::engine::macro_ui::scrub_track::{self, Ask, Block, SLOT};
 use crate::engine::macros::{MAX_FRAMES, PackedPose};
 use crate::model::eggs::Hit;
 use crate::model::hitbox_choice::{CourseEdit, CourseSelection};
@@ -380,11 +380,7 @@ pub(crate) fn service() -> bool {
     }
     if let Some(take) = session.take.as_ref() {
         let frame = session.cursor.frame;
-        let ask = take.anchor().zip(take.pose(frame)).map_or(Ask::None, |(anchor, pose)| {
-            let at = core::array::from_fn(|i| pose.at[i] - anchor.at[i]);
-            let spot = Spot { at, facing: pose.facing, kind: pose.kind, pose: PackedPose(pose.motion) };
-            Ask::Group { target: 0, deltas: [Some(spot), None] }
-        });
+        let ask = Ask::trace_frame(take, frame);
         SLOT.with(|block| {
             if block.owned_by(origin) && clock.owns(origin) { block.ask_at(Some(frame as u32), ask); }
         });
