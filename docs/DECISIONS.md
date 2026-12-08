@@ -6989,3 +6989,6 @@ from the crate identity. The wrapper now reads both joined and separate option v
 3. Require the requested hit and keep both eligibility filters. With no choices, show the notice and play ordinary Eggs.
 4. Show the full name and number at the egg. An optional local P1 pin moves the full cue to the player while leaving the number at the egg.
 5. Assign stable move-local suffixes, keep the original trace number, and allow a caption-only rename with **Use default**.
+# Raw hitbox trace after Change Stage (2026-12-08)
+
+The lead ruled that a raw take ends when the in-place stage replacement is accepted for activation. Review Trace disappears from both practice games. The games keep their saved hitbox selections and names. Opening or canceling the stage picker does not retire a take.

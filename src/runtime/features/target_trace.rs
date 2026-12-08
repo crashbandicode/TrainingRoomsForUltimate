@@ -265,7 +265,7 @@ pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, (current, ser
 }
 
 /// Retirement is also called on the game thread. Only the worker frees the take.
-pub(super) fn session_clear() {
+pub(crate) fn session_clear() {
     let _ = STATUS.fetch_update(AcqRel, Acquire, |current| Some((current & !PHASE).wrapping_add(PHASE + 1)));
     super::btt::retire_course_requests();
     worker::wake();

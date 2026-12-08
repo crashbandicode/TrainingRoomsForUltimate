@@ -34777,7 +34777,7 @@
    "dest": "src/runtime/lobby/practice_stage_request.rs",
    "crate": "root",
    "src_sha256": "a8da0a25cd70d8782d76e6eb8c21a1a5e80a052314bb20dc57d3de0bd5d8d211",
-   "dest_sha256": "69dacafad226cd58a760c5582494825750393d261310936a6452e8d958063b06",
+   "dest_sha256": "4ff5fe9a65651b2517adbe18ffc121187f59758f001b6854b665d5fefa777d1f",
    "edits": [
     {
      "old": "notification(\"Practice Stage\".into(), message, 180);",
@@ -34993,6 +34993,11 @@
      "reason": "Return the pre-entry custom rule when its selected practice ends",
      "old": "    crate::runtime::lobby::custom_stages::service(origin, core,\n        mode == crate::engine::stages::training_stage_rotation_policy::TRAINING_MODE, &manager_live);\n    if !manager_live() { return; }\n    let Some(mut state)=STATE.try_lock() else { return };\n    if state.seen.is_some_and(|old|old.scene!=scene || old.origin!=origin) { state.retire(); }\n    state.seen=Some(MenuContext { scene, original: active_object, origin });\n",
      "new": "    crate::runtime::lobby::custom_stages::service(origin, core,\n        mode == crate::engine::stages::training_stage_rotation_policy::TRAINING_MODE, &manager_live);\n    if !manager_live() { return; }\n    super::custom_stages::observe_active(origin, active_object, &|| manager_live() && {\n        let slot = rd::<u32>(core + 0x17c);\n        slot < 3 && rd::<usize>(core + 0x110 + slot as usize * 8) == active_object\n    });\n    let Some(mut state)=STATE.try_lock() else { return };\n    if state.seen.is_some_and(|old|old.scene!=scene || old.origin!=origin) { state.retire(); }\n    state.seen=Some(MenuContext { scene, original: active_object, origin });\n"
+    },
+    {
+     "old": "                    wr(scene.core+0xbc,7u32);",
+     "new": "                    wr(scene.core+0xbc,7u32);\n                    // Native now owns replacement of the outgoing terrain. Its trace cannot follow it.\n                    crate::runtime::features::target_trace::session_clear();",
+     "reason": "v0.5.5: retire the outgoing raw trace at qualified native stage activation; saved choices and names remain."
     }
    ]
   },
