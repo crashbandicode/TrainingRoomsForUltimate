@@ -1953,7 +1953,11 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     // Release builds say it too, once: more orbs than panes means a fighter's spheres were cut (review HB-2).
     static OVER_SAID: AtomicBool = AtomicBool::new(false);
     if over != 0 && !OVER_SAID.swap(true, Ordering::Relaxed) {
-        crate::runtime::diag_log::diagnostic(format_args!(
+        #[cfg(feature = "diag")]
+        use crate::runtime::diag_log::enqueue_diagnostic as report;
+        #[cfg(not(feature = "diag"))]
+        use crate::runtime::diag_log::diagnostic as report;
+        report(format_args!(
             "[Hitbox] more orbs than panes: drawn={n} cut={over} (hurtboxes cut first; said once)"
         ));
     }

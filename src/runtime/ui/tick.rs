@@ -357,7 +357,7 @@ pub(crate) unsafe fn late_cue(seq: u32, layout: usize, camera: &Camera) -> Resul
     if r.layout != layout || INVALIDATE.load(Ordering::Acquire) || r.trace_mode != 3 {
         return Err(Decline::Stale);
     }
-    r.panes.as_ref().ok_or(Decline::Stale)?.draw_cue(&pinned.caption, rect);
+    r.panes.as_ref().ok_or(Decline::Stale)?.move_cue(rect);
     Ok(())
 }
 

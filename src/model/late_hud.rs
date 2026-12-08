@@ -84,17 +84,19 @@ pub fn write_counts(code: bool, counts: [u32; COUNTS], out: &mut String) {
 /// `begin`, `late` and `cancel` of one frame, in that order. A plan is the regular UI pass's note that it drew a
 /// frame that can be redrawn; `begin` consumes it, so a plan is used by one frame at most.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Gate {
+pub struct Gate<C> {
+    due: u64,
     planned: Option<u32>,
-    begun: Option<(u32, u64)>,
+    begun: Option<(u64, u32, C)>,
 }
 
-impl Gate {
-    pub const NEW: Self = Self { planned: None, begun: None };
+impl<C> Gate<C> {
+    pub const NEW: Self = Self { due: 0, planned: None, begun: None };
 
     /// The regular pass drew plan `seq`. A frame begun earlier and never finished is dropped.
     pub fn plan(&mut self, seq: u32) {
-        *self = Self { planned: Some(seq), begun: None };
+        self.planned = Some(seq);
+        self.begun = None;
     }
 
     /// The regular pass drew a frame that cannot be redrawn.
@@ -102,26 +104,23 @@ impl Gate {
         self.planned = None;
     }
 
-    /// Begin `frame` with the pending plan, once.
-    pub fn begin(&mut self, frame: u64) -> Option<u32> {
-        let seq = self.planned.take()?;
-        self.begun = Some((seq, frame));
-        Some(seq)
+    /// Each call requests the walk for the following scene frame. A gap in calls (e.g. Vanilla)
+    /// expires an unclaimed plan; only a current plan needs a camera snapshot.
+    pub fn begin(&mut self, frame: u64, camera: impl FnOnce() -> Option<C>) -> Count {
+        let due = core::mem::replace(&mut self.due, frame.wrapping_add(1));
+        let Some(seq) = self.planned.take().filter(|_| due == frame) else { return Count::Unplanned };
+        self.begun = camera().map(|c| (frame, seq, c));
+        if self.begun.is_some() { Count::Accepted } else { Count::Stale }
     }
 
     /// Finish `frame`: its plan when it was begun for this frame.
-    pub fn late(&mut self, frame: u64) -> Option<u32> {
-        match self.begun.take() {
-            Some((seq, begun)) if begun == frame => Some(seq),
-            _ => None,
-        }
+    pub fn late(&mut self, frame: u64) -> Option<(u32, C)> {
+        self.begun.take_if(|(owner, _, _)| *owner == frame).map(|(_, seq, camera)| (seq, camera))
     }
 
     /// Drop `frame` without a redraw.
     pub fn cancel(&mut self, frame: u64) {
-        if self.begun.is_some_and(|(_, begun)| begun == frame) {
-            self.begun = None;
-        }
+        let _ = self.late(frame);
     }
 }
 
@@ -197,37 +196,41 @@ mod tests {
     #[test]
     fn late_hud_gate_pairs_begin_with_late_or_cancel() {
         let mut gate = Gate::NEW;
-        assert_eq!(gate.begin(7), None, "no plan: Deluxe keeps the pass where it is");
+        let unused = || -> Option<u32> { panic!("read camera without a plan") };
+        assert_eq!(gate.begin(6, unused), Count::Unplanned);
         gate.plan(3);
-        assert_eq!(gate.begin(7), Some(3));
-        assert_eq!(gate.begin(7), None, "a plan begins one frame");
+        assert_eq!(gate.begin(7, || Some(101)), Count::Accepted);
+        assert_eq!(gate.begin(7, unused), Count::Unplanned, "a plan begins one frame");
         assert_eq!(gate.late(8), None, "another frame's late is refused");
         gate.plan(4);
         assert_eq!(gate.late(7), None, "a new walk drops the frame begun before it");
-        assert_eq!(gate.begin(9), Some(4));
-        gate.cancel(8);
-        assert_eq!(gate.late(9), Some(4), "another frame's cancel leaves it");
-        assert_eq!(gate.late(9), None, "finished once");
+        assert_eq!(gate.begin(8, || Some(102)), Count::Accepted);
+        gate.cancel(7);
+        assert_eq!(gate.late(8), Some((4, 102)), "another frame's cancel leaves the camera with its plan");
+        assert_eq!(gate.late(8), None, "finished once");
         gate.plan(5);
-        assert_eq!(gate.begin(10), Some(5));
-        gate.cancel(10);
-        assert_eq!(gate.late(10), None, "cancelled");
+        assert_eq!(gate.begin(9, || Some(103)), Count::Accepted);
+        gate.cancel(9);
+        assert_eq!(gate.late(9), None, "cancelled");
         gate.plan(6);
         gate.unplan();
-        assert_eq!(gate.begin(11), None, "a walk that cannot be redrawn leaves no plan");
+        assert_eq!(gate.begin(10, unused), Count::Unplanned, "a walk that cannot be redrawn leaves no plan");
+        gate.plan(7);
+        assert_eq!(gate.begin(11, || None), Count::Stale);
+        assert_eq!(gate.late(11), None);
     }
 
     #[test]
     fn late_hud_reactivation_does_not_consume_a_plan_from_before_vanilla() {
         let mut gate = Gate::NEW;
-        gate.begin(70);
+        gate.begin(70, || None);
         gate.plan(4);
         // The walk fulfilled 70's request; Deluxe did not call on Vanilla frames 71 and 72.
-        assert_eq!(gate.begin(73), None);
+        assert_eq!(gate.begin(73, || panic!("stale plan took a camera")), Count::Unplanned);
         gate.plan(5);
-        assert_eq!(gate.begin(74), Some(5));
+        assert_eq!(gate.begin(74, || Some(42)), Count::Accepted);
         assert_eq!(gate.late(73), None);
-        assert_eq!(gate.late(74), Some(5));
+        assert_eq!(gate.late(74), Some((5, 42)));
     }
 
     /// The table is what Deluxe's copy of the ABI expects: three entries after two words, 32 bytes on the Switch.

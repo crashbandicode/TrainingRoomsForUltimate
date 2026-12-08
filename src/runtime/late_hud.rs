@@ -28,7 +28,7 @@ pub extern "C" fn trainingrooms_late_hud_v1() -> *const LateHudV1 {
     &TABLE
 }
 
-/// A caller began a practice frame with matching code: the walk brackets practice passes until a frame outside practice.
+/// A caller requested the next practice pass. Its close consumes the request even if no plan was produced.
 static ARMED: AtomicBool = AtomicBool::new(false);
 /// The code pin (`m::code_matches`): 0 not read yet, 1 matched, 2 refused for the boot.
 static CODE: AtomicU8 = AtomicU8::new(0);
@@ -39,13 +39,12 @@ static OPEN_SEQ: AtomicU32 = AtomicU32::new(0);
 static NEXT_SEQ: AtomicU32 = AtomicU32::new(0);
 
 struct State {
-    gate: Gate,
+    gate: Gate<Camera>,
     holder: usize,
     layout: usize,
-    camera: Option<Camera>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { gate: Gate::NEW, holder: 0, layout: 0, camera: None });
+static STATE: Mutex<State> = Mutex::new(State { gate: Gate::NEW, holder: 0, layout: 0 });
 
 pub(crate) fn count(count: Count) {
     COUNTS[count as usize].fetch_add(1, Ordering::Relaxed);
@@ -96,6 +95,7 @@ pub(crate) fn pass_seq(layout: usize) -> Option<u32> {
 /// The pass ended: plan its frame for `begin` when its draws left a plan, else none.
 pub(crate) fn close_pass(pass: Option<Pass>) {
     let Some(pass) = pass else { return };
+    ARMED.store(false, Ordering::Relaxed);
     OPEN_LAYOUT.store(0, Ordering::Relaxed);
     OPEN_SEQ.store(0, Ordering::Relaxed);
     let planned = hitbox::late_planned(pass.seq);
@@ -159,23 +159,14 @@ unsafe extern "C" fn begin(frame: u64) -> u32 {
     if !code_matches() {
         return 0;
     }
-    ARMED.store(true, Ordering::Relaxed);
     let Some(mut state) = STATE.try_lock() else {
         count(Count::Busy);
         return 0;
     };
-    if state.gate.begin(frame).is_none() {
-        count(Count::Unplanned);
-        return 0;
-    }
-    state.camera = camera();
-    if state.camera.is_none() {
-        state.gate.cancel(frame);
-        count(Count::Stale);
-        return 0;
-    }
-    count(Count::Accepted);
-    1
+    ARMED.store(true, Ordering::Relaxed);
+    let result = state.gate.begin(frame, || camera());
+    count(result);
+    u32::from(result == Count::Accepted)
 }
 
 /// Deluxe's main thread after the relocated fighter work, before it recalculates, draws and closes the Training pass:
@@ -183,10 +174,7 @@ unsafe extern "C" fn begin(frame: u64) -> u32 {
 unsafe extern "C" fn late(frame: u64) -> usize {
     let begun = match STATE.try_lock() {
         None => Err(Decline::Busy),
-        Some(mut state) => match (state.gate.late(frame), state.camera.take()) {
-            (Some(seq), Some(camera)) => Ok((seq, state.holder, state.layout, camera)),
-            _ => Err(Decline::Stale),
-        },
+        Some(mut state) => state.gate.late(frame).map(|(seq, camera)| (seq, state.holder, state.layout, camera)).ok_or(Decline::Stale),
     };
     match begun.and_then(|(seq, holder, layout, camera)| redraw(seq, holder, layout, &camera)) {
         Ok(holder) => {
@@ -204,7 +192,6 @@ unsafe extern "C" fn late(frame: u64) -> usize {
 unsafe extern "C" fn cancel(frame: u64) {
     if let Some(mut state) = STATE.try_lock() {
         state.gate.cancel(frame);
-        state.camera = None;
     }
     count(Count::Cancelled);
 }

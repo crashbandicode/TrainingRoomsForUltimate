@@ -215,7 +215,6 @@ fn cue_rect(pin: Option<[f32; 2]>, egg: impl FnOnce() -> Option<[f32; 2]>, tag: 
 #[cfg(any(test, target_os = "switch"))]
 #[derive(Clone, Copy)]
 pub(crate) struct PinnedCue {
-    pub(crate) caption: Text<64>,
     pin: [f32; 2],
     tag: Option<[f32; 4]>,
     width: f32,
@@ -1382,8 +1381,9 @@ impl Panes {
             self.hide(IDX_TILE_LABEL + slot);
         }
 
-        if let Some((caption, rect, _)) = cue {
-            self.draw_cue(caption, rect);
+        if let Some((caption, [x, y, width], _)) = cue {
+            self.rect_at(IDX_TILE + 1, x, y, width, CUE_HEIGHT, p::PANEL);
+            self.label(IDX_CONN, caption.units(), x, y, width - 8.0, TEXT);
         } else {
             self.hide(IDX_CONN);
         }
@@ -1391,14 +1391,14 @@ impl Panes {
         if lines == 0 && shown.lines != 0 { self.hide(p::IDX_BUFF_OVERLAY_PANEL); }
         for line in lines..shown.lines { self.hide(p::IDX_BUFF_OVERLAY_LABEL + line); }
         shown.lines = lines;
-        cue.and_then(|(caption, [_, _, width], pin)| Some(PinnedCue { caption: *caption, pin: pin?, tag: targets.egg_tag, width }))
+        cue.and_then(|(_, [_, _, width], pin)| Some(PinnedCue { pin: pin?, tag: targets.egg_tag, width }))
     }
 
-    /// The quiz caption and its backing at `[x, y, width]`.
+    /// Move the walk's caption and backing. Their text, size, tint and visibility are already set.
     #[cfg(any(test, target_os = "switch"))]
-    pub(super) unsafe fn draw_cue(&self, caption: &Text<64>, [x, y, width]: [f32; 3]) {
-        self.rect_at(IDX_TILE + 1, x, y, width, CUE_HEIGHT, p::PANEL);
-        self.label(IDX_CONN, caption.units(), x, y, width - 8.0, TEXT);
+    pub(super) unsafe fn move_cue(&self, [x, y, _]: [f32; 3]) {
+        self.at(IDX_TILE + 1, x, y);
+        self.at(IDX_CONN, x, y);
     }
 
     #[cfg(any(test, target_os = "switch"))]
@@ -1735,7 +1735,7 @@ fn quiz_caption_follows_the_head_with_the_tag_moved_by_the_same_amount() {
     assert_eq!(cue_rect(Some([10.0, 20.0]), || None, None, 100.0), Some(course_label_position([10.0, 20.0], 100.0, &[])));
     assert_eq!(cue_rect(None, || Some([5.0, 6.0]), Some(tag), 100.0), Some(course_label_position([5.0, 6.0], 100.0, &[])));
     assert_eq!(cue_rect(None, || None, Some(tag), 100.0), None);
-    let pinned = PinnedCue { caption: Text::<64>::new(), pin: [0.0, 60.0], tag: Some(tag), width: 100.0 };
+    let pinned = PinnedCue { pin: [0.0, 60.0], tag: Some(tag), width: 100.0 };
     assert_eq!(pinned.moved([0.0, 60.0]), Some([0.0, 158.0, 100.0]));
     assert_eq!(pinned.moved([30.0, 50.0]), Some([30.0, 148.0, 100.0]));
 }
