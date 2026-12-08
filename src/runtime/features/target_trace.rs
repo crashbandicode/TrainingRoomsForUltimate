@@ -2,8 +2,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::AcqRel, Ordering::Acquire, Ordering::Release};
 
-use crate::engine::macro_ui::scrub_track::{self, Ask, Block, Spot, SLOT};
-use crate::engine::macros::{MAX_FRAMES, PackedPose};
+use crate::engine::macro_ui::scrub_track::{self, Ask, Block, SLOT};
+use crate::engine::macros::MAX_FRAMES;
 use crate::model::eggs::Hit;
 use crate::model::hitbox_choice::{CourseEdit, CourseSelection};
 use crate::model::practice_games::Game;
@@ -243,7 +243,7 @@ pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, (current, ser
         #[cfg(feature = "diag")]
         if let Some(pose) = pose.filter(|_| crate::runtime::diag_reload::path_observing()) {
             use crate::runtime::diag_reload::{pack_floats, path_event};
-            if let Some(animation) = PackedPose(pose.motion).get() {
+            if let Some(animation) = crate::engine::macros::PackedPose(pose.motion).get() {
                 path_event(29, index as u64, pose.at, animation.motion, pack_floats([animation.frame, pose.facing]));
             }
             for hit in hits {
@@ -265,7 +265,7 @@ pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, (current, ser
 }
 
 /// Retirement is also called on the game thread. Only the worker frees the take.
-pub(super) fn session_clear() {
+pub(crate) fn session_clear() {
     let _ = STATUS.fetch_update(AcqRel, Acquire, |current| Some((current & !PHASE).wrapping_add(PHASE + 1)));
     super::btt::retire_course_requests();
     worker::wake();
@@ -380,11 +380,7 @@ pub(crate) fn service() -> bool {
     }
     if let Some(take) = session.take.as_ref() {
         let frame = session.cursor.frame;
-        let ask = take.anchor().zip(take.pose(frame)).map_or(Ask::None, |(anchor, pose)| {
-            let at = core::array::from_fn(|i| pose.at[i] - anchor.at[i]);
-            let spot = Spot { at, facing: pose.facing, kind: pose.kind, pose: PackedPose(pose.motion) };
-            Ask::Group { target: 0, deltas: [Some(spot), None] }
-        });
+        let ask = Ask::trace_frame(take, frame);
         SLOT.with(|block| {
             if block.owned_by(origin) && clock.owns(origin) { block.ask_at(Some(frame as u32), ask); }
         });
@@ -431,7 +427,7 @@ unsafe fn held_root(accessor: usize, live: &dyn Fn() -> bool) -> Option<[f32; 3]
 }
 
 /// The P1 pass acknowledges its original review, stage and body after the hold.
-pub(super) unsafe fn hold_result(block: &Block, visit: HoldVisit) {
+pub(super) unsafe fn hold_result(block: &Block, visit: HoldVisit, lifting: bool) {
     use scrub_track::{POSE_SHOWN, SEEN_HELD};
     if !visit.model_current(block) || !practice::owned() { return; }
     {
@@ -453,7 +449,7 @@ pub(super) unsafe fn hold_result(block: &Block, visit: HoldVisit) {
     #[cfg(feature = "diag")]
     let first = session.held.is_none();
     session.held = root.map(|root| (frame as usize, root));
-    session.refused = !matches!(block.ask(), Ask::None) && session.held.is_none();
+    session.refused = !lifting && !matches!(block.ask(), Ask::None) && session.held.is_none();
     if let (Some((cursor, root)), Some(take)) = (session.held, session.take.as_ref()) {
         let mut bounds = PreviewBounds::new(root);
         for (_, _, pill) in take.hitboxes(cursor) {

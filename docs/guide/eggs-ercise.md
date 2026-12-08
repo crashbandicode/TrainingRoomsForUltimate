@@ -29,7 +29,7 @@
 
 ## Choose which hitbox breaks an egg
 
-Open [Hitboxes](../media/055-eggs-hitboxes.webp) → **Record Trace** to choose which part counts.
+Open [Hitboxes](../media/055-eggs-hitboxes.webp) → **Record Trace**.
 
 | Action | Control or result | Clip |
 |---|---|---|
@@ -50,6 +50,7 @@ Open [Hitboxes](../media/055-eggs-hitboxes.webp) → **Record Trace** to choose 
 | Saved settings | Eggs keeps separate choices, projectile settings and saved defaults. |  |
 | Session best | Fighter, goal, chosen hitboxes, requirement and projectile setting determine which scores compete. |  |
 | Review Trace | Frames keep recorded positions. Stage changes end Review, preserving choices. |  |
+| Known limit | Raw trace Review can show a left-facing recording facing right. This also occurs in v0.5.4. |  |
 | [Run settings](../media/055-eggs-run.webp) | Change Hit streak or CPU during a game. |  |
 
 ### Read and name a Quiz choice

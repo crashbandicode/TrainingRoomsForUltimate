@@ -30,10 +30,20 @@ pub enum Ask {
     /// Each role (0 Player 1, 1 the CPU) stands its delta away from where the hold found the role in `target`. A role
     /// with no delta is not held.
     Group { target: u8, deltas: [Option<Spot>; 2] },
+    /// A raw hitbox trace belongs to this stage. Its P1 sample is already in stage coordinates.
+    Recorded(Spot),
 }
 
 impl Ask {
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn trace_frame(take: &crate::model::target_trace::TraceTake, frame: usize) -> Self {
+        take.pose(frame).map_or(Self::None, |pose| Self::Recorded(Spot {
+            at: pose.at, facing: pose.facing, kind: pose.kind, pose: PackedPose(pose.motion),
+        }))
+    }
+
     fn held_at(&self, slot: usize, home: [f32; 2]) -> Option<Spot> {
+        if let Self::Recorded(spot) = self { return (slot == 0).then_some(*spot); }
         let Self::Group { deltas, .. } = self else { return None };
         let delta = (*deltas.get(slot)?)?;
         Some(Spot { at: [home[0] + delta.at[0], home[1] + delta.at[1]], ..delta })
@@ -323,7 +333,7 @@ impl Block {
     pub fn point_for(&self, ask: &Ask, slot: usize, origin: impl FnOnce(usize) -> Option<[f32; 2]>, free: impl FnOnce(usize) -> Option<[f32; 2]>) -> Option<Spot> {
         let Ask::Group { target, .. } = ask else {
             self.home.0.store(0, Ordering::Relaxed);
-            return None;
+            return ask.held_at(slot, [0.0; 2]);
         };
         let target = usize::from(*target);
         let role = target as u32 + 1;
@@ -381,8 +391,13 @@ impl Block {
 
     /// Publish an ask. A group ask names the roles a later "nobody" waits for, and ends an older start's wait.
     fn put(&self, ask: Ask) {
-        if let Ask::Group { deltas, .. } = ask {
-            self.moved.store(u32::from(deltas[0].is_some()) | u32::from(deltas[1].is_some()) << 1, Ordering::Release);
+        let moved = match ask {
+            Ask::None => None,
+            Ask::Recorded(_) => Some(1),
+            Ask::Group { deltas, .. } => Some(u32::from(deltas[0].is_some()) | u32::from(deltas[1].is_some()) << 1),
+        };
+        if let Some(moved) = moved {
+            self.moved.store(moved, Ordering::Release);
             self.settle.store(0, Ordering::Release);
         }
         self.ask.publish(ask);
@@ -459,9 +474,9 @@ impl Block {
     pub fn pos(&self) -> Pos {
         match self.ask() {
             Ask::None => Pos::None,
-            Ask::Group { .. } if self.forgotten() => Pos::None,
-            Ask::Group { .. } if (0..2).any(|slot| self.seen(slot) == SEEN_OFF) => Pos::Off,
-            Ask::Group { .. } => Pos::Held,
+            _ if self.forgotten() => Pos::None,
+            _ if (0..2).any(|slot| self.seen(slot) == SEEN_OFF) => Pos::Off,
+            _ => Pos::Held,
         }
     }
 }
@@ -766,6 +781,45 @@ mod tests {
 
     fn spot(x: f32, y: f32, facing: f32) -> Spot {
         Spot { at: [x, y], facing, kind: -1, pose: PackedPose::NONE }
+    }
+
+    #[test]
+    fn raw_trace_seeks_the_sampled_platform_and_floor_from_either_review_home() {
+        use crate::model::target_trace::{TracePose, TraceTake};
+        let platform = [-40.0, 24.0];
+        let floor = [29.5, 0.01];
+        let mut take = TraceTake::new(3, 8).unwrap();
+        for at in [platform, floor] {
+            assert!(take.push(Some(TracePose { at, facing: 1.0, kind: 8, motion: [1, 2] }), 1, 0.0, &[]));
+        }
+        assert!(take.push(None, 0, 0.0, &[]));
+        for home in [floor, [11.0, 36.0]] {
+            let block = Block::new();
+            for (frame, expected) in [(0, Some(platform)), (1, Some(floor)), (0, Some(platform)), (2, None)] {
+                block.ask_at(Some(frame), Ask::trace_frame(&take, frame as usize));
+                assert_eq!(block.point(0, |_| Some(home), |_| None).map(|s| s.at), expected);
+                assert!(block.point(1, |_| Some(home), |_| None).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn pikachu_teeter_frame_9493_stays_on_its_recorded_platform() {
+        use crate::model::target_trace::{TracePose, TraceTake};
+        let start = [-40.0, 0.01026];
+        let edge = [-58.462, 24.129];
+        let mut take = TraceTake::new(10_335, 8).unwrap();
+        for i in 0..10_335 {
+            let at = if i == 0 { start } else { edge };
+            assert!(take.push(Some(TracePose { at, kind: 8, facing: -1.0, motion: [1, 0] }), 1, 0.0, &[]));
+        }
+        // Opening from the teeter endpoint cannot move either sample, including after stepping back.
+        let block = Block::new();
+        let got = [0, 9492, 10_334, 9492, 0].map(|frame| {
+            block.ask_at(Some(frame), Ask::trace_frame(&take, frame as usize));
+            block.point(0, |_| None, |_| Some(edge)).unwrap().at
+        });
+        assert_eq!(got, [start, edge, edge, edge, start]);
     }
 
     /// The recorded (or selected) fighter walks right and up from (20, 0) and turns left on frame 6; the other one

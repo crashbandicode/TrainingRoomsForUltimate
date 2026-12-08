@@ -424,9 +424,10 @@ fn a_stage_request_and_native_ack_require_the_menu_practice_session() {
     let checks: Vec<_> = update.match_indices("if scene::receipt()!=Some(origin) { return; }").collect();
     assert_eq!(checks.len(), 2);
     let ack = update.find("wr(scene.core+0xbc,7u32)").unwrap();
+    let retire_trace = update.find("target_trace::session_clear()").unwrap();
     let publish = update.find("publish(commit,descriptor)").unwrap();
     assert!(admit < cache && cache < retire && retire < checks[0].0 && checks[0].0 < ack);
-    assert!(ack < checks[1].0 && checks[1].0 < publish);
+    assert!(ack < retire_trace && retire_trace < checks[1].0 && checks[1].0 < publish);
 }
 
 #[test]

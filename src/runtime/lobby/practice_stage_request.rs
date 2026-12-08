@@ -352,6 +352,8 @@ pub(crate) unsafe fn update(wrapper:usize,core:usize,mode:u32,melee:u8,active_ob
                     state.live=Some(acknowledged);
                     std::sync::atomic::compiler_fence(Ordering::Release);
                     wr(scene.core+0xbc,7u32);
+                    // Native now owns replacement of the outgoing terrain. Its trace cannot follow it.
+                    crate::runtime::features::target_trace::session_clear();
                     crate::engine::compat::logging::diagnostic(format_args!(
                         "[PracticeStageRequest] native_ready_ack lease={acknowledged:?} state=6->7"));
                 }
