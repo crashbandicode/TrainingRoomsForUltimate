@@ -39,7 +39,7 @@ unsafe fn rect(p: *mut Pane) -> Option<[f32; 4]> {
     let p = &*p;
     let extent = |size: f32, anchor, sign| {
         let offset = match anchor { 0 => -0.5, 1 => if sign { 0.0 } else { -1.0 }, 2 => if sign { -1.0 } else { 0.0 }, _ => return None };
-        (size.is_finite() && size > 0.0).then(|| [size * offset, size * (offset + 1.0)])
+        (size.is_finite() && size > 0.0).then_some([size * offset, size * (offset + 1.0)])
     };
     let xs = extent(p.size_x, p.base_position & 3, true)?;
     let ys = extent(p.size_y, (p.base_position >> 2) & 3, false)?;
