@@ -2,8 +2,9 @@
 //! fighter models after the scene update, so they show the new pose while the UI walk drew the shapes from the previous
 //! sample. Deluxe asks TrainingRooms, through the export `SYMBOL`, whether it can redraw them late (`begin`, in the
 //! game's Draw job before the Training pass is drawn), then has it redraw them for the new sample with the camera the
-//! models use (`late`, after the relocated fighter work), then draws and closes the Training pass itself. `cancel`
-//! drops a begun frame. Pure: the ABI, the port of the game's projection, the frame gate and the code pins;
+//! models use (`late`, after the relocated fighter work), then recalculates the holder `late` returns and draws and
+//! closes the Training pass itself. `cancel` drops a begun frame. Pure: the ABI, the port of the game's projection,
+//! the frame gate and the code pin;
 //! `runtime::late_hud` runs them. Nothing here advances gameplay, menu input or timers.
 
 /// The export's name, NUL-terminated for `nn::ro::LookupSymbol`.
@@ -21,9 +22,10 @@ pub struct LateHudV1 {
     /// The game's Draw job, before the Training pass is drawn: 1 when this frame can be redrawn late (the caller then
     /// draws the pass after `late`), 0 to keep it where it is. Never blocks.
     pub begin: unsafe extern "C" fn(frame: u64) -> u32,
-    /// The main thread after the relocated fighter work and before the frame is submitted: 1 when the HUD was redrawn
-    /// and its layout recalculated, 0 when it stands as the walk drew it. Never blocks.
-    pub late: unsafe extern "C" fn(frame: u64) -> u32,
+    /// The main thread after the relocated fighter work and before the frame is submitted: the UI holder whose layout
+    /// was redrawn (the caller recalculates it before the pass is drawn), or 0 when it stands as the walk drew it.
+    /// Never blocks.
+    pub late: unsafe extern "C" fn(frame: u64) -> usize,
     /// The begun frame is drawn without `late` (a teardown or a latch that came out inactive).
     pub cancel: unsafe extern "C" fn(frame: u64),
 }
@@ -161,7 +163,7 @@ impl Camera {
     }
 }
 
-/// FNV-1a over code bytes: the pins below were taken from the owned 13.0.5 ELF
+/// FNV-1a over code bytes: the pin below was taken from the owned 13.0.5 ELF
 /// (`artifacts/phase23/v055/lesslag-coop/scripts/words.py`).
 pub fn fnv1a64(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
@@ -169,31 +171,6 @@ pub fn fnv1a64(bytes: &[u8]) -> u64 {
 
 /// The ported path of `main+0x1341280` (view and projection loads through the two stores).
 pub const PROJECTION_CODE: (usize, usize, u64) = (0x134_1380, 0x134_1654, 0xb643_d3a3_8574_8c3a);
-/// The UI walk's recalculation of one holder (`main+0x375ef80..0x375efec`), around TrainingRooms' own inline hook at
-/// `+0x375efa8`: the slot select and buffer map before it, the Calculate, unmap and finish after it.
-pub const WALK_CODE: [(usize, usize, u64); 2] =
-    [(0x375_ef80, 0x375_efa8, 0xa263_0f64_5323_6966), (0x375_efac, 0x375_efec, 0x4caf_98dc_74a6_56ec)];
-/// The three natives the walk calls around Calculate (two entry words each) and the manager's per-kind holder lists
-/// (`main+0x3785dc4`: `madd` by 0x18, then `ldp` at `+0x18`).
-pub const CODE_WORDS: [(usize, u32); 8] = [
-    (MAP_BUFFER, 0xa9be_4ff4), (MAP_BUFFER + 4, 0xa901_7bfd),
-    (UNMAP_BUFFER, 0xf81e_0ff3), (UNMAP_BUFFER + 4, 0xa901_7bfd),
-    (FINISH_BUFFER, 0xf940_6408), (FINISH_BUFFER + 4, 0xb400_0048),
-    (0x378_5dc4, 0x9b09_0109), (0x378_5dc8, 0xa941_a52a),
-];
-/// `main+0x44cb0(draw_info, 0)`: map the holder's GPU buffer and reset its offsets.
-pub const MAP_BUFFER: usize = 0x4_4cb0;
-/// `main+0x44d00(draw_info)`: unmap it.
-pub const UNMAP_BUFFER: usize = 0x4_4d00;
-/// `main+0x44d40(draw_info, 0)`.
-pub const FINISH_BUFFER: usize = 0x4_4d40;
-/// A holder's DrawInfo, and the layout's Calculate slot in its vtable.
-pub const HOLDER_DRAW_INFO: usize = 0x50;
-pub const LAYOUT_CALCULATE_SLOT: usize = 0x98;
-/// The UI manager's holder list of draw kind `k`: `[begin, end)` at `+0x18 + k * 0x18`. Training is kind 1.
-pub const MANAGER_KIND_LIST: usize = 0x18;
-pub const MANAGER_KIND_STRIDE: usize = 0x18;
-pub const TRAINING_KIND: usize = 1;
 /// The camera words the port reads (offsets from `.text`; the blocks are 16 bytes each).
 pub const VIEW_HOLDER: usize = 0x533_7ce8;
 pub const VIEW_FIELD: usize = 0x490;
@@ -203,19 +180,12 @@ pub const CAMERA_OVERRIDE: usize = 0xe0;
 pub const CAMERA_DEFAULT: usize = 0x533_4060;
 pub const PROJECTION_COLUMNS: usize = 0x290;
 
-/// Every pinned byte range and word matches `read` (`read(offset, out)` fills `out` from `.text + offset`).
-pub fn code_matches(mut read: impl FnMut(usize, &mut [u8])) -> bool {
-    let mut buffer = [0u8; 0x2d4];
-    let mut range = |(start, end, digest): (usize, usize, u64)| {
-        let bytes = &mut buffer[..end - start];
-        read(start, bytes);
-        fnv1a64(bytes) == digest
-    };
-    range(PROJECTION_CODE) && WALK_CODE.into_iter().all(&mut range) && CODE_WORDS.into_iter().all(|(at, word)| {
-        let mut bytes = [0u8; 4];
-        read(at, &mut bytes);
-        u32::from_le_bytes(bytes) == word
-    })
+/// The pinned projection matches `read` (`read(offset, out)` fills `out` from `.text + offset`).
+pub fn code_matches(read: impl FnOnce(usize, &mut [u8])) -> bool {
+    let (start, end, digest) = PROJECTION_CODE;
+    let mut bytes = [0u8; 0x2d4];
+    read(start, &mut bytes[..end - start]);
+    fnv1a64(&bytes[..end - start]) == digest
 }
 
 #[cfg(test)]
@@ -307,16 +277,15 @@ mod tests {
         assert_eq!(Count::Cancelled as usize + 1, COUNTS);
     }
 
-    /// The pins reject any changed byte and accept the recorded code.
+    /// The pin rejects other code and covers the ported range.
     #[test]
     fn late_hud_code_pins_reject_a_changed_byte() {
         assert_eq!(fnv1a64(b""), 0xcbf2_9ce4_8422_2325);
         assert_eq!(fnv1a64(b"a"), 0xaf63_dc4c_8601_ec8c);
         let zero = |_: usize, out: &mut [u8]| out.fill(0);
         assert!(!code_matches(zero));
-        for (start, end, _) in [PROJECTION_CODE].into_iter().chain(WALK_CODE) {
-            assert!(end > start && end - start <= 0x2d4 && (end - start).is_multiple_of(4));
-        }
+        let (start, end, _) = PROJECTION_CODE;
+        assert_eq!(end - start, 0x2d4);
     }
     }
 }

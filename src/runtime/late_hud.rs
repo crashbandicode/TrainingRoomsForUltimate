@@ -1,7 +1,7 @@
 //! The Less Lag late HUD step (`model::late_hud`): the export Online Deluxe looks up, the bracket the UI walk opens
-//! around a practice layout's regular pass, the camera snapshot and the holder's second Calculate. Nothing runs until a
-//! caller's first `begin` arms it; before that each holder's pass pays one relaxed load. Every entry takes its locks with
-//! `try_lock` and counts what it declines (the bridge snapshot's `late_hud` line).
+//! around a practice layout's regular pass, the camera snapshot and the late redraw. Nothing runs until a caller's first
+//! `begin` in practice arms it; before that, and outside practice, each holder's pass pays one relaxed load. Every entry
+//! takes its locks with `try_lock` and counts what it declines (the bridge snapshot's `late_hud` line).
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 
@@ -13,6 +13,7 @@ use crate::model::late_hud::{self as m, Camera, Count, Decline, Gate, LateHudV1}
 use crate::runtime::features::hitbox;
 use crate::runtime::game::{self, natives};
 use crate::runtime::ui::{registry, tick};
+use crate::runtime::scene;
 
 static TABLE: LateHudV1 = LateHudV1 {
     size: core::mem::size_of::<LateHudV1>() as u32,
@@ -27,9 +28,9 @@ pub extern "C" fn trainingrooms_late_hud_v1() -> *const LateHudV1 {
     &TABLE
 }
 
-/// A caller began a frame with matching code: the walk brackets practice passes from now on.
+/// A caller began a practice frame with matching code: the walk brackets practice passes until a frame outside practice.
 static ARMED: AtomicBool = AtomicBool::new(false);
-/// The code pins (`m::code_matches`): 0 not read yet, 1 matched, 2 refused for the boot.
+/// The code pin (`m::code_matches`): 0 not read yet, 1 matched, 2 refused for the boot.
 static CODE: AtomicU8 = AtomicU8::new(0);
 static COUNTS: [AtomicU32; m::COUNTS] = [const { AtomicU32::new(0) }; m::COUNTS];
 /// The practice pass open on the UI walk's thread, and the last pass number handed out.
@@ -147,8 +148,13 @@ unsafe fn camera() -> Option<Camera> {
     Some(Camera::new(columns(view), columns(projection + m::PROJECTION_COLUMNS), words, SCREEN_HALF_DEFAULT))
 }
 
-/// Deluxe's Draw job, before the Training pass is drawn.
+/// Deluxe's Draw job, before the Training pass is drawn. Outside practice (an online match, the menus) it disarms and
+/// returns before anything else.
 unsafe extern "C" fn begin(frame: u64) -> u32 {
+    if scene::current().is_none() {
+        ARMED.store(false, Ordering::Relaxed);
+        return 0;
+    }
     count(Count::Begin);
     if !code_matches() {
         return 0;
@@ -162,7 +168,7 @@ unsafe extern "C" fn begin(frame: u64) -> u32 {
         count(Count::Unplanned);
         return 0;
     }
-    state.camera = crate::runtime::scene::current().and_then(|_| camera());
+    state.camera = camera();
     if state.camera.is_none() {
         state.gate.cancel(frame);
         count(Count::Stale);
@@ -172,8 +178,9 @@ unsafe extern "C" fn begin(frame: u64) -> u32 {
     1
 }
 
-/// Deluxe's main thread after the relocated fighter work, before it draws and closes the Training pass.
-unsafe extern "C" fn late(frame: u64) -> u32 {
+/// Deluxe's main thread after the relocated fighter work, before it recalculates, draws and closes the Training pass:
+/// the holder it redrew, or 0.
+unsafe extern "C" fn late(frame: u64) -> usize {
     let begun = match STATE.try_lock() {
         None => Err(Decline::Busy),
         Some(mut state) => match (state.gate.late(frame), state.camera.take()) {
@@ -182,9 +189,9 @@ unsafe extern "C" fn late(frame: u64) -> u32 {
         },
     };
     match begun.and_then(|(seq, holder, layout, camera)| redraw(seq, holder as *const u8, layout as *mut Layout, &camera)) {
-        Ok(()) => {
+        Ok(holder) => {
             count(Count::Drawn);
-            1
+            holder
         }
         Err(decline) => {
             count(decline.into());
@@ -202,34 +209,14 @@ unsafe extern "C" fn cancel(frame: u64) {
     count(Count::Cancelled);
 }
 
-/// Redraw pass `seq` on the holder's layout for the newest sample, then recalculate the holder into the buffer the walk
-/// filled for this frame.
-unsafe fn redraw(seq: u32, holder: *const u8, layout: *mut Layout, camera: &Camera) -> Result<(), Decline> {
-    if !registry::kind_holders(m::TRAINING_KIND).contains(&holder) || registry::layout_of(holder) != Some(layout) {
+/// Redraw pass `seq` on the holder's layout for the newest sample. The caller recalculates the holder.
+unsafe fn redraw(seq: u32, holder: *const u8, layout: *mut Layout, camera: &Camera) -> Result<usize, Decline> {
+    if registry::layout_of(holder) != Some(layout) {
         return Err(Decline::Stale);
     }
     hitbox::late_orbs(seq, layout as usize, camera)?;
     if let Err(decline) = tick::late_cue(seq, layout as usize, camera) {
         count(decline.into());
     }
-    recalculate(holder, layout);
-    Ok(())
-}
-
-/// The walk's own sequence for one holder (`main+0x375efa4..0x375efd0`) without its slot select: map the slot buffer the
-/// walk selected, Calculate, unmap, finish. The animation step, the slot index and the buffer pointers stay as the walk
-/// left them.
-unsafe fn recalculate(holder: *const u8, layout: *mut Layout) {
-    let text = game::text_base();
-    let info = holder.add(m::HOLDER_DRAW_INFO) as *mut u8;
-    let map: extern "C" fn(*mut u8, u32) = core::mem::transmute(text + m::MAP_BUFFER);
-    let unmap: extern "C" fn(*mut u8) = core::mem::transmute(text + m::UNMAP_BUFFER);
-    let finish: extern "C" fn(*mut u8, u32) = core::mem::transmute(text + m::FINISH_BUFFER);
-    let vtable = *(layout as *const *const u8);
-    let calculate: extern "C" fn(*mut Layout, *mut u8, u32) =
-        core::mem::transmute(*(vtable.add(m::LAYOUT_CALCULATE_SLOT) as *const usize));
-    map(info, 0);
-    calculate(layout, info, 0);
-    unmap(info);
-    finish(info, 0);
+    Ok(holder as usize)
 }

@@ -824,9 +824,18 @@ fn quiz_pin_native_tag_bounds() {
         ] {
             hud.egg_tag = bounds;
             hud.egg_cue = Some((caption, Some(head)));
-            unsafe { panes.draw_precision(&mut shown, &hud, None, None, waiting) };
+            let pinned = unsafe { panes.draw_precision(&mut shown, &hud, None, None, waiting) };
             assert_eq!([cue.pane.pos_x, cue.pane.pos_y], center, "{name}, waiting={waiting}");
             assert_eq!(number.pane.flags & 1 != 0, has_number, "short label: {name}");
+            // The Less Lag late step's copy: the caption it redraws, and at the walk's own head the walk's place.
+            match pinned {
+                Some(pinned) => {
+                    assert_eq!(pinned.caption.units(), caption.units(), "{name}");
+                    let [x, y, _] = pinned.moved([head[0] + head[2], head[1]]).unwrap();
+                    assert_eq!([x, y], center, "late at the walk's pose: {name}");
+                }
+                None => assert!(!has_number, "only a head off the canvas leaves no pin: {name}"),
+            }
         }
     }
 }

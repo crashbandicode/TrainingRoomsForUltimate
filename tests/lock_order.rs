@@ -1017,6 +1017,11 @@ const GAME_ENTRIES: &[&str] = &[
     "seam_drill::inline_2",
     "seam_drill::inline_3",
     "probe::mounted",
+    // Online Deluxe's Less Lag render sequence calls these through the exported table: `begin` on the game's Draw job,
+    // `late` and `cancel` on the main thread inside its game hooks.
+    "late_hud::begin",
+    "late_hud::late",
+    "late_hud::cancel",
 ];
 
 /// Audit staged passes and callbacks through model code as game-thread roots.
@@ -1034,6 +1039,7 @@ fn game_root_keys() -> impl Iterator<Item = &'static str> {
 const NOT_GAME_ENTRIES: &[(&str, &str)] = &[
     ("cpu_common::change_status_body", "the game enters change_status_hook; its assembly tail branch is followed through tech_callbacks::EDGES"),
     ("imp::detached", "a plugin thread's start (runtime::threads); its thread is walked from model::thread_stacks"),
+    ("late_hud::trainingrooms_late_hud_v1", "the export Online Deluxe's diagnostics thread looks up: returns a static table, no lock and no call"),
     ("imp::joined", "a plugin thread's start (runtime::threads); its thread is walked from model::thread_stacks"),
     ("move_names::mounted", "ARCropolis's ModFilesystemMounted callback, run on ARCropolis's thread: one atomic store, no lock and no call"),
     ("native_service::training_mod_native_service_pre", NATIVE_SERVICE_HALF),
@@ -2134,7 +2140,7 @@ fn layout_menu_reads_are_nonblocking_and_a_blocking_edit_seed_fails() {
         found[0]
     };
     let roots = [
-        ("features/hitbox.rs", "hitbox::draw_orbs"),
+        ("features/hitbox.rs", "hitbox::draw_orbs_at"),
         ("features/hud_draw.rs", "hud_draw::draw"),
         ("ui/native_pause.rs", "native_pause::observe"),
         ("ui/tick.rs", "tick::tick"),
@@ -2154,11 +2160,11 @@ fn layout_menu_reads_are_nonblocking_and_a_blocking_edit_seed_fails() {
         for (file, key) in roots {
             assert_eq!(waits.path(one(&graph, file, key)), None, "{key} waits on EDITED");
             let body = &graph.funcs[one(&graph, file, key)].body;
-            let request = if key == "hitbox::draw_orbs" { "overlay_layout_scene" } else { "try_requested" };
+            let request = if key == "hitbox::draw_orbs_at" { "overlay_layout_scene" } else { "try_requested" };
             let read = body.iter().position(|t| *t == Tok::Ident(request.into())).expect("fallible request");
             let defer = body[read..].iter().position(|t| *t == Tok::Ident("return".into())).expect("Busy defers") + read;
             for mutation in match key {
-                "hitbox::draw_orbs" => &["RUN", "ORB_PANES"][..],
+                "hitbox::draw_orbs_at" => &["RUN", "ORB_PANES"][..],
                 "hud_draw::draw" => &["CONTAINERS"][..],
                 "native_pause::observe" => &["retire_pause_layout", "native_pause_sample"][..],
                 _ => &["renderer_lost", "set_visible"][..],
@@ -2201,7 +2207,7 @@ fn layout_menu_reads_are_nonblocking_and_a_blocking_edit_seed_fails() {
     graph.funcs[read].body[at] = Tok::Ident("try_lock".into());
     for (file, key) in roots {
         let root = one(&graph, file, key);
-        let request = if key == "hitbox::draw_orbs" { one(&graph, file, "hitbox::overlay_layout_scene") } else { root };
+        let request = if key == "hitbox::draw_orbs_at" { one(&graph, file, "hitbox::overlay_layout_scene") } else { root };
         let at = graph.funcs[request].body.iter().position(|t| *t == Tok::Ident("try_requested".into())).unwrap();
         graph.funcs[request].body[at] = Tok::Ident("requested".into());
         let witness = EditWaits::new(&graph).path(root).expect("original card requested edge must FAIL");

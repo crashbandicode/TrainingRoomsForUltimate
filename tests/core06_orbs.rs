@@ -1546,7 +1546,7 @@ fn overlay_worker_retirement_reaches_both_hud_readers_without_a_board_write() {
     assert!(body("fn sample_overlay(").contains(".map(|world| (life, world))"));
     assert!(body("fn publish_orbs(").contains("board.publish_fighter(accessor, life,"));
     assert!(body("fn fighter_screen_anchors(").contains("FIGHTER_GENERATIONS.is_current(life)"));
-    assert!(body("fn draw_orbs(").contains("b.draw_slots(&hide, &FIGHTER_GENERATIONS)"));
+    assert!(body("fn draw_orbs_at(").contains("b.draw_slots(&hide, &FIGHTER_GENERATIONS)"));
 }
 
 /// The overlay board is all zero bytes, so it stays in `.bss`, and that pattern is never drawn: the one read path
@@ -1557,7 +1557,11 @@ fn the_overlay_board_starts_as_zero_bytes_that_no_reader_accepts() {
     assert!(src.contains("static BOARD: Mutex<OverlaySample> = Mutex::new(unsafe { core::mem::zeroed() });"));
     let body = |name: &str| src.split_once(name).unwrap().1.split_once("\n}").unwrap().0;
     assert!(body("fn read_overlay_sample(").contains("sample.board.is_frame(SAMPLE.load(Ordering::Acquire))"));
-    assert_eq!(src.matches("BOARD.try_lock()").count(), 3, "clear_board, read_overlay_sample and sample_overlay");
+    for late in ["fn late_sample(", "fn late_quiz_head("] {
+        assert!(body(late).contains("sample.board.is_frame(SAMPLE.load(Ordering::Acquire))"), "{late}");
+    }
+    assert_eq!(src.matches("BOARD.try_lock()").count(), 5,
+        "clear_board, read_overlay_sample, sample_overlay, and the Less Lag late step's late_sample and late_quiz_head");
     assert_eq!(src.matches("BOARD.lock()").count(), 0);
     // SAFETY: zero is a valid value of every field of the board.
     let zero: Board = unsafe { std::mem::zeroed() };

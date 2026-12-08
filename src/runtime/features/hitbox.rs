@@ -1605,6 +1605,9 @@ pub unsafe fn fighter_screen_anchors(name: &[u8]) -> Option<[Option<FighterScree
 /// # Safety
 /// `layout` is the live layout the tick passed; called on the UI job thread inside the tick.
 pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>, origin: Option<crate::runtime::scene::Session>) {
+    if !INSTALLED.load(Ordering::Acquire) {
+        return;
+    }
     let _ = draw_orbs_at(layout, name, owner, course, border, origin, None);
 }
 
@@ -1657,6 +1660,9 @@ fn note_late_plan(layout: usize, redrawable: bool, plan: impl FnOnce(u32) -> Lat
 /// layout of the holder the walk recalculated.
 pub(crate) unsafe fn late_orbs(seq: u32, layout: usize, camera: &crate::model::late_hud::Camera) -> Result<(), crate::model::late_hud::Decline> {
     use crate::model::late_hud::Decline;
+    if !INSTALLED.load(Ordering::Acquire) {
+        return Err(Decline::Stale);
+    }
     let plan = (*LATE_ORBS.try_lock().ok_or(Decline::Busy)?).filter(|plan| plan.seq == seq).ok_or(Decline::Stale)?;
     if plan.layout != layout || scene::receipt() != plan.origin
         || plan.registrations != crate::runtime::ui::tick::REGISTRATIONS.load(Ordering::Acquire) {
