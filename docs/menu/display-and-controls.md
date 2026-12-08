@@ -70,6 +70,10 @@ Use the [chord editor](../guide/controls.md#changing-a-chord) to replace or disa
 | <a id="l-r-a-reset"></a>L+R+A Reset | **On**, Off | Resets Training; restores waiting-room starting spots unless AI controls Player 1. |
 | <a id="taunts"></a>Taunts | **On**, Off | Off blocks practice taunts; Kirby still drops his copy hat with Up. |
 
+### Controller changes
+
+If the game asks you to choose a controller, TrainingRooms closes its menu and stops a recording in progress.
+
 ### Default bindings
 
 | Binding | Factory chord | Action |

@@ -10,6 +10,7 @@ For the shipped build and its test evidence, see [stable release v0.4.1](https:/
 - Row #27 transcribes the rc.6 Recording footer. The [Recording menu](menu/recording.md) footer on the installed build includes `ZL+Up/Down section`.
 
 - **Eden verified:** each feature's newest run first.
+  - **v0.5.5 integration:** `v055-union-5f5b4c98-y` on `5f5b4c98` showed all four practice games starting, a Quiz rejection and scored break, a recorded ledge climb, a close-range dodge from shield, the Drill fighter-question title, a solo-room start, Training returning to Main, and stock controller takeover on disconnect. Reconnect was not tested.
   - **rc.11:** the rows on the final `0c628724` (diag `bd0bc61b`, the rc.10 ship set, GDB stub on): worker A's
     `rc11-tr-0c628724` (the Yoga, 22/22) and `rc11-strip-0c628724` (the XPS: the Quickplay waiting room, the lobby
     speeds and `lp-q2-change`). Integration's on `ab82d372` (the same source without the strip fix;

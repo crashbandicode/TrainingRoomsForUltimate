@@ -30,7 +30,7 @@
 | Goal | What to do |
 |---|---|
 | <a id='practise-a-combo-or-cut-a-take'></a><a id='combos'></a><a id='getting-a-combo'></a>Drill recent hits | **Combos & Sequences → + Save last combo…**; name it and retry. |
-| Drill an existing file | In Player view, choose the combo’s **Drill**. |
+| **Drill** | Fighter question: `filename > Recording`. |
 | Turn a take into a drill | **Make combo**: linked hits become a combo; contactless inputs become a drill. |
 | Nothing was saved | A lone hit or idle take saves nothing. |
 | <a id='how-a-combo-is-graded'></a>Read the grade | Match the move and timed inputs; the [strip's TRUE verdict](frame-strip.md#link) isn't required. |

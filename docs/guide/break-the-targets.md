@@ -20,7 +20,7 @@
 | Projectiles with no choices or Any hit | On allows projectiles and child attacks. Off keeps body hits. Any hit keeps choices. | <video src="../media/path-projectile.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-projectile.mp4) |
 | Wrong hit flash | Wrong hits can flash. No Sandbag confetti or item. Only legal breaks burst. | <video src="../media/path-flash.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-flash.mp4) |
 | Accuracy tracking | Only eligible rehits count again. Retry resets counts and precision. | <video src="../media/path-accuracy.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-accuracy.mp4) |
-| Review Trace | **Hitboxes → Review Trace** reopens after preview/racing. B pauses playback or returns if paused. | <video src="../media/path-review.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-review.mp4) |
+| Review Trace | Frames keep recorded positions. Stage changes end Review but preserve choices. [Facing limit](eggs-ercise.md#choose-which-hitbox-breaks-an-egg). | <video src="../media/path-review.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-review.mp4) |
 | Save the layout | **Saved layouts** restores paths, speeds, direction, colours, choices, options and bound save. | <video src="../media/path-save.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
 
 ## Place targets and race the clock

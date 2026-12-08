@@ -3,17 +3,19 @@
 
 ## Break a flying target
 
+![Eggs-ercise: Quiz and Keep until hit.](../media/055-eggs-quiz-root.webp)
+
 <video src="../media/tut-practice-start-stop.mp4" autoplay muted loop playsinline controls></video>
 
 *Start Eggs-ercise, watch the target appear, then stop.* [Open the clip](../media/tut-practice-start-stop.mp4)
 
 | Step | What to do |
 |---|---|
-| 1. Pick a goal | Open [Practice games](../menu/practice-games.md) → **Eggs-ercise**. Choose one minute, 10 targets, 20 targets or free practice. |
+| 1. Pick a goal | [Practice games](../menu/practice-games.md) → **Eggs-ercise → Session**: one minute, 10 or 20 targets, or free practice. |
 | 2. Play | Choose Start and break targets with attacks allowed by **Breaks on**. |
 | Lock-on moves in Training | Aim at the visible disc, including beneath a platform. |
 | 3. Compare your best | One minute: most targets broken. Target count: fastest finish. |
-| Aim off stage | Check **Off stage** under **Spawn area**, then open **Off-stage zone…**. |
+| Aim off stage | Under [Target flight](../media/055-eggs-flight.webp) → Spawn area, check Off stage. B reveals Off-stage zone…. |
 | Set the zone | Move each edge with the stick; A advances, B backs up, X previews defaults. |
 | From Preview | A or Plus applies the zone. |
 | Earn an offstage point | From stage, hits score immediately. From offstage, return to the main floor or ledge. |
@@ -28,7 +30,7 @@
 
 ## Choose which hitbox breaks an egg
 
-Open **Eggs-ercise → Hitboxes → Record Trace** to choose part of a move.
+Open [Hitboxes](../media/055-eggs-hitboxes.webp) → **Record Trace**.
 
 | Action | Control or result | Clip |
 |---|---|---|
@@ -37,15 +39,62 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose part of a move.
 | Select a hitbox | Press A when its number is highlighted. |  |
 | Edit the list | L/R browses choices. A removes the focused choice. Y twice clears. |  |
 | Play or review | B pauses playback or returns when paused. **Start** plays. **Review Trace** edits. |  |
-| Any selected | Any chosen hitbox breaks the egg if **Breaks on** also allows it. | <video src="../media/eggs-hitbox-disc.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/eggs-hitbox-disc.mp4) |
-| Random per target | Each egg shows the number of its required hitbox. |  |
+| Hit rule → Any selected | Any chosen hitbox breaks the egg if **Breaks on** also allows it. | <video src="../media/eggs-hitbox-disc.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/eggs-hitbox-disc.mp4) |
+| Quiz (formerly Random per target) | Only the requested hitbox can break this egg. |  |
 | Any hit | Allows ordinary hits and keeps your choices. |  |
 | Projectiles break targets | Allows eligible projectiles from Player 1. |  |
 | Wrong hit flash | Wrong hits leave the egg in play. The optional flash marks contact. |  |
 | Accuracy tracking | Shows valid hits, wrong hits and precision. |  |
-| First selection | Turns on flash and accuracy in a fresh setup. |  |
+| First selection | With default rule and feedback settings, your first choice enables flash and accuracy. |  |
+| Y on Hitboxes | Restores saved choices, projectile setting and feedback without changing Hit rule. |  |
+| Y on Hit rule | Restores only the saved rule. |  |
 | Saved settings | Eggs keeps separate choices, projectile settings and saved defaults. |  |
 | Session best | Fighter, goal, chosen hitboxes, requirement and projectile setting determine which scores compete. |  |
-| Recording | Available until you leave the practice session. |  |
+| Review Trace | Frames keep recorded positions. Stage changes end Review, preserving choices. |  |
+| Known limit | Raw trace Review can show a left-facing recording facing right. This also occurs in v0.5.4. |  |
+| [Run settings](../media/055-eggs-run.webp) | Change Hit streak or CPU during a game. |  |
+
+### Read and name a Quiz choice
+
+| What you see | What it means |
+|---|---|
+| `bair 1 · #4` | Your first selected back-air hitbox, numbered `#4` in the trace. |
+| `bair 2` | A second back-air hitbox. Removing `bair 1` leaves this name alone. |
+| `move 1` or `projectile 1` | The trace couldn’t identify the move. |
+| Hitboxes → [Selected names](../media/055-eggs-jab-names.webp) → Rename | Type a reminder like `tip`. The same hit counts. |
+| **Use default** | Restore the move name and suffix. |
+
+<video src="../media/055-quiz-egg.mp4" autoplay muted loop playsinline controls></video>
+
+*Name at the egg · 2026-12-07 · f6c3b870.* [Open the clip](../media/055-quiz-egg.mp4)
+
+### Choose when Quiz draws again
+
+Choose **Quiz** under **Hit rule** to show **Pin name above P1** and **Quiz draw**.
+
+| Quiz draw | After a break | After an egg expires |
+|---|---|---|
+| **Any, repeats allowed** (default) | Draw from all choices. | Draw from all choices. |
+| **No repeats** | Draw from what remains; refill when every choice has been used. | Put the choice back before drawing. |
+| **Keep until hit** | Draw from all choices. | Ask for the same hit again. |
+
+<video src="../media/055-quiz-draw.mp4" autoplay muted loop playsinline controls></video>
+
+*Choose No repeats · 2026-12-07 · f6c3b870.* [Open the clip](../media/055-quiz-draw.mp4)
+
+| While playing Quiz | Result |
+|---|---|
+| Breaks on and projectile settings | Both still apply to the requested hit. |
+| No choices | Start plays ordinary Eggs. |
+| Best scores | Each draw policy scores separately. Changing the caption or pin keeps your best. |
+| Pin off (default) | Read the [name and trace number at the egg](../media/055-quiz-egg.mp4). |
+| [Pin name above P1](../media/055-eggs-jab-pin.webp) | Above P1’s tag, or above the head without a tag. |
+| Top edge | Cue clamps; egg keeps its number. |
+| P1 outside the view | Look at the egg for the full cue again. |
+| Lobby Practice | Only the local player sees the pin. |
+
+<video src="../media/055-quiz-pin.mp4" autoplay muted loop playsinline controls></video>
+
+*Earlier pin with a renamed cue · 2026-12-07 · f6c3b870.* [Open the clip](../media/055-quiz-pin.mp4)
 
 {% endraw %}

@@ -14,6 +14,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 - **Mash out:** `MASH-R2-NO-END`, `MASH-R2-NO-SAVING`, `M3-T2-NATIVE-EPOCH`, `MASH-M1-MISMATCH`, `mashout-not-mashable`, `mashout-blizzard-practice`, `mashout-ganon-tech`, `M3-READER-GUARD`, `MASH-NATIVE-SLOT`, `MASH-NATIVE-END`, `MASH-RIDLEY-FIXTURE`, `mashout-sora-prep`, `MASH-TROLLEY-FLOOR`
 - **Tech practice:** `tech-wizard-preview-blocked`, `tech-wizard-preview-unavailable`, `tech-surface-unavailable-after-rebuild`, `tech-hit-damage-multiplier-unavailable`, `tech-no-launch-fits`, `tech-calibration-unmeasured`, `tech-native-observation-unavailable`
 - **Parry practice:** `parry-practice-start-save-missing`, `parry-practice-macro-missing`, `parry-practice-no-recording`, `parry-mash-ignored`
+- **Ledge Trap:** `trap-stage-time`
 - **Practice games:** `btt-moving-path-count`, `btt-path-terrain`, `btt-placement-terrain`, `btt-projectile-guard`, `edge-juggle-cpu-playback-busy`, `edge-juggle-start-over-stage`, `edge-juggle-stage-unread`, `edge-juggle-start-no-floor`, `edge-juggle-no-open-ledge`, `edge-juggle-juggler-start`, `edge-juggle-player-no-floor`, `drill-setup-other-floor`, `drill-setup-none-to-save`, `drill-frame-not-off-stage`, `drill-frame-not-above-stage`, `drill-frame-not-at-ledge`, `drill-frame-no-floor`
 
 ![Five placement pages and four refusal notices.](diagrams/placement-flow.svg)
@@ -22,6 +23,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 
 | ID | Message | Why | Approved |
 | --- | --- | --- | --- |
+| `trap-stage-time` | Time allowed on stage | Names the existing Fail after timer; its three choices and scoring are unchanged. | Practice menus 1A, 2026-12-07 |
 | `native-request-owner` | Stage mode unavailable, saved Mii install retired, or waiting card unavailable | A pending native operation requires its issuing mode and live owner at the write. A changed owner or mode ends that operation. | tr-primary-4, 2026-12-06 00:12:11Z session-gate design and 07:50:36Z actuator ruling |
 | `record-place-practice` | `Stop the practice game to place fighters` | A running practice game owns the fighters, so placement does not open over it. | Operator record-placement design, R1 handoff |
 | `record-place-start` | `Not recorded · {fighter} could not start in {state}` | A placed recording does not start if readiness or the final placement check fails. | Operator record-placement design, R1 handoff |
@@ -53,6 +55,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 | `btt-path-terrain` | Cannot verify past here / Cannot verify this segment · previous path kept | An unreadable authored span adds no vertex. The verified prefix remains available to finish, and an empty prefix leaves the previous route. A moving-course load still requires every span. | Accepted moving-targets design §2, 2026-12-03, and operator ruling 2026-12-04 13:12:06Z |
 | `btt-placement-terrain` | Inside stage / Outside blast lines / Cannot verify this position / Saved · refused targets left out / No layout saved · all targets were refused | The primary fighter pass must confirm each new target. Refused points leave existing targets and loaded courses intact. A held Save retains its original snapshot and writes only confirmed targets. | Operator rulings 2026-12-04 13:18:10Z and 13:21:21Z |
 | `btt-projectile-guard` | "Projectile detection unavailable" | [Reason](#restrictions-22) | primary 2026-11-16, explicit isolated-boundary ruling; for operator review |
+| `eggs-quiz-projectiles-off` | Projectile choices cannot break eggs while projectiles are Off. | Quiz keeps the chosen hit and warns about the conflicting filter. | Operator, 2026-12-07, Quiz choice 3A: existing filters still apply. |
 | `drill-capacity` | "Drill too long: keep it to 16 steps" | Input drills share the existing combo bounds (LINKS × STEPS); overflow saves nothing. | operator 2026-11-15, keep 16 for rc.15 |
 | `combo-capacity` | "Combo too long: keep it to 16 links" | Hit combos share the same unit bound; an overfull exchange saves nothing. | operator 2026-11-15, keep 16 for rc.15 |
 | `combo-file-size` | `file is {bytes} bytes (maximum {max})` (`StoreError::FileTooLarge`, unchanged) | [Reason](#restrictions-23) | primary 2026-11-15, following the operator's 16-unit decision |

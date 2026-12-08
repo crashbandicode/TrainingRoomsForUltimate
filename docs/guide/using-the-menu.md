@@ -29,4 +29,11 @@
 | Choose Stop | The game ends and the menu stays open. |
 | Back out with B | The current game continues. |
 
+## When P1 disconnects
+
+| What you see | What to do |
+| --- | --- |
+| Controller-assignment panel | Reassign P1 here; the practice menu and Recording pop-up close. |
+| Back in practice | Reopen with B + D-pad Up. Reconnect still needs a Nintendo Switch test. |
+
 {% endraw %}

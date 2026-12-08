@@ -3,6 +3,10 @@
 
 ## Stop the recovery and get back
 
+![Guard the Edge with the stock CPU, three adjacent set-up actions, Session and Start conditions.](../media/055-guard-root.webp)
+
+*Choose the fighter and mode below Start.*
+
 <video src="../media/tut-guard-edge-setup-and-score.mp4" autoplay muted loop playsinline controls></video>
 
 *Place the CPU offstage, then secure a stock.* [Open the clip](../media/tut-guard-edge-setup-and-score.mp4)
@@ -15,9 +19,13 @@
 | 4. Pick your spot | Aim above the main floor, press A, then A or Plus on Preview. |
 | 5. Secure a stock | KO the CPU, then reach ground or ledge before the return window closes. [Clip](../media/tut-guard-edge-ko.mp4) |
 | Save for later | Choose **Save this set-up…**; load it from **Saved set-ups** on the same floor. |
+| Set the run length | **Session** offers 10 attempts, 20 attempts or free practice. |
+| [Start conditions](../media/055-guard-conditions.webp) | Set CPU percent, CPU midair jumps and Under the stage. |
+| Load a set-up | Restores the start conditions and positions; keeps your Session and CPU mode. |
 | If you don't return | Your KO or an expired window earns no secured stock. |
 | If setup opens again | Another floor, or disabling under-stage starts for a saved under-stage spot, requires new placement. |
-| Adjust reaction | Choose Perfect mode first; stock CPU does not use Reaction. |
+| Adjust reaction | Choose Perfect to show **Reaction** below the fighter picker. |
+| Return to stock CPU | Reaction and Zoom landing window disappear; both keep their values. |
 | Against Hero's Zoom | Time the hit or grab using the [Zoom landing window](../menu/practice-games.md#zoom-landing-window). |
 
 {% endraw %}

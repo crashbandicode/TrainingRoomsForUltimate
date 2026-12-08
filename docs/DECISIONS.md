@@ -1,6 +1,24 @@
 {% raw %}
 # Decisions for the operator
 
+## Four practice menus (2026-12-07, layout choice 1A)
+
+This reverses the **labels and order** part of the 2026-11-18 rc.15 practice-menu decision for Eggs-ercise, Ledge Trap, Tech practice and Guard the Edge. Q1–Q4 still govern Start/Stop, storage, shared settings and opening focus. Each game now describes its own goal as Session. Trap has a direct level dropdown and a portrait-only fighter pick. Guard keeps the mode popup and shows the corresponding Reaction or Zoom field. Tech groups its seven launch parameters, retaining their stored endpoints. Eggs keeps Hitboxes after Breaks on, as decided on 2026-12-04; Hit rule moves to the root and the random requirement is called Quiz. The 2026-11-28 adjacent set-up actions, count-free file rows and named file formats stand. Controls follow MENU-DRAFT §2.
+
+## CPU reactions (2026-12-05)
+
+> yes distance triggers should act out of shield
+
+> yes it should do what would happen in game whatever that happens to be. For peach there are cases where some attacks don't cause her to throw an item so be aware of that and just follow the games normal behavior
+
+In native Training and practice-enabled Local Wireless waiting rooms, the distance triggers can run while the CPU is holding shield. OoS Offset and Reaction Time still apply to shield hits. Ordinary reactions use mapped player inputs, so the game decides the resulting move and item handling. Playback Slots continue to start the selected recording.
+
+> but people mash out right which could pick multiple di angles? I think your original ruling is probably right so the design was probably wrong
+
+The CPU draws a weighted DI direction when it enters victim hitlag or its remaining hitlag increases. All corrections reuse that choice until another such hit or the end of hitstun. A contact without a launch can consume a draw. A launch without hitlag draws on the first correction of a new hitstun episode; a second such launch in the same episode keeps the choice. SDI and air-dodge direction retain their existing lifetimes.
+
+The live CPU-role take owns the primary CPU pad from the accepted Record chord through Lockout, Standby and Recording. CPU behaviours yield to the player's inputs throughout the take, including a climb, jump or drop from the ledge. The handoff discards a pending climb from the old controller; the game's ledge input decoder handles the recorded player's commands. Ending the take restores the configured options. The settings override for playback and Playback Mash Interrupt continue to apply to playback.
+
 ## Eggs-ercise hitbox selection (2026-12-04)
 
 The operator requested specific move parts for Eggs-ercise and assigned the change to v0.5.1. The pre-release design uses the same trace recorder, editor, selected list, contact rules and precision display as Break the Targets. Each game's settings identify its own selections.
@@ -6982,5 +7000,25 @@ The first three-host comparison retained all 336 source locations with forward s
 Cargo spells the edition as `--edition=2021` for TrainingRooms. Review found that the first wrapper omitted it
 from the crate identity. The wrapper now reads both joined and separate option values. See the
 [build commands and crate identity inputs](BUILD.md#match-release-and-diagnostic-builds-across-hosts).
+
+## Practice game menus and Eggs-ercise Quiz (2026-12-07)
+
+1. Adopt the proposed four game menus with context-specific controls, including direct Trap CPU level.
+2. Make Quiz draw selectable: draw on every new egg by default (repeats allowed), deal without replacement with expired choices returned, or keep a choice through expiry until hit.
+3. Require the requested hit and keep both eligibility filters. With no choices, show the notice and play ordinary Eggs.
+4. Show the full name and number at the egg. An optional local P1 pin moves the full cue to the player while leaving the number at the egg.
+5. Assign stable move-local suffixes, keep the original trace number, and allow a caption-only rename with **Use default**.
+
+## v0.5.5 product version (2026-12-08)
+
+The practice update uses version 0.5.5 in Cargo and the native menu footer. It is an Eden-tested pre-release; v0.5.4 remains the stable download. The final footer and trace review are checked on the versioned release file.
+
+# Raw hitbox trace after Change Stage (2026-12-08)
+
+The lead ruled that a raw take ends when the in-place stage replacement is accepted for activation. Review Trace disappears from both practice games. The games keep their saved hitbox selections and names. Opening or canceling the stage picker does not retire a take.
+
+Within that stage, raw Review holds P1 at the selected frame's recorded position. Otherwise, opening Review from the recording's endpoint adds the same displacement a second time: a pose recorded on a platform can appear above it. Clip Editor captures and saved macros still place their group relative to the target fighter's home.
+
+Closing Review puts P1 back where the hold found it, not where the cursor stopped. While acquiring a legal point, the hold first lifts the body awake, then poses it asleep. The lift is pending, not a terrain refusal; attack geometry still waits for the held pose and root to be acknowledged.
 
 {% endraw %}
