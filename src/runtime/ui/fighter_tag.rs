@@ -54,17 +54,18 @@ unsafe fn rect(p: *mut Pane) -> Option<[f32; 4]> {
 }
 
 pub(super) unsafe fn bounds(root: *mut Pane, parts_vptr: u64) -> Option<[f32; 4]> {
-    let canvas = pane::child_at(root, 0, b"720p")?;
-    let part = pane::child_at(canvas, 0, b"set_cursor_p1")?;
+    // Follow names at their own parent boundary. Sibling order is not part of P1's identity.
+    let canvas = pane::find_child(root, b"720p");
+    let part = pane::find_child(canvas, b"set_cursor_p1");
     if ![root, canvas, part].into_iter().all(|p| shown(p)) || (*part).vtable != parts_vptr { return None; }
     let sub = (*part.cast::<Parts>()).layout.as_ref()?.root_pane;
-    let on = pane::child_at(sub, 0, b"cursor_onoff")?;
-    let player = pane::child_at(on, 1, b"player")?;
+    let on = pane::find_child(sub, b"cursor_onoff");
+    let player = pane::find_child(on, b"player");
     if ![sub, on, player].into_iter().all(|p| shown(p)) { return None; }
-    let child_rect = |parent, index, name: &[u8]| rect(pane::child_at(parent, index, name)?);
-    let name = child_rect(player, 2, b"set_txt_name");
-    let mut r = name.or_else(|| child_rect(player, 0, b"set_txt_num"))?;
-    for other in [name.and_then(|_| child_rect(player, 1, b"name_bg")), child_rect(on, 0, b"cursor")].into_iter().flatten() {
+    let child_rect = |parent, name: &[u8]| rect(pane::find_child(parent, name));
+    let name = child_rect(player, b"set_txt_name");
+    let mut r = name.or_else(|| child_rect(player, b"set_txt_num"))?;
+    for other in [name.and_then(|_| child_rect(player, b"name_bg")), child_rect(on, b"cursor")].into_iter().flatten() {
         r = [r[0].min(other[0]), r[1].min(other[1]), r[2].max(other[2]), r[3].max(other[3])];
     }
     (r[0] < 960.0 && r[2] > -960.0 && r[1] < 540.0 && r[3] > -540.0).then_some(r)
