@@ -2,6 +2,10 @@
 
 ## Stop the recovery and get back
 
+![Guard the Edge with the stock CPU, three adjacent set-up actions, Session and Start conditions.](../media/055-guard-root.webp)
+
+*Choose the fighter and mode below Start.*
+
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4f617bfcf12709db297f3a6d204e1dc029aef9b4" autoplay muted loop playsinline controls></video>
 
 *Place the CPU offstage, then secure a stock.* [Open the clip](../media/tut-guard-edge-setup-and-score.mp4)
@@ -15,7 +19,7 @@
 | 5. Secure a stock | KO the CPU, then reach ground or ledge before the return window closes. [Clip](../media/tut-guard-edge-ko.mp4) |
 | Save for later | Choose **Save this set-up…**; load it from **Saved set-ups** on the same floor. |
 | Set the run length | **Session** offers 10 attempts, 20 attempts or free practice. |
-| Start conditions | Set CPU percent, CPU midair jumps and Under the stage. |
+| [Start conditions](../media/055-guard-conditions.webp) | Set CPU percent, CPU midair jumps and Under the stage. |
 | Load a set-up | Restores the start conditions and positions; keeps your Session and CPU mode. |
 | If you don't return | Your KO or an expired window earns no secured stock. |
 | If setup opens again | Another floor, or disabling under-stage starts for a saved under-stage spot, requires new placement. |

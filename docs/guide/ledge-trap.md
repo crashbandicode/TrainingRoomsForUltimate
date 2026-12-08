@@ -2,6 +2,10 @@
 
 ## Keep the CPU off the stage
 
+![Ledge Trap with CPU level directly below Start and Round rules at the bottom.](../media/055-trap-root.webp)
+
+*CPU level wraps from 9 to 1.*
+
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0efe3cf261fcd828bc112098bc06d90bc7a55da2" autoplay muted loop playsinline controls></video>
 
 *Set up…: the CPU hangs left, then Y moves it right.* [Open the clip](../media/tut-ledge-trap-hang.mp4)
@@ -15,6 +19,7 @@
 | 5. Wait for Ready | The CPU keeps hanging while Ready counts, then takes a ledge option. |
 | 6. Trap it | Hit or grab the CPU before it has stood on the stage too long. |
 | Retry | **Start** reuses the set-up on the same stage and floor; otherwise Set up… opens. |
+| [Round rules](../media/055-trap-rules.webp) | Set CPU percent, Ledge Delay and the two timers. |
 | Keep a set-up for later | See [Saved set-ups](saved-setups.md). |
 
 ## How a round ends
