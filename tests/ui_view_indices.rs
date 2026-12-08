@@ -118,6 +118,20 @@ fn late_hud_only_resolves_a_saved_holder_still_in_the_registry() {
     }
 }
 
+#[test]
+fn late_hud_moves_the_existing_quiz_panes_without_restyling_them() {
+    let mut backing: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    let mut label: nn::ui2d::TextBox = unsafe { core::mem::zeroed() };
+    let mut panes = absent();
+    panes.all[p::IDX_TILE + 1] = &mut backing.pane;
+    panes.all[p::IDX_CONN] = &mut label.pane;
+    unsafe { panes.draw_cue(&model::frame::Text::<64>::new(), [12.0, 28.0, 120.0]); }
+    for pane in [&backing.pane, &label.pane] {
+        assert_eq!([pane.pos_x, pane.pos_y], [12.0, 28.0]);
+        assert_eq!(pane.size_x, 0.0, "the late move changed the walk's styling");
+    }
+}
+
 /// Every index range the renderer writes, by its constants, lies inside the resolved array; the roster grid's
 /// per-role marks (badges, All-stripes, Solo Popo) included. The notification panel and the input log are the
 /// input package's panes (found by name when it draws), after the menu's block.

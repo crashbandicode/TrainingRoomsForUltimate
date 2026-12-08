@@ -217,6 +217,19 @@ mod tests {
         assert_eq!(gate.begin(11), None, "a walk that cannot be redrawn leaves no plan");
     }
 
+    #[test]
+    fn late_hud_reactivation_does_not_consume_a_plan_from_before_vanilla() {
+        let mut gate = Gate::NEW;
+        gate.begin(70);
+        gate.plan(4);
+        // The walk fulfilled 70's request; Deluxe did not call on Vanilla frames 71 and 72.
+        assert_eq!(gate.begin(73), None);
+        gate.plan(5);
+        assert_eq!(gate.begin(74), Some(5));
+        assert_eq!(gate.late(73), None);
+        assert_eq!(gate.late(74), Some(5));
+    }
+
     /// The table is what Deluxe's copy of the ABI expects: three entries after two words, 32 bytes on the Switch.
     #[test]
     fn late_hud_table_has_the_v1_shape() {
