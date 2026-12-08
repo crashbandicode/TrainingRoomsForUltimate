@@ -37,7 +37,7 @@ pub enum Decline {
     Busy,
     /// No shapes sample newer than the one the walk drew.
     NoSample,
-    /// A wizard, drill, trace view or editor came up since the walk.
+    /// A zone, edge or record wizard or the trace view is up (`Modes::late`).
     Mode,
     /// The plan, layout generation, scene, holder or quiz state changed since the walk.
     Stale,
@@ -121,6 +121,61 @@ impl<C> Gate<C> {
     /// Drop `frame` without a redraw.
     pub fn cancel(&mut self, frame: u64) {
         let _ = self.late(frame);
+    }
+}
+
+/// The practice modes a HUD pass reads once. The zone, edge and record wizards and the trace view decline the late step:
+/// their pictures are read under their own locks or with the walk's camera reads. The drill does not: its marks travel in
+/// the walk's plan (`DrillMarks`), and its placing step and wizard are states of a running drill.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modes {
+    pub zone_wizard: bool,
+    pub edge_wizard: bool,
+    pub record_wizard: bool,
+    pub trace: bool,
+    pub drill: bool,
+}
+
+impl Modes {
+    /// The late step's check: `Mode` while a mode it cannot redraw is up.
+    pub fn late(self) -> Result<(), Decline> {
+        if self.zone_wizard || self.edge_wizard || self.record_wizard || self.trace { Err(Decline::Mode) } else { Ok(()) }
+    }
+
+    /// The walk's target paths and targets are drawn with no mode up, the drill included.
+    pub fn annotations(self) -> bool {
+        self.late().is_ok() && !self.drill
+    }
+
+    /// The walk leaves a plan for an `active` layout when the late step can redraw it and the target `editor` is not up.
+    pub fn redrawable(self, active: bool, editor: bool) -> bool {
+        active && self.late().is_ok() && !editor
+    }
+}
+
+/// Where a HUD pass gets the drill's marks. The walk asks the drill (`Read`; `look` reads it under the drill's own lock)
+/// and its plan keeps what it drew; the late step has only that copy (`Planned`, `None` when the walk saw no drill).
+#[derive(Clone, Copy, Debug)]
+pub enum DrillMarks<L> {
+    Read { running: fn() -> bool, look: fn(bool) -> L },
+    Planned(Option<L>),
+}
+
+impl<L> DrillMarks<L> {
+    /// Whether this pass draws the drill.
+    pub fn runs(&self) -> bool {
+        match self {
+            Self::Read { running, .. } => running(),
+            Self::Planned(planned) => planned.is_some(),
+        }
+    }
+
+    /// The drill's marks for a layout that is `active` or not.
+    pub fn looks(self, active: bool) -> Option<L> {
+        match self {
+            Self::Read { look, .. } => Some(look(active)),
+            Self::Planned(planned) => planned,
+        }
     }
 }
 
@@ -291,6 +346,50 @@ mod tests {
         assert_eq!(out, "late_hud=\"code=1 begin=0 accepted=10 unplanned=20 drawn=30 busy=40 no_sample=50 mode=60 stale=70 \
             cancelled=80\"\n");
         assert_eq!(Count::Cancelled as usize + 1, COUNTS);
+    }
+
+    /// The late step declines the zone, edge and record wizards and the trace view, with or without a drill; a running
+    /// drill alone is redrawn. The walk's target annotations stay off under every mode, and the target editor leaves no plan.
+    #[test]
+    fn late_hud_modes_decline_only_what_a_plan_cannot_carry() {
+        let none = Modes::default();
+        assert_eq!(none.late(), Ok(()));
+        assert!(none.annotations() && none.redrawable(true, false));
+        assert!(!none.redrawable(false, false), "an inactive layout leaves no plan");
+        assert!(!none.redrawable(true, true), "the target editor leaves no plan");
+        let drill = Modes { drill: true, ..none };
+        assert_eq!(drill.late(), Ok(()), "a running drill, placing or in its wizard, is redrawn from the plan");
+        assert!(drill.redrawable(true, false));
+        assert!(!drill.redrawable(true, true));
+        assert!(!drill.annotations(), "no target paths or targets under the drill");
+        let declined = [
+            Modes { zone_wizard: true, ..none },
+            Modes { edge_wizard: true, ..none },
+            Modes { record_wizard: true, ..none },
+            Modes { trace: true, ..none },
+        ];
+        for modes in declined.into_iter().flat_map(|m| [m, Modes { drill: true, ..m }]) {
+            assert_eq!(modes.late(), Err(Decline::Mode), "{modes:?}");
+            assert!(!modes.redrawable(true, false) && !modes.annotations(), "{modes:?}");
+        }
+    }
+
+    /// The walk asks the drill whether it runs and for its marks (its answer for an inactive layout included); the late
+    /// step answers from the plan's copy, which holds no way to ask the drill.
+    #[test]
+    fn late_hud_drill_marks_are_read_by_the_walk_and_planned_for_the_late_step() {
+        let walk = DrillMarks::Read { running: || true, look: |active| if active { 7 } else { 0 } };
+        assert!(walk.runs());
+        assert_eq!(walk.looks(true), Some(7));
+        assert_eq!(walk.looks(false), Some(0));
+        let stopped = DrillMarks::Read { running: || false, look: |_| -> u8 { panic!("asked for marks") } };
+        assert!(!stopped.runs());
+        let planned = DrillMarks::Planned(Some(7));
+        assert!(planned.runs());
+        assert_eq!(planned.looks(true), Some(7));
+        let none = DrillMarks::<u8>::Planned(None);
+        assert!(!none.runs());
+        assert_eq!(none.looks(true), None);
     }
 
     /// The pin rejects other code and covers the ported range.

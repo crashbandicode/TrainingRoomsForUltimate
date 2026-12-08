@@ -1334,6 +1334,8 @@ static STORE: Mutex<Store> = Mutex::new(Store {
 // they drew over the effect spheres. Articles' hitboxes join them (`draw_articles`).
 
 type PracticePictures = ([eggs::Look; 3], btt::TargetPictures);
+/// The Tech drill's marks (`tech::look`).
+type DrillLooks = [eggs::Look; btt::LOOKS];
 type WorldAnchor = (FighterLife, [f32; 3]);
 
 struct OverlaySample {
@@ -1608,14 +1610,22 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
-    let _ = draw_orbs_at(layout, name, owner, course, border, origin, None);
+    let drill = crate::model::late_hud::DrillMarks::Read { running: super::tech::running, look: super::tech::look };
+    let _ = draw_orbs_at(layout, name, owner, course, border, origin, Pass::Walk(drill));
 }
 
-/// What the Less Lag late step draws with (`late_orbs`): the camera the relocated models used, and the practice pictures
-/// and sample frame of this frame's regular pass.
+/// The pass `draw_orbs_at` draws: the UI walk, handed the drill's reads by `draw_orbs`, or the Less Lag late step.
+enum Pass<'a> {
+    Walk(crate::model::late_hud::DrillMarks<DrillLooks>),
+    Late(LateDraw<'a>),
+}
+
+/// What the Less Lag late step draws with (`late_orbs`): the camera the relocated models used, and the practice pictures,
+/// drill marks and sample frame of this frame's regular pass.
 struct LateDraw<'a> {
     camera: &'a crate::model::late_hud::Camera,
     pictures: PracticePictures,
+    drill: Option<DrillLooks>,
     frame: Option<u32>,
 }
 
@@ -1630,6 +1640,8 @@ struct LateOrbs {
     owner: crate::model::practice_games::TargetHudOwner,
     frame: Option<u32>,
     pictures: PracticePictures,
+    /// The running drill's marks as the walk drew them; `None` without a drill.
+    drill: Option<DrillLooks>,
 }
 
 static LATE_ORBS: Mutex<Option<LateOrbs>> = Mutex::new(None);
@@ -1652,8 +1664,9 @@ fn note_late_plan(layout: usize, redrawable: bool, plan: impl FnOnce(u32) -> Lat
 
 /// The Less Lag late step (`runtime::late_hud`): redraw pass `seq`'s orbs and practice pictures on `layout` for the
 /// newest shapes sample, projected with `camera`. It runs no practice game, reads no menu input and never waits on a lock;
-/// it declines (the regular pass's panes stand) when the plan, layout generation or scene changed, when a wizard, drill
-/// or trace view came up since the pass, or when no newer sample was published.
+/// it declines (the regular pass's panes stand) when the plan, layout generation or scene changed, when a zone, edge or
+/// record wizard or the trace view is up, or when no newer sample was published. A running drill's marks are the pass's
+/// copy in the plan: the step never reads the drill.
 ///
 /// # Safety
 /// The main thread after the UI walk and Draw job joined and before the frame is submitted; `layout` is the live
@@ -1669,8 +1682,8 @@ pub(crate) unsafe fn late_orbs(seq: u32, layout: usize, camera: &crate::model::l
         return Err(Decline::Stale);
     }
     let name: &[u8] = if plan.waiting { b"info_waiting" } else { b"info_training" };
-    let late = LateDraw { camera, pictures: plan.pictures, frame: plan.frame };
-    draw_orbs_at(layout as *mut _, name, plan.owner, None, &mut None, plan.origin, Some(late))
+    let late = LateDraw { camera, pictures: plan.pictures, drill: plan.drill, frame: plan.frame };
+    draw_orbs_at(layout as *mut _, name, plan.owner, None, &mut None, plan.origin, Pass::Late(late))
 }
 
 /// Project `world` onto the layout canvas with the late step's camera.
@@ -1690,14 +1703,21 @@ fn late_sample(scene: Scene, drawn: Option<u32>) -> Result<hos_lock::MutexGuard<
     if newer { Ok(sample) } else { Err(Decline::NoSample) }
 }
 
-/// `draw_orbs`, or with `late` the late step's redraw. The regular pass ignores the result.
-unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, mut course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>, origin: Option<crate::runtime::scene::Session>, late: Option<LateDraw>) -> Result<(), crate::model::late_hud::Decline> {
-    use crate::model::late_hud::Decline;
+/// `draw_orbs`, or for `Pass::Late` the late step's redraw. The regular pass ignores the result.
+unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, mut course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>, origin: Option<crate::runtime::scene::Session>, pass: Pass) -> Result<(), crate::model::late_hud::Decline> {
+    use crate::model::late_hud::{Decline, DrillMarks, Modes};
     use crate::model::panes as p;
     use crate::runtime::ui::{pane, tick};
     if !INSTALLED.load(Ordering::Acquire) {
         return Err(Decline::Stale);
     }
+    let (late, drill) = match pass {
+        Pass::Walk(drill) => (None, drill),
+        Pass::Late(late) => {
+            let drill = DrillMarks::Planned(late.drill);
+            (Some(late), drill)
+        }
+    };
     let Ok(scene) = overlay_layout_scene(name) else { return Err(Decline::Busy) };
     if crate::runtime::scene::receipt() != origin { return Err(Decline::Stale); }
     let active = scene.is_some();
@@ -1718,13 +1738,16 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     };
     // Resolve the editor handoff while this sample is held, so the first Running
     // sample and its updated target pictures become visible together.
-    let zone_wizard = super::egg_zone::wizard_active();
-    let edge_wizard = super::edge_juggle::wizard_active();
-    let record_wizard = super::record_place::wizard_active();
-    let tech = super::tech::running();
-    let trace = super::target_trace::visible();
-    let annotations = !zone_wizard && !edge_wizard && !record_wizard && !tech && !trace;
-    if late.is_some() && !annotations { return Err(Decline::Mode); }
+    let modes = Modes {
+        zone_wizard: super::egg_zone::wizard_active(),
+        edge_wizard: super::edge_juggle::wizard_active(),
+        record_wizard: super::record_place::wizard_active(),
+        drill: drill.runs(),
+        trace: super::target_trace::visible(),
+    };
+    let Modes { zone_wizard, edge_wizard, record_wizard, trace, drill: tech } = modes;
+    let annotations = modes.annotations();
+    if late.is_some() { modes.late()?; }
     let paths = course.as_mut().filter(|_| annotations).map(|course| &mut course.paths);
     let (targets_in_play, editor_visible) = if late.is_some() { (targets_in_play, false) } else { owner.btt(|| {
         let editor = btt::editor_pictures(active, paths);
@@ -1752,7 +1775,7 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     } else if edge_wizard {
         super::edge_juggle::look(active)
     } else if tech {
-        Marks { looks: super::tech::look(active), pointer: None }
+        Marks { looks: drill.looks(active).unwrap_or([None; btt::LOOKS]), pointer: None }
     } else {
         Marks { looks: marks, pointer: None }
     };
@@ -1771,9 +1794,9 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     }
     if late.is_none() {
         let frame = board.as_ref().and_then(|sample| sample.board.frame_number());
-        note_late_plan(layout as usize, active && annotations && !editor_visible, |seq| LateOrbs {
+        note_late_plan(layout as usize, modes.redrawable(active, editor_visible), |seq| LateOrbs {
             seq, layout: layout as usize, waiting: name == b"info_waiting", registrations, origin, owner, frame,
-            pictures: (eggs_orbs, targets_in_play),
+            pictures: (eggs_orbs, targets_in_play), drill: tech.then_some(marks.looks),
         });
     }
     if !active {

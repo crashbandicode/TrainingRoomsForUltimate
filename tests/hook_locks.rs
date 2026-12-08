@@ -1055,6 +1055,56 @@ fn tech_frame_audit_follows_game_branch_and_switch_implementation() {
     assert!(tech_frame_waits(&graph, &runtime).iter().any(|v| v.contains("blocks on features/tech.rs::VIEW")), "Switch wait escaped");
 }
 
+/// The Less Lag late step redraws a running Tech drill from the walk's plan (lane lesslag-coop, 2026-12-08). Nothing it
+/// reaches from Online Deluxe's calls (`late_hud::begin` on the Draw job, `late` and `cancel` on the main thread) is drill
+/// code or takes the drill's `VIEW`: the walk's entry `hitbox::draw_orbs` hands the drill's reads to the shared draw. A
+/// drill read seeded into the shared draw must show up.
+#[test]
+fn late_hud_step_reaches_no_drill_code_and_a_seeded_read_fails() {
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime");
+    let mut graph = Graph::scan(&runtime, &[]);
+    graph.precise_imports = true;
+    let reach = |graph: &Graph, roots: &[&str]| {
+        let mut by_name: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (i, f) in graph.funcs.iter().enumerate() {
+            by_name.entry(f.name.clone()).or_default().push(i);
+        }
+        let mut stack: Vec<usize> = roots.iter().flat_map(|root| {
+            let found = graph.find(root);
+            assert_eq!(found.len(), 1, "{root} must remain an audit root");
+            found
+        }).collect();
+        let mut seen = BTreeSet::new();
+        while let Some(i) = stack.pop() {
+            if seen.insert(i) {
+                stack.extend(edges_on_thread(graph, i, &by_name, &mut BTreeMap::new(), false));
+            }
+        }
+        seen
+    };
+    let late = ["late_hud::begin", "late_hud::late", "late_hud::cancel"];
+    let drill_code = |graph: &Graph| -> Vec<String> {
+        reach(graph, &late).into_iter()
+            .filter(|&f| graph.funcs[f].file == "features/tech.rs" || takes_lock(graph, f, "features/tech.rs", "VIEW"))
+            .map(|f| graph.funcs[f].key())
+            .collect()
+    };
+    assert_eq!(drill_code(&graph), Vec::<String>::new(), "the late step reaches the drill");
+    let walk = reach(&graph, &["hitbox::draw_orbs"]);
+    for key in ["tech::running", "tech::look"] {
+        assert!(graph.find(key).iter().any(|f| walk.contains(f)), "the walk no longer reads {key}");
+    }
+    let shared = graph.find("hitbox::draw_orbs_at");
+    assert_eq!(shared.len(), 1);
+    let body = graph.funcs[shared[0]].body.clone();
+    for seed in ["super::tech::look(active);", "super::tech::running();", "super::tech::VIEW.try_lock();"] {
+        graph.funcs[shared[0]].body = [body.clone(), callgraph::lex(seed)].concat();
+        assert!(!drill_code(&graph).is_empty(), "a seeded drill read escaped: {seed}");
+    }
+    graph.funcs[shared[0]].body = body;
+    assert!(drill_code(&graph).is_empty());
+}
+
 /// The audit's raw material (IMPLEMENTATION-PROGRESS-sync.md (removed after v0.2.0-rc.1; see that tag)): every static lock (ours and carried package-6 code, std or hos-lock)
 /// a plugin-thread entry reaches, with the function that takes it. Prints; never fails
 /// (`cargo test --test all -- hook_locks::report_locks_reached_from_plugin_threads --exact --nocapture`).
