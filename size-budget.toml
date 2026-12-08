@@ -3626,3 +3626,11 @@ ceiling = 244654 # v0.5.5 measured union; pending operator sign-off (main: 24276
 date = "2026-12-07"
 reason = "Measured fail-closed launcher check in build.rs (+19 normalized lines). The operator ordered the bypass guard on 2026-12-07 as one of the points in \"yes land it once those points are closed\"."
 approved_by = "tr-primary-4, 2026-12-07, ruling on QUESTION path-normalize-computed size ceiling, approved the measured 242768."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 245301
+date = "2026-12-08"
+reason = "Measured p23/lesslag-shapes at a6c6d917: the Less Lag late HUD step (export, pass bracket, late orbs and caption, bridge counters). This is 647 normalized lines over 244654; no headroom."
+approved_by = "Operator, 2026-12-08, relayed by tr-primary-4 at 14:24:41Z: 'raising is fine' for the Less Lag fix at the candidate's measured count."
