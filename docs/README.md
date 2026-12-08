@@ -14,6 +14,7 @@ Start with [installation](guide/getting-started.md#installing) or [menu controls
 | Guides | Fighters and rooms | [Fighter cycles](guide/fighter-cycles.md), [Mii](guide/mii.md), [Stages](guide/stages.md), [Waiting rooms](guide/waiting-rooms.md) |
 | Guides | Practice games | [Tech practice](guide/tech-practice.md), [Parry practice](guide/parry-practice.md), [Mash out](guide/mash-out.md), [Eggs-ercise](guide/eggs-ercise.md), [Break the Targets](guide/break-the-targets.md), [Guard the Edge](guide/guard-the-edge.md), [Juggler](guide/juggler.md), [Ledge Trap](guide/ledge-trap.md), [Saved set-ups](guide/saved-setups.md) |
 | Technical | Stable release | [v0.5.4](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.4) |
+| Download | Eden-tested pre-release | [v0.5.5](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.5) · not tested on Nintendo Switch |
 | Technical | Earlier evidence | [rc.15 install evidence](EVIDENCE.md#evidence-rc15-installs), [rc.15 drill evidence](EVIDENCE.md#evidence-rc15-input-drill), [rc.15 crop evidence](EVIDENCE.md#evidence-rc15-crop-editor) |
 | Technical | Older notes | [Release history](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases) |
 | Technical | How it works | [Technical notes](TECHNICAL.md), [Build](BUILD.md), [Mii](TECHNICAL.md#mii), [Differences from the fork](DIFFERENCES-FROM-THE-FORK.md), [ARCropolis fork](ARCROPOLIS-FORK.md), [Resource costs](BUDGETS.md#resource-costs), [Article hurtboxes](TECHNICAL.md#article-hurtboxes) |

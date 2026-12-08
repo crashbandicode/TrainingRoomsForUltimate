@@ -47,7 +47,7 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose which part of a mov
 | Y on Hit rule | Restores only the saved rule. |  |
 | Saved settings | Eggs keeps separate choices, projectile settings and saved defaults. |  |
 | Session best | Fighter, goal, chosen hitboxes, requirement and projectile setting determine which scores compete. |  |
-| Recording | Available until you leave the practice session. |  |
+| Review Trace | Frames keep recorded positions. Stage changes end Review, preserving choices. |  |
 | Run settings | Change Hit streak or CPU during a game. |  |
 
 ### Read and name a Quiz choice
@@ -83,11 +83,12 @@ Choose **Quiz** under **Hit rule** to show **Pin name above P1** and **Quiz draw
 | Breaks on and projectile settings | Both still apply to the requested hit. |
 | No choices | Start plays ordinary Eggs. |
 | Best scores | Each draw policy scores separately. Changing the caption or pin keeps your best. |
-| Pin off (default) | Read the name and trace number at the egg. |
-| **Pin name above P1** | Read the full cue above your fighter. The egg still shows its number. |
+| Pin off (default) | Read the [name and trace number at the egg](../media/055-quiz-egg.mp4). |
+| **Pin name above P1** | Read the cue beside P1’s name tag, or above P1’s head without a tag. |
+| Top edge | Cue clamps; egg keeps its number. |
 | P1 outside the view | Look at the egg for the full cue again. |
 | Lobby Practice | Only the local player sees the pin. |
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/56910c269d051be34bf83932ea5bf07c52ebafed" autoplay muted loop playsinline controls></video>
 
-*Pin follows P1 · 2026-12-07 · f6c3b870.* [Open the clip](../media/055-quiz-pin.mp4)
+*Earlier pin with a renamed cue · 2026-12-07 · f6c3b870.* [Open the clip](../media/055-quiz-pin.mp4)
