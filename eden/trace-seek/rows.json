@@ -1,0 +1,261 @@
+{
+  "game_id": "01006A800016E000",
+  "about": "Pad-authored Eggs-ercise in offline Battlefield Training",
+  "start": "frontend",
+  "early_stop": false,
+  "target": {
+    "plugin": {
+      "tree": "/home/intpa/tr-v055/trace-seek",
+      "commit": "1e57115263c3ad7381ea9d9168f0b18f3b48975b",
+      "nro_sha256": "6cb4988555d4c28e7abac41c119bff182c381d0359c4e3dcd6beac090791d194"
+    },
+    "settings": "record-binding.json",
+    "bridge": {
+      "tree": "/home/intpa/ssbu-hw-bridge",
+      "commit": "45d142daaabc51596fdac8402fca1baed774867b"
+    },
+    "bridge_sha256": "82a50521abd3d5178158d5c162234c13c23350b0938c7f44cf083cabbbfcc00b"
+  },
+  "segments": {
+    "record-start": {
+      "file": "segments/record-start.edenmacro.json",
+      "sha256": "4a0cc791556821fa33ce878460b33de77381da8455ab39a8a5daa94e09d6f742",
+      "binding": "input_record",
+      "recipe": [
+        {
+          "buttons": "zr+down",
+          "frames": 8,
+          "gap_frames": 4
+        }
+      ]
+    },
+    "record-stop": {
+      "file": "segments/record-stop.edenmacro.json",
+      "sha256": "7416fb5791ea6378cb1ea4892089932ea67657f2c20b646e8f15c47977cab698",
+      "binding": "input_record",
+      "recipe": [
+        {
+          "buttons": "zr+down",
+          "frames": 8,
+          "gap_frames": 4
+        }
+      ]
+    },
+    "scrub-fast-right": {
+      "recipe": [
+        {
+          "buttons": "zr+right",
+          "frames": 5,
+          "gap_frames": 23
+        }
+      ],
+      "file": "segments/scrub-fast-right.edenmacro.json",
+      "sha256": "b1dbefed171ee6b0a7a0656eae3a728fd9e007df6e678e914841589b0cdd667c",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    }
+  },
+  "setup": [
+    {
+      "state": "Full card, muted release, Start to Main; Pikachu vs Link on Battlefield",
+      "via": "hook",
+      "ref": "seek.py:training"
+    }
+  ],
+  "rows": [
+    {
+      "id": "training",
+      "role": "setup",
+      "on": "offline",
+      "start": "frontend",
+      "end": "training-complete",
+      "budget_min": 10,
+      "steps": [
+        {
+          "run": "seek.py:training",
+          "reason": "Admit exact release, input binding, lineup and Training fixture.",
+          "check": true
+        }
+      ],
+      "on_failure": "stop",
+      "reads": []
+    },
+    {
+      "id": "control",
+      "role": "test",
+      "on": "offline",
+      "start": "training-complete",
+      "end": "control-complete",
+      "budget_min": 4,
+      "steps": [
+        {
+          "run": "seek.py:control",
+          "reason": "Record a grounded jab and scrub its active frame forwards and backwards; reopen in the same practice.",
+          "check": true,
+          "args": {
+            "game": "eggs"
+          },
+          "effect": true
+        }
+      ],
+      "on_failure": "stop",
+      "reads": [
+        "ssbu.ui:screen",
+        "tr.menu:open",
+        "tr.menu:action",
+        "tr.menu:list.count"
+      ],
+      "start_gate": "loaded",
+      "outcome": "visual"
+    },
+    {
+      "id": "reenter",
+      "role": "test",
+      "on": "offline",
+      "start": "control-complete",
+      "end": "reenter-complete",
+      "budget_min": 7,
+      "steps": [
+        {
+          "run": "seek.py:trigger",
+          "reason": "Quit to native Main and re-enter the same fighter/stage; inspect both Hitboxes groups.",
+          "check": true,
+          "args": {
+            "change": "exit",
+            "game": "eggs"
+          },
+          "effect": true
+        }
+      ],
+      "on_failure": "stop",
+      "reads": [
+        "ssbu.ui:screen",
+        "tr.menu:open",
+        "tr.menu:action",
+        "tr.menu:list.count"
+      ],
+      "start_gate": "loaded",
+      "outcome": "visual"
+    },
+    {
+      "id": "stage",
+      "role": "test",
+      "on": "offline",
+      "start": "reenter-complete",
+      "end": "stage-complete",
+      "budget_min": 6,
+      "steps": [
+        {
+          "run": "seek.py:trigger",
+          "reason": "Fresh BTT capture, then change only the stage using Change Stage.",
+          "check": true,
+          "args": {
+            "change": "stage",
+            "game": "btt"
+          },
+          "effect": true
+        }
+      ],
+      "on_failure": "stop",
+      "reads": [
+        "ssbu.ui:screen",
+        "tr.menu:open",
+        "tr.menu:action",
+        "tr.menu:list.count"
+      ],
+      "start_gate": "loaded",
+      "outcome": "visual"
+    },
+    {
+      "id": "fighter",
+      "role": "test",
+      "on": "offline",
+      "start": "stage-complete",
+      "end": "fighter-complete",
+      "budget_min": 6,
+      "steps": [
+        {
+          "run": "seek.py:trigger",
+          "reason": "Fresh Eggs capture, then replace only P1 in Training.",
+          "check": true,
+          "args": {
+            "change": "fighter",
+            "game": "eggs"
+          },
+          "effect": true
+        }
+      ],
+      "on_failure": "stop",
+      "reads": [
+        "ssbu.ui:screen",
+        "tr.menu:open",
+        "tr.menu:action",
+        "tr.menu:list.count"
+      ],
+      "start_gate": "loaded",
+      "outcome": "visual"
+    },
+    {
+      "id": "btt-control",
+      "role": "test",
+      "on": "offline",
+      "start": "fighter-complete",
+      "end": "btt-control-complete",
+      "budget_min": 4,
+      "steps": [
+        {
+          "run": "seek.py:control",
+          "reason": "Fresh BTT trace and seek on the replacement fighter.",
+          "check": true,
+          "args": {
+            "game": "btt"
+          },
+          "effect": true
+        }
+      ],
+      "on_failure": "stop",
+      "reads": [
+        "ssbu.ui:screen",
+        "tr.menu:open",
+        "tr.menu:action",
+        "tr.menu:list.count"
+      ],
+      "start_gate": "loaded",
+      "outcome": "visual"
+    },
+    {
+      "id": "return-main",
+      "role": "test",
+      "on": "offline",
+      "start": "btt-control-complete",
+      "end": "return-main-complete",
+      "budget_min": 3,
+      "steps": [
+        {
+          "run": "seek.py:top",
+          "reason": "Prove return from Training to native top-level Main.",
+          "check": true,
+          "effect": true
+        }
+      ],
+      "on_failure": "stop",
+      "reads": [
+        "ssbu.ui:screen",
+        "tr.menu:open",
+        "tr.menu:action",
+        "tr.menu:list.count"
+      ],
+      "start_gate": "loaded",
+      "outcome": "visual"
+    }
+  ],
+  "auto_main": false,
+  "gates": {
+    "loaded": {
+      "library": "loaded"
+    }
+  }
+}
