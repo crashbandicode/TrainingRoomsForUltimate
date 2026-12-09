@@ -127,21 +127,18 @@ impl<C> Gate<C> {
     }
 }
 
-/// One accepted pass buys one phase-8 sample, not a subscription. The following UI walk
-/// expires an unused request even if no phase-8 callback or caller finish ran.
-pub struct SampleRequest(core::sync::atomic::AtomicU32);
+/// An accepted pass covers the simulation observed by its walk and the following one.
+/// The fighter may run before Draw's next `begin`. Only `begin` renews the window;
+/// neither reading it nor finishing a pass changes its expiry.
+pub struct SampleRequest(core::sync::atomic::AtomicU64);
 
 impl SampleRequest {
-    pub const fn empty() -> Self { Self(core::sync::atomic::AtomicU32::new(0)) }
+    pub const fn empty() -> Self { Self(core::sync::atomic::AtomicU64::new(0)) }
 
-    pub fn set(&self, seq: u32) { self.0.store(seq, core::sync::atomic::Ordering::Release); }
+    pub fn renew(&self, walk_tick: u64) { self.0.store(walk_tick + 2, core::sync::atomic::Ordering::Release); }
 
-    pub fn requested(&self) -> u32 { self.0.load(core::sync::atomic::Ordering::Acquire) }
-
-    pub fn take(&self) -> u32 {
-        use core::sync::atomic::Ordering;
-        if self.0.load(Ordering::Relaxed) == 0 { return 0; }
-        self.0.swap(0, Ordering::AcqRel)
+    pub fn requested(&self, tick: u64) -> bool {
+        matches!(self.0.load(core::sync::atomic::Ordering::Acquire).checked_sub(tick), Some(1 | 2))
     }
 }
 
@@ -310,28 +307,26 @@ mod tests {
             let frame = 70 + u64::from(seq);
             gate.plan(seq);
             let early = seq % 2 == 0;
-            if early && request.requested() != 0 { published.push(frame); }
+            let tick = 900 + u64::from(seq); // phase-8 clock, independent of Deluxe's scene clock
+            if early && request.requested(tick) { published.push(frame); }
             assert_eq!(gate.begin(frame, || Some(())), Count::Accepted);
-            request.set(seq);
-            if !early && request.requested() != 0 { published.push(frame); }
-            request.take(); // phase 8; even without late/cancel the caller must expire
+            request.renew(tick); // use the walk's tick even if phase 8 has already completed
+            if !early && request.requested(tick) { published.push(frame); }
         }
         assert_eq!(published, [71, 72, 73, 74, 75, 76], "a hold can precede its frame's Draw job");
-        request.take(); // one frame without begin
-        assert_eq!(request.requested(), 0);
+        assert!(request.requested(907)); // the hold need not know yet whether Draw will run
+        assert!(!request.requested(908)); // no begin for 907; no late or cancel needed
     }
 
     #[test]
     fn abandoned_begin_cannot_subscribe_future_samples() {
         let request = SampleRequest::empty();
-        request.set(12);
-        assert_eq!(request.take(), 12);
-        assert_eq!(request.take(), 0, "no more calls from Deluxe");
-        request.set(13);
-        request.set(0); // next regular walk; previous frame never reached the sampling point
-        assert_eq!(request.take(), 0);
-        request.set(14);
-        assert_eq!(request.take(), 14);
+        assert!(!request.requested(0));
+        request.renew(12);
+        assert!(request.requested(12) && request.requested(13));
+        assert!(!request.requested(14) && !request.requested((1 << 32) + 12));
+        request.renew(19);
+        assert!(!request.requested(18) && request.requested(19));
     }
 
     #[test]

@@ -37,19 +37,19 @@ static COUNTS: [AtomicU32; m::COUNTS] = [const { AtomicU32::new(0) }; m::COUNTS]
 static OPEN_LAYOUT: AtomicUsize = AtomicUsize::new(0);
 static OPEN_SEQ: AtomicU32 = AtomicU32::new(0);
 static NEXT_SEQ: AtomicU32 = AtomicU32::new(0);
-/// The relocated fighter sample between an accepted begin and its late/cancel.
+/// Current/next simulation window renewed by Draw; all fighter holds share its clock.
 static SAMPLING: m::SampleRequest = m::SampleRequest::empty();
 
-pub(crate) fn take_sample() -> u32 { SAMPLING.take() }
-pub(crate) fn requested_sample() -> u32 { SAMPLING.requested() }
+pub(crate) fn requested_sample(tick: u64) -> bool { SAMPLING.requested(tick) }
 
 struct State {
     gate: Gate<Camera>,
+    walk_tick: u64,
     holder: usize,
     layout: usize,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { gate: Gate::NEW, holder: 0, layout: 0 });
+static STATE: Mutex<State> = Mutex::new(State { gate: Gate::NEW, walk_tick: 0, holder: 0, layout: 0 });
 
 pub(crate) fn count(count: Count) {
     COUNTS[count as usize].fetch_add(1, Ordering::Relaxed);
@@ -67,6 +67,7 @@ pub(crate) fn write_bridge(out: &mut String) {
 /// One practice layout's regular pass, open between `open_pass` and `close_pass`.
 pub(crate) struct Pass {
     seq: u32,
+    tick: u64,
     holder: usize,
     layout: usize,
 }
@@ -79,9 +80,6 @@ pub(crate) unsafe fn open_pass(holder: *const u8, layout: *mut Layout) -> Option
     if !ARMED.load(Ordering::Relaxed) {
         return None;
     }
-    // The UI walk joins before the Draw job's begin. This is the next frame, even if
-    // the previous one never sampled or finished and Deluxe is now in Vanilla.
-    SAMPLING.set(0);
     let name = registry::layout_name(layout)?;
     if name != b"info_training" && name != b"info_waiting" {
         return None;
@@ -89,7 +87,7 @@ pub(crate) unsafe fn open_pass(holder: *const u8, layout: *mut Layout) -> Option
     let seq = NEXT_SEQ.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1);
     OPEN_LAYOUT.store(layout as usize, Ordering::Relaxed);
     OPEN_SEQ.store(seq, Ordering::Relaxed);
-    Some(Pass { seq, holder: holder as usize, layout: layout as usize })
+    Some(Pass { seq, tick: hitbox::simulation_tick(), holder: holder as usize, layout: layout as usize })
 }
 
 /// The open pass's number for `layout`, read by the HUD draws inside it.
@@ -113,6 +111,7 @@ pub(crate) fn close_pass(pass: Option<Pass>) {
     };
     if planned {
         state.gate.plan(pass.seq);
+        state.walk_tick = pass.tick;
         state.holder = pass.holder;
         state.layout = pass.layout;
     } else {
@@ -159,7 +158,6 @@ unsafe fn camera() -> Option<Camera> {
 /// Deluxe's Draw job, before the Training pass is drawn. Outside practice (an online match, the menus) it disarms and
 /// returns before anything else.
 unsafe extern "C" fn begin(frame: u64) -> u32 {
-    SAMPLING.set(0);
     if scene::current().is_none() {
         ARMED.store(false, Ordering::Relaxed);
         return 0;
@@ -174,7 +172,7 @@ unsafe extern "C" fn begin(frame: u64) -> u32 {
     };
     ARMED.store(true, Ordering::Relaxed);
     let result = state.gate.begin(frame, || camera());
-    if result == Count::Accepted { SAMPLING.set(state.gate.begun_seq().unwrap_or(0)); }
+    if result == Count::Accepted { SAMPLING.renew(state.walk_tick); }
     count(result);
     u32::from(result == Count::Accepted)
 }
@@ -182,7 +180,6 @@ unsafe extern "C" fn begin(frame: u64) -> u32 {
 /// Deluxe's main thread after the relocated fighter work, before it recalculates, draws and closes the Training pass:
 /// the holder it redrew, or 0.
 unsafe extern "C" fn late(frame: u64) -> usize {
-    SAMPLING.set(0);
     let begun = match STATE.try_lock() {
         None => Err(Decline::Busy),
         Some(mut state) => state.gate.late(frame).map(|(seq, camera)| (seq, state.holder, state.layout, camera)).ok_or(Decline::Stale),
@@ -201,7 +198,6 @@ unsafe extern "C" fn late(frame: u64) -> usize {
 
 /// The begun frame is drawn without `late`.
 unsafe extern "C" fn cancel(frame: u64) {
-    SAMPLING.set(0);
     if let Some(mut state) = STATE.try_lock() {
         state.gate.cancel(frame);
     }
