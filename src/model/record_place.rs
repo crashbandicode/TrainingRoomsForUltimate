@@ -2322,7 +2322,9 @@ mod tests {
         let frame = place.split("pub unsafe fn frame(").nth(1).unwrap().split("pub fn look(").next().unwrap();
         assert!(frame.contains("placement::hold_at(&mut holds[who.index()]"));
         let look = place.split("pub fn look(").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(look.contains("wizard.marks(held)"));
+        assert!(look.contains("sampled_marks(active)"));
+        let sampled = place.split("fn sampled_marks(").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(sampled.contains("[holds[0].is_some(), holds[1].is_some()]") && sampled.contains("wizard.marks(held)"));
     }
 
     #[test]
@@ -2353,8 +2355,8 @@ mod tests {
         // Held, the game shows the body or its own magnifier of it: the border pointer is left out.
         assert_eq!(w.marks([true, true]).shown(true).pointer, None);
         let place = include_str!("../runtime/features/record_place.rs");
-        let look = place.split("pub fn look(").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(look.contains(".shown(held[wizard.edit.index()] && published::hud())"));
+        let sampled = place.split("fn sampled_marks(").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(sampled.contains(".shown(held[wizard.edit.index()] && published::hud())"));
     }
 
     #[test]

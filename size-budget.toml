@@ -3658,3 +3658,11 @@ ceiling = 245401
 date = "2026-12-09"
 reason = "Measured p23/radar-loan at 3c0068fd: carry the visibility loan across matching stock HUD root registrations, +21 normalized implementation lines with no headroom. Sources: src/runtime/ui/{visibility,hud,tick}.rs."
 approved_by = "tr-primary-4, radar-loan task 2026-12-09: record the exact measured count."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 245647
+date = "2026-12-09"
+reason = "Measured p23/lesslag-modes at adf824c96: redraw the five practice setup pictures with the frame's camera and fighter sample. Fixed zone, path and trace pictures, pass ownership and shared menu geometry add 246 normalized implementation lines."
+approved_by = "tr-primary-4, BRIEF-lesslag-modes 2026-12-09 §4: size budget at the measured count."
