@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn lesslag_modes_keeps_the_v056_pair_contract() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.5.6");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.5.7");
         assert_eq!(SYMBOL, b"trainingrooms_late_hud_v1\0");
         let mut gate = Gate::NEW;
         gate.begin(10, || None);
