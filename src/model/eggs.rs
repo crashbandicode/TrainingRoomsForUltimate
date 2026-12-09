@@ -1354,8 +1354,13 @@ impl Run {
         recovery_at_contact: impl FnOnce() -> Recovery,
     ) -> Option<(Point, Put)> {
         // Ordinary CPU play uses the received damage and P1's latest fighter pass.
-        let (rule, aerial) = (self.rule(), self.air);
-        self.cpu_pass_contact(damage, stopped, clear, recovery_at_contact, |_| counts(rule, aerial, damage))
+        let qualifies = self.ordinary_cpu_counts(damage);
+        self.cpu_pass_contact(damage, stopped, clear, recovery_at_contact, |_| qualifies)
+    }
+
+    pub fn ordinary_cpu_counts(&self, damage: f32) -> bool { counts(self.rule(), self.air, damage) }
+    pub fn will_grade_damage(&self, damage: f32) -> bool {
+        self.egg.is_some() && self.cpu_target() && !self.ended() && self.cpu == 2 && damage > 0.0
     }
 
     /// The provider owns Breaks on. For a native contact its issuer, status and

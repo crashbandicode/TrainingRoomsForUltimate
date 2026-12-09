@@ -17,13 +17,14 @@ pub(super) struct EggRules {
     pub(super) captions: Vec<Text<64>>,
     pin: bool,
     projectiles: bool,
+    progress: [bool; 3],
 }
 
 impl EggRules {
     const DEFAULT: Self = Self { definition: CoursePrecision {
         selections: Vec::new(),
         options: CourseOptions { flash: false, counters: false, random: false, any_hit: false },
-    }, projectiles: true, draw: QuizDeal::EMPTY, captions: Vec::new(), pin: false };
+    }, projectiles: true, draw: QuizDeal::EMPTY, captions: Vec::new(), pin: false, progress: [false; 3] };
 }
 
 static EDITING: Mutex<EggRules> = Mutex::new(EggRules::DEFAULT);
@@ -56,9 +57,11 @@ pub(crate) fn publish(snapshot: &Snapshot) {
         Some(1) => QuizDraw::Bag, Some(2) => QuizDraw::Keep, _ => QuizDraw::Any,
     };
     rules.projectiles = snapshot.get("eggsercise_projectiles").is_none_or(|row| row.get(1) == Some(&1));
+    use crate::model::egg_progress::{TRACK, ADAPTIVE, ADAPT_TO};
+    rules.progress = [TRACK, ADAPTIVE, ADAPT_TO].map(|name| snapshot.get(name).is_some_and(|r| r.get(1) == Some(&1)));
 }
 
-pub(crate) fn latch_eggs() {
+pub(super) fn latch_eggs() -> Option<crate::model::egg_progress::Settings> {
     let editing = EDITING.lock();
     let mut live = PLAYING.lock();
     live.definition.clone_from(&editing.definition);
@@ -69,6 +72,10 @@ pub(crate) fn latch_eggs() {
     BEST_GROUP.store(live.definition.egg_best_group(live.projectiles, live.draw.policy), Ordering::Release);
     PROJECTILES.store(live.projectiles, Ordering::Release);
     RESTRICTED.store(!live.definition.required_hits().is_empty(), Ordering::Release);
+    editing.progress[0].then(|| crate::model::egg_progress::Settings {
+        definition: editing.definition.clone(), captions: editing.captions.iter().map(Text::string_lossy).collect(),
+        adaptive: editing.progress[1], accuracy_view: editing.progress[2] && editing.definition.options.counters,
+    })
 }
 
 pub(crate) fn egg_rules_needed() -> bool { RESTRICTED.load(Ordering::Acquire) }

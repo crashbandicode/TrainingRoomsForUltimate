@@ -282,6 +282,8 @@ impl Attempt {
         (target.serial == Some(serial)).then(|| self.summary.wrong.saturating_sub(target.wrong_at_birth))
     }
 
+    pub fn egg_broken(&self) -> bool { self.broken & 1 != 0 }
+
     pub fn accepts(
         &self,
         target: usize,

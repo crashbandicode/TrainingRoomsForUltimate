@@ -3,6 +3,7 @@
 use super::{Batch, Rule, TargetRow};
 use crate::model::{owned_ring::OwnedRing, scene::session::Session};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Start {
@@ -18,7 +19,7 @@ pub struct Labels { pub choices: Vec<super::CourseSelection>, pub captions: Vec<
 
 pub struct Ended { pub start: Start, pub batch: Batch, pub labels: Option<Arc<Labels>> }
 
-struct Transfer { done: OwnedRing<Ended, 2>, free: OwnedRing<Batch, 2> }
+struct Transfer { done: OwnedRing<Ended, 2>, free: OwnedRing<Batch, 2>, writing: AtomicUsize }
 
 pub struct Play { transfer: Arc<Transfer>, batch: Option<Batch>, latched: Option<Start>, start: Option<Start>, labels: Option<Arc<Labels>> }
 pub struct Writer { transfer: Arc<Transfer>, pending: Option<Ended> }
@@ -26,7 +27,7 @@ pub struct Writer { transfer: Arc<Transfer>, pending: Option<Ended> }
 /// Called on the worker, only while tracking is requested. `&mut` endpoints serialize each end of
 /// both mailboxes. There are exactly two batches in free/live/done/pending combined, forever.
 pub fn reserve() -> Result<(Play, Writer), std::collections::TryReserveError> {
-    let transfer = Arc::new(Transfer { done: OwnedRing::new(), free: OwnedRing::new() });
+    let transfer = Arc::new(Transfer { done: OwnedRing::new(), free: OwnedRing::new(), writing: AtomicUsize::new(0) });
     let a = Batch::prepare()?;
     let b = Batch::prepare()?;
     // Empty ring; this is the only producer until the writer receives its endpoint.
@@ -42,6 +43,7 @@ impl Play {
     /// allocation thus happens here or on the file worker, never on the hook that queues the end.
     pub fn install_labels(&mut self, labels: Arc<Labels>) { self.labels = Some(labels); }
     pub fn current(&self) -> Option<Start> { self.start }
+    pub fn has_ends(&self) -> bool { self.transfer.writing.load(Ordering::Acquire) != 0 }
     /// Explicit Start is the only place that can change the date, weights, labels or tracking mode.
     pub fn begin(&mut self, start: Start, live: Option<Session>, enabled: bool) -> Begin {
         self.latched = (enabled && live == Some(start.owner) && start.fighter >= 0).then_some(start);
@@ -77,7 +79,9 @@ impl Play {
         if let Some(batch) = self.batch.take() {
             // A live batch implies at most one of the two is in the queue. Always retain ownership
             // on refusal rather than dropping an allocation in a game callback.
+            self.transfer.writing.fetch_add(1, Ordering::Release);
             if let Err(retained) = self.transfer.done.push(Ended { start, batch, labels: self.labels.clone() }) {
+                self.transfer.writing.fetch_sub(1, Ordering::Release);
                 self.batch = Some(retained.batch);
                 self.start = Some(retained.start);
             }
@@ -96,6 +100,7 @@ impl Writer {
             end.batch.restart();
             // Capacity invariant above: at most one other batch can be in `free`.
             let _ = self.transfer.free.push(end.batch);
+            self.transfer.writing.fetch_sub(1, Ordering::Release);
         }
         true
     }

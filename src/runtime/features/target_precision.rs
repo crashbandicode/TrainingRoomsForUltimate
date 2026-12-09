@@ -18,7 +18,7 @@ pub(super) fn prepare() {
         attempt: Attempt::new(MAX_PARTS), frame: ScoringFrame::new(MAX_PARTS),
         rng: Rng::new(Rng::seed_from(crate::runtime::clock::uptime_ms(), 0xcfb5_a63c_9d42_86d0)),
         tick: 0, signature: 0, options: CourseOptions::default(), egg_generation: None,
-        egg_serial: None, impact: None, native_tick: None, native_complete: true,
+        egg_serial: None, requested: None, winner: None, impact: None, native_tick: None, native_complete: true,
     })));
 }
 
@@ -31,6 +31,8 @@ pub(super) struct PrecisionRun {
     pub(super) options: CourseOptions,
     egg_generation: Option<u32>,
     egg_serial: Option<u32>,
+    requested: Option<u32>,
+    winner: Option<u32>,
     impact: Option<[f32; 2]>,
     native_tick: Option<u32>,
     native_complete: bool,
@@ -46,7 +48,7 @@ pub(super) unsafe fn visit_candidates(at: usize, projectiles: &[TraceHit], mut v
 impl PrecisionRun {
     pub(super) fn leave_eggs(&mut self) -> bool { self.egg_generation.take().is_some() }
 
-    pub(super) fn prepare_egg(&mut self, generation: u32, serial: u32, rules: &mut super::hitbox_choice::EggRules) {
+    fn egg_generation(&mut self, generation: u32, rules: &mut super::hitbox_choice::EggRules) {
         if self.egg_generation != Some(generation) {
             rules.draw.restart();
             self.attempt.start(0, false, 1, 0, |_| unreachable!());
@@ -54,11 +56,26 @@ impl PrecisionRun {
             self.egg_serial = None;
             self.options = rules.definition.options;
         }
+    }
+
+    pub(super) fn reserve_birth(&mut self, generation: u32, serial: u32, rules: &mut super::hitbox_choice::EggRules) -> Option<usize> {
+        self.egg_generation(generation, rules);
+        rules.draw.for_birth(serial, &rules.definition, self.attempt.egg_broken(), &mut self.rng)
+    }
+
+    pub(super) fn grade(&self, serial: u32) -> Option<crate::model::egg_progress::Grade> {
+        Some(crate::model::egg_progress::Grade { serial, wrong: self.attempt.egg_wrong(serial)?, requested: self.requested, winner: self.winner })
+    }
+
+    pub(super) fn prepare_egg(&mut self, generation: u32, serial: u32, rules: &mut super::hitbox_choice::EggRules) {
+        self.egg_generation(generation, rules);
         if self.egg_serial != Some(serial) {
             self.finish_egg_frame();
             self.impact = None;
             self.egg_serial = Some(serial);
             self.attempt.assign_egg(serial, &rules.definition, &mut rules.draw, &mut self.rng);
+            self.requested = rules.draw.current().map(|i| i as u32);
+            self.winner = None;
         }
     }
 
@@ -102,6 +119,7 @@ impl PrecisionRun {
 
     pub(super) fn resolve_egg(&mut self, position: [f32; 2]) -> Option<(u32, f32)> {
         let (source, verdict) = self.frame.resolve(&mut self.attempt, 0);
+        if source.is_some() { self.winner = self.frame.egg_choice(); }
         #[cfg(feature = "diag")]
         if verdict != Verdict::None {
             let summary = self.attempt.summary();

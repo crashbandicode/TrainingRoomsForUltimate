@@ -34,6 +34,11 @@ impl Rule {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View { Speed, Accuracy }
 
+pub struct Settings { pub definition: CoursePrecision, pub captions: Vec<String>, pub adaptive: bool, pub accuracy_view: bool }
+
+#[derive(Clone, Copy)]
+pub struct Grade { pub serial: u32, pub wrong: u32, pub requested: Option<u32>, pub winner: Option<u32> }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Hitbox { Any, Unassigned, Trace(TraceKey) }

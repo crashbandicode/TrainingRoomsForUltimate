@@ -109,6 +109,7 @@ pub fn start(game: Game, how: How, origin: crate::model::scene::session::Session
         (crate::runtime::scene::PRACTICE.owns(origin) && btt_scene_of(word) == start_scene).then(|| next_activation(word, game))
     }) else { return; };
     let next = next_activation(before, game);
+    if game != Game::Eggs && Game::from_code(before as u8) == Some(Game::Eggs) { super::hitbox::stop_progress(origin); }
     match game {
         Game::Eggs => super::hitbox::eggs_start(),
         Game::Btt => super::btt::start(how.place_targets, next & !STARTING, how.btt_path_entry),
@@ -133,6 +134,7 @@ pub fn stop(origin: crate::model::scene::session::Session) {
     if !crate::runtime::scene::PRACTICE.owns(origin) { return; }
     super::btt::COURSE.cancel();
     let was = Game::from_code(ACTIVE.fetch_and(!GAME_MASK, Ordering::AcqRel) as u8);
+    if was == Some(Game::Eggs) { super::hitbox::stop_progress(origin); }
     super::states::cancel_buffs(origin);
     super::edge_juggle::stopped(origin);
     super::parry::stopped();

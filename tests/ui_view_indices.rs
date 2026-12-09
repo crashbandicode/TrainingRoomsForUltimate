@@ -928,7 +928,7 @@ fn quiz_review_rename_during_run_keeps_question_and_score() {
     use model::{practice_games::Game, settings::parse};
     let mut snapshot = parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"key":{"kind":1,"motion":123,"slot":1,"part":0,"line":17},"number":4}],"options":{"random":true,"counters":true}},"eggsercise_quiz_pin":[0,1]}}"#).settings.menu;
     let rules = snapshot.egg_precision(); let c = rules.selections[0];
-    quiz_choice::publish(&snapshot); quiz_choice::latch_eggs();
+    quiz_choice::publish(&snapshot); assert!(quiz_choice::latch_eggs().is_none());
     target_precision::prepare();
     let mut run = target_precision::PRECISION.get().unwrap().lock();
     quiz_choice::with_egg_run(|r| run.prepare_egg(2, 1, r.unwrap()));
@@ -1008,5 +1008,5 @@ fn a_still_running_egg_only_observes_the_owning_layout() {
         assert_eq!(reads, expected, "view read in {game:?}, active {active}");
     }
     assert!(include_str!("../src/runtime/features/hitbox.rs")
-        .contains("owner.eggs(|| RUN.lock().run.see(active, || view()))"));
+        .contains("owner.eggs(|| { if let Some(mut s) = RUN.try_lock() { s.run.see(active, || view()); } })"));
 }
