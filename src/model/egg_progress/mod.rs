@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub mod adaptive;
 pub mod browse;
 pub mod export;
+pub mod files;
 pub mod history;
 pub mod plot;
 pub mod save;

@@ -851,6 +851,13 @@ pub(crate) fn restore_backup(backup: &Path, dest: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
+/// Execute a worker's file transaction with recoverable Horizon FS errors (including a full card).
+pub(crate) fn with_file_errors<T>(work: impl FnOnce() -> T) -> T {
+    #[cfg(target_os = "switch")]
+    let _return_fs_errors = fs_errors::Scope::enter();
+    work()
+}
+
 #[cfg(target_os = "switch")]
 mod fs_errors {
     use core::{ffi::c_void, mem::MaybeUninit};

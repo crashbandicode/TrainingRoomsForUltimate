@@ -11,11 +11,16 @@ pub struct Start {
     pub settings: u64,
 }
 
-pub struct Ended { pub start: Start, pub batch: Batch }
+/// Immutable worker-owned metadata. The live slot and each finished batch share the exact
+/// labels from their Start, even if the player edits the menu before the writer catches up.
+#[derive(Default)]
+pub struct Labels { pub choices: Vec<super::CourseSelection>, pub captions: Vec<String>, pub preserve_json: bool }
+
+pub struct Ended { pub start: Start, pub batch: Batch, pub labels: Option<Arc<Labels>> }
 
 struct Transfer { done: OwnedRing<Ended, 2>, free: OwnedRing<Batch, 2> }
 
-pub struct Play { transfer: Arc<Transfer>, batch: Option<Batch>, latched: Option<Start>, start: Option<Start> }
+pub struct Play { transfer: Arc<Transfer>, batch: Option<Batch>, latched: Option<Start>, start: Option<Start>, labels: Option<Arc<Labels>> }
 pub struct Writer { transfer: Arc<Transfer>, pending: Option<Ended> }
 
 /// Called on the worker, only while tracking is requested. `&mut` endpoints serialize each end of
@@ -26,13 +31,17 @@ pub fn reserve() -> Result<(Play, Writer), std::collections::TryReserveError> {
     let b = Batch::prepare()?;
     // Empty ring; this is the only producer until the writer receives its endpoint.
     let _ = transfer.free.push(b);
-    Ok((Play { transfer: transfer.clone(), latched: None, start: None, batch: Some(a) }, Writer { transfer, pending: None }))
+    Ok((Play { transfer: transfer.clone(), latched: None, start: None, batch: Some(a), labels: None }, Writer { transfer, pending: None }))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Begin { Tracked, Off, Busy }
 
 impl Play {
+    /// Menu worker only, after sealing/discarding the preceding run. Dropping an old label
+    /// allocation thus happens here or on the file worker, never on the hook that queues the end.
+    pub fn install_labels(&mut self, labels: Arc<Labels>) { self.labels = Some(labels); }
+    pub fn current(&self) -> Option<Start> { self.start }
     /// Explicit Start is the only place that can change the date, weights, labels or tracking mode.
     pub fn begin(&mut self, start: Start, live: Option<Session>, enabled: bool) -> Begin {
         self.latched = (enabled && live == Some(start.owner) && start.fighter >= 0).then_some(start);
@@ -68,7 +77,7 @@ impl Play {
         if let Some(batch) = self.batch.take() {
             // A live batch implies at most one of the two is in the queue. Always retain ownership
             // on refusal rather than dropping an allocation in a game callback.
-            if let Err(retained) = self.transfer.done.push(Ended { start, batch }) {
+            if let Err(retained) = self.transfer.done.push(Ended { start, batch, labels: self.labels.clone() }) {
                 self.batch = Some(retained.batch);
                 self.start = Some(retained.start);
             }

@@ -174,7 +174,7 @@ fn csv_and_adaptive_use_the_same_latched_winners_and_expiries() {
         batch.record(TargetRow::new(cell, which, Sample { frames, wrong, expired }));
     }
     batch.omit_unverified_break();
-    let ended = sessions::Ended { start, batch };
+    let ended = sessions::Ended { start, batch, labels: None };
     let export = export::Export { session: 77, end: &ended, choices: &choices, captions: &captions };
     let mut bytes = Vec::new(); header(&mut bytes).unwrap(); export.append(&mut bytes).unwrap();
     let mut b = Book::default(); export.observe(&mut b).unwrap();
@@ -296,6 +296,38 @@ fn ranking_drives_draw_and_map() {
     let forced = distribution(&map, &Limits::default(), View::Speed, legal);
     assert_eq!(forced.draw(0.0), Some(2));
     assert_eq!(forced.draw(0.999999), Some(2));
+}
+
+#[test]
+fn writer_uses_start_labels_in_order_preserves_broken_json_and_reads_do_not_create_files() {
+    use crate::model::scene::{session::PracticeClock, Scene};
+    use std::{fs, sync::Arc};
+    let root = crate::test_scratch::Scratch::new("egg-progress-writer");
+    let dir = root.join(files::FOLDER);
+    assert_eq!(files::fighters(&dir, 6).unwrap(), [6]);
+    assert!(files::page(&dir, Some(&files::load_book(&dir).unwrap()), Filter::enter(6, Rule::Quiz)).unwrap().chart.recent.is_empty());
+    assert!(!dir.exists());
+    let clock = PracticeClock::new(); clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    let owner = clock.current().unwrap();
+    let (mut play, mut writer) = sessions::reserve().unwrap();
+    let c = CourseSelection { key: key(1, 0), number: 3 };
+    for (id, name) in [(1, "original"), (2, "renamed")] {
+        play.install_labels(Arc::new(sessions::Labels { choices: vec![c], captions: vec![name.into()], preserve_json: false }));
+        play.begin(sessions::Start { owner, fighter: 6, date: 10, rule: Rule::Quiz, accuracy: false, settings: id }, Some(owner), true);
+        play.target(Some(owner), 6, Some(TargetRow::new(4, HitIndex::Choice(0), Sample { frames: 30, wrong: 0, expired: false })));
+        play.end(Some(owner));
+    }
+    let json = dir.join(files::JSON);
+    assert!(writer.service(Some(owner), |e| files::Transaction::default().write(&dir, e, || true) == Ok(files::Outcome::Saved)));
+    let b = files::load_book(&dir).unwrap();
+    assert_eq!(b.map(Series { fighter: 6, rule: Rule::Quiz, hitbox: Hitbox::trace(c.key) })[4].speed.unwrap().samples, 1);
+    fs::write(&json, b"{broken").unwrap();
+    assert!(writer.service(Some(owner), |e| files::Transaction::default().write(&dir, e, || true) == Ok(files::Outcome::Preserved(FileIssue::Invalid))));
+    assert_eq!(fs::read(json).unwrap(), b"{broken");
+    assert_eq!(files::fighters(&dir, 0).unwrap(), [0, 6]);
+    let mut names = Vec::new();
+    assert_eq!(scan(fs::read(dir.join(files::csv_name(6))).unwrap().as_slice(), |r| { names.push((r.session, r.name.to_owned())); Ok(()) }).unwrap(), 2);
+    assert_eq!(names, [(1, "original".into()), (2, "renamed".into())]);
 }
 
 #[test]
