@@ -112,12 +112,13 @@ impl Capture {
 }
 
 /// The scoring slot and its replacement draw share one mutable visit in simulation order.
-pub(super) struct Driver<'a, F> {
+type Contact<'a> = dyn FnMut(Option<&mut PrecisionRun>, Option<&mut EggRules>, u32, Point) -> Option<(bool, Option<f32>)> + 'a;
+pub(super) struct Driver<'a> {
     pub capture: Option<&'a mut Capture>, pub tracker: Option<&'a mut PrecisionRun>, pub rules: Option<&'a mut EggRules>,
-    pub generation: u32, pub contact: F, pub old: Option<Grade>, pub request: Option<usize>,
+    pub generation: u32, pub contact: &'a mut Contact<'a>, pub old: Option<Grade>, pub request: Option<usize>,
 }
 
-impl<F> Driver<'_, F> {
+impl Driver<'_> {
     pub(super) fn finish(&mut self, run: &mut Run, fighter: Option<i32>, local: bool) {
         if let Some(t) = run.take_completed() {
             let grade = self.old.filter(|g| g.serial == t.serial).or_else(|| self.tracker.as_ref()?.grade(t.serial));
@@ -126,7 +127,7 @@ impl<F> Driver<'_, F> {
         if let Some(c) = self.capture.as_mut().filter(|_| run.ended()) { c.end(scene::PRACTICE.current()); }
     }
 }
-impl<F: FnMut(Option<&mut PrecisionRun>, Option<&mut EggRules>, u32, Point) -> Option<(bool, Option<f32>)>> TargetDriver for Driver<'_, F> {
+impl TargetDriver for Driver<'_> {
     fn disc_contact(&mut self, serial: u32, at: Point) -> Option<(bool, Option<f32>)> {
         (self.contact)(self.tracker.as_deref_mut(), self.rules.as_deref_mut(), serial, at)
     }

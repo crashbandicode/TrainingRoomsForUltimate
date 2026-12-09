@@ -442,7 +442,7 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
             if tracking && (rules.is_none() || tracker.is_none()) { return (None, None); }
             let mut drive = egg_progress::Driver { tracker: tracker.as_deref_mut().map(Box::as_mut), rules, generation,
                 capture: progress.as_deref_mut(), old: None, request: None,
-                contact: |tracker: Option<&mut target_precision::PrecisionRun>, rules: Option<&mut hitbox_choice::EggRules>, serial, position| {
+                contact: &mut |tracker, rules, serial, position| {
                 if !tick { return None; }
                 let rules = rules?;
                 let tracker = tracker?;
@@ -468,7 +468,7 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     } else {
         let mut drive = egg_progress::Driver { tracker: None, rules: None, generation: 0,
             capture: progress.as_deref_mut(), old: None, request: None,
-            contact: |_: Option<&mut target_precision::PrecisionRun>, _: Option<&mut hitbox_choice::EggRules>, _, egg| {
+            contact: &mut |_, _, _, egg| {
                 if let Some(depth) = eggs::deepest(rule, aerial, hits, egg) { return Some((true, Some(depth))); }
                 if held {
                     return None;
@@ -772,7 +772,7 @@ unsafe fn eggs_cpu(
                 let qualifies = run.will_grade_damage(damage) && tracker.as_mut().zip(observed).is_some_and(|(live, at)| live.resolve_egg(at).is_some());
                 let mut drive = egg_progress::Driver { tracker: tracker.as_deref_mut().map(Box::as_mut), rules, generation,
                     capture: progress.take(), old: None, request: None,
-                    contact: |_: Option<&mut target_precision::PrecisionRun>, _: Option<&mut hitbox_choice::EggRules>, _, _| None };
+                    contact: &mut |_, _, _, _| None };
                 let moved = run.cpu_pass_driven(damage, stopped, &egg_clearance, recovery, |_| qualifies, &mut drive);
                 drive.finish(run, kind, qualifies);
                 if let Some(live) = drive.tracker {
@@ -792,7 +792,7 @@ unsafe fn eggs_cpu(
                     egg_player_body(source, p1).is_some() || matches!(source >> 28, 1 | 4) && egg_player_body(root, p1).is_some()
                 }));
             let mut drive = egg_progress::Driver { tracker: None, rules: None, generation: 0, capture: progress, old: None, request: None,
-                contact: |_: Option<&mut target_precision::PrecisionRun>, _: Option<&mut hitbox_choice::EggRules>, _, _| None };
+                contact: &mut |_, _, _, _| None };
             let moved = run.cpu_pass_driven(damage, stopped, &egg_clearance, recovery, |_| counts, &mut drive);
             drive.finish(run, kind, local);
             moved
