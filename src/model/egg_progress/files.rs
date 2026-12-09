@@ -34,11 +34,13 @@ pub fn fighters(dir: &Path, current: i32) -> io::Result<Vec<i32>> {
                 let name = entry.file_name();
                 let Some(s) = name.to_str().and_then(|n| n.strip_suffix(".csv")) else { continue; };
                 if let Ok(kind) = s.parse::<i32>() {
-                    if kind >= 0 && s == kind.to_string() && entry.file_type()?.is_file() { kinds.push(kind); }
+                    if kind >= 0 && s == kind.to_string() && entry.file_type()?.is_file() {
+                        if let Err(i) = kinds.binary_search(&kind) { kinds.insert(i, kind); }
+                    }
                 }
             }
         }
-        kinds.sort_unstable(); kinds.dedup(); Ok(kinds)
+        Ok(kinds)
     })
 }
 

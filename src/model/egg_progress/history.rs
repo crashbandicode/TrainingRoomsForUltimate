@@ -31,8 +31,9 @@ pub struct Filter { pub fighter: i32, pub rule: Rule, pub hitbox: Option<Hitbox>
 
 fn median(values: &mut [f64]) -> Option<f64> {
     if values.is_empty() { return None; }
-    values.sort_unstable_by(f64::total_cmp);
-    Some((values[(values.len() - 1) / 2] + values[values.len() / 2]) / 2.0)
+    let n = values.len();
+    let (lower, &mut upper, _) = values.select_nth_unstable_by(n / 2, f64::total_cmp);
+    if n % 2 == 1 { Some(upper) } else { Some((lower.iter().copied().fold(0., f64::max) + upper) / 2.) }
 }
 
 #[derive(Debug, Default)]
