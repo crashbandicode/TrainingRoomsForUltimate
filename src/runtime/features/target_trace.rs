@@ -644,11 +644,47 @@ pub(crate) struct TraceView {
     focus: Option<u16>,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct TraceShape {
     pub id: u16,
     pub key: TraceKey,
     pub pill: Hit,
     pub focused: bool,
+}
+
+/// Value picture of one acknowledged hold. Its digits and pills have the same selection and root.
+#[derive(Clone, Copy)]
+pub(crate) struct Ink {
+    rows: [Option<(TraceShape, Option<u32>)>; crate::model::trace_hit::POST_SIM_HITS],
+    #[cfg(feature = "diag")]
+    pub cursor: usize,
+}
+
+impl Ink {
+    fn new(shapes: impl Iterator<Item = TraceShape>, number: impl Fn(TraceKey) -> Option<u32>, _cursor: usize) -> Self {
+        let mut rows = [None; crate::model::trace_hit::POST_SIM_HITS];
+        for (slot, shape) in rows.iter_mut().zip(shapes) { *slot = Some((shape, number(shape.key))); }
+        Self { rows, #[cfg(feature = "diag")] cursor: _cursor }
+    }
+
+    pub(crate) fn shapes(&self) -> impl Iterator<Item = (TraceShape, Option<u32>)> + '_ {
+        self.rows.iter().map_while(|&row| row)
+    }
+}
+
+/// Called with a relocated sample requested by the walk. No Arc or editable session leaves this read.
+pub(super) fn sampled_ink() -> Option<Ink> {
+    let stored = SESSION.try_lock()?;
+    let s = stored.as_ref().filter(|s| status() == (s.epoch | REVIEW))?;
+    let take = s.take.as_ref()?;
+    let cursor = s.cursor.frame;
+    let root = s.held.filter(|(frame, _)| *frame == cursor).map(|(_, root)| root);
+    let shapes = TraceShapes { hits: take.hitboxes(if root.is_some() { cursor } else { take.len() }),
+        root: root.unwrap_or_default(), focus: if s.selection.editing() { None } else { s.cursor.focus } };
+    hitbox_choice::with_rules(s.owner, |rules| {
+        let (entries, _) = rules?;
+        Some(Ink::new(shapes, |key| crate::model::hitbox_choice::selected_number(entries, key), cursor))
+    })
 }
 
 pub(crate) struct TraceShapes<'a> {
@@ -667,6 +703,8 @@ impl Iterator for TraceShapes<'_> {
 }
 
 impl TraceView {
+    pub(crate) fn ink(&self) -> Ink { Ink::new(self.shapes(), |key| self.selected_number(key), self.cursor) }
+
     pub(crate) fn selected_number(&self, key: TraceKey) -> Option<u32> {
         hitbox_choice::selected_number(self.owner, key)
     }

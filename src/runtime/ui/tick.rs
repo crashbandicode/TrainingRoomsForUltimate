@@ -36,6 +36,9 @@ struct Resolved {
     crop: Crop,
     trace_mode: u8,
     course_panes: CoursePanes,
+    // Menu-pane ownership in one regular pass. In particular, an on-screen wizard pointer
+    // may cross the edge late, but only a foreground pass may show its stripes.
+    late_menu: (u32, bool, bool),
 }
 
 // SAFETY: the pointers are only used on the UI job thread inside the tick.
@@ -52,6 +55,7 @@ static RESOLVED: Mutex<Resolved> = Mutex::new(Resolved {
     crop: Crop::new(),
     trace_mode: 0,
     course_panes: CoursePanes::EMPTY,
+    late_menu: (0, false, false),
 });
 
 /// Set by the registration tick: the layout object is new, so its panes must be resolved again.
@@ -252,8 +256,11 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     let course_hud = course_hud.as_ref().filter(|_| foreground && !visible && !editing && !trace && !capture);
     let summary = course_hud.and_then(|_| egg_summary.or_else(|| target_owner.btt(btt::precision_summary).flatten()));
     let course = course_hud.is_some_and(|hud| summary.is_some() || hud.paths.is_some() || hud.targets.visible());
-    let border = border.filter(|_| foreground && !visible && !CLOSING.load(Ordering::Acquire)
-        && !editing && !trace && !capture);
+    let border_admitted = foreground && !visible && !CLOSING.load(Ordering::Acquire) && !editing && !trace && !capture;
+    let border = border.filter(|_| border_admitted);
+    if let Some(seq) = crate::runtime::late_hud::pass_seq(layout as usize) {
+        r.late_menu = (seq, editing, border_admitted);
+    }
     let mode = if course { 3 } else if border.is_some() { 4 } else if trace { 2 } else { u8::from(capture) };
     if *trace_mode != mode {
         if *trace_mode == 2 { panes.trace_leave(); }
@@ -325,6 +332,45 @@ struct LateCue {
     layout: usize,
     origin: Option<scene::Session>,
     cue: Option<PinnedCue>,
+}
+
+/// Take the menu renderer before changing any orb pane. Fixed menu, notice and transport
+/// contents stay with the walk. All calls run after the UI walk joined.
+pub(crate) struct LateMenu(hos_lock::MutexGuard<'static, Resolved>);
+
+pub(crate) fn late_menu(seq: u32, layout: usize) -> Result<LateMenu, Decline> {
+    let r = RESOLVED.try_lock().ok_or(Decline::Busy)?;
+    if r.late_menu.0 != seq || r.layout != layout || r.panes.is_none() || INVALIDATE.load(Ordering::Acquire) {
+        return Err(Decline::Stale);
+    }
+    Ok(LateMenu(r))
+}
+
+impl LateMenu {
+    pub(crate) unsafe fn paint(&mut self, border: Option<[f32; 2]>, rects: Option<&[Option<crate::model::egg_zone::CropRect>; crate::model::egg_zone::CROP_RECTS]>,
+        trace: Option<&crate::runtime::features::target_trace::Ink>, editor: Option<(&super::view::TargetHud, Option<&super::view::PathHud>)>, camera: &Camera) {
+        let Resolved { panes, trace_mode, course_panes, crop, late_menu: (_, editing, border_admitted), .. } = &mut *self.0;
+        let Some(panes) = panes.as_ref() else { return };
+        let project = crate::runtime::features::hitbox::late_projector(camera);
+        if *editing && *trace_mode == 0 {
+            if let Some(rects) = rects { panes.crop_draw(rects); }
+        } else if *trace_mode == 2 {
+            if let Some(ink) = trace { panes.trace_geometry(ink, &project); }
+        } else if *border_admitted {
+            if *trace_mode == 3 {
+                if let Some((targets, path)) = editor { panes.course_geometry(course_panes, targets, path, &project); }
+            } else if matches!(*trace_mode, 0 | 4) {
+                let next = if border.is_some() { 4 } else { 0 };
+                if next != *trace_mode {
+                    crop.pass(panes, next == 4, None);
+                    pane::set_visible(panes.container, next == 4);
+                    if next == 4 { pane::set_alpha(panes.container, 255); }
+                    *trace_mode = next;
+                }
+            }
+            if matches!(*trace_mode, 3 | 4) { panes.draw_border(border); }
+        }
+    }
 }
 
 static LATE_CUE: Mutex<Option<LateCue>> = Mutex::new(None);

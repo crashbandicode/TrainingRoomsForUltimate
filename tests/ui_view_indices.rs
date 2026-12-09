@@ -118,6 +118,43 @@ fn late_hud_only_resolves_a_saved_holder_still_in_the_registry() {
     }
 }
 
+/// At equal cameras the walk and late editor paint exactly the same path, target number backing and impact.
+/// Across the right edge the dot disappears, the label and impact clamp, and the fixed panel never moves.
+#[test]
+fn late_hud_setup_picture_parity() {
+    use nn::ui2d::Picture;
+    let mut panes = absent();
+    let mut marks: [Picture; 4] = core::array::from_fn(|_| unsafe { core::mem::zeroed() });
+    for (i, mark) in [view::PATH_DOT_FIRST, p::IDX_TILE, view::IMPACT_FIRST, p::IDX_BUFF_OVERLAY_PANEL].into_iter().zip(&mut marks) {
+        panes.all[i] = &mut mark.pane;
+    }
+    let mut hud = view::TargetHud::EMPTY;
+    hud.looks[0] = Some(([30.0, 75.0], p::EGG_WHOLE));
+    hud.whole_slots = 1;
+    hud.moving = 1;
+    hud.flashing = 1;
+    hud.impacts[0] = [20.0, 40.0];
+    let path = view::PathHud { count: 1, dots: [([32.0, 74.0], true); model::btt::PATH_DOTS],
+        selected: Some(0), vertices_left: Some(5), panel: None };
+    let mut course = view::CoursePanes::EMPTY;
+    let state = |m: &Picture| (m.pane.pos_x, m.pane.pos_y, m.pane.size_x, m.pane.size_y, m.pane.flags & 1, m.vertex_colors);
+    unsafe { panes.draw_precision(&mut course, &hud, Some(&path), None, false); }
+    let walk = marks.each_ref().map(state);
+    assert_eq!((walk[0].0, walk[0].1, walk[0].2, walk[0].4), (32.0, 74.0, 8.0, 1));
+    assert_eq!((walk[1].0, walk[1].1), (30.0, 123.0));
+    assert_eq!((walk[2].0, walk[2].1), (1.0, 40.0));
+    for dx in [0.0, 1000.0, 0.0] {
+        unsafe { panes.course_geometry(&mut course, &hud, Some(&path), &|[x,y,_]| Some([x + dx, y])); }
+        let late = marks.each_ref().map(state);
+        if dx == 0.0 { assert_eq!(late, walk); } else {
+            assert_eq!(late[0].4, 0);
+            assert_eq!(late[1].0, 952.0 - walk[1].2 / 2.0);
+            assert_eq!(late[2].0, 917.0);
+            assert_eq!(late[3], walk[3]);
+        }
+    }
+}
+
 #[test]
 fn late_hud_moves_the_existing_quiz_panes_without_restyling_them() {
     let mut backing: nn::ui2d::Picture = unsafe { core::mem::zeroed() };

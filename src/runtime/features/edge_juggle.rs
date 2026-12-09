@@ -2740,18 +2740,17 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     post_notice(capture, run, best_time(bests, key), best_time(streaks, key));
 }
 pub fn look(active: bool) -> Marks {
-    let empty = Marks { looks: [None; super::btt::LOOKS], pointer: None };
+    sampled_marks(active).unwrap_or(Marks { looks: [None; super::btt::LOOKS], pointer: None })
+}
+
+pub(super) fn sampled_marks(active: bool) -> Option<Marks> {
     if !active || !wizard_active() {
-        return empty;
+        return None;
     }
-    let Some(engine) = ENGINE.try_lock() else {
-        return empty;
-    };
-    let Some(wizard) = engine.run.as_ref().and_then(|run| run.wizard) else {
-        return empty;
-    };
+    let engine = ENGINE.try_lock()?;
+    let wizard = engine.run.as_ref()?.wizard?;
     // Without the game HUD its magnifier is hidden too, so the border pointer stays.
-    wizard.marks().shown(engine.preview.is_some() && published::hud())
+    Some(wizard.marks().shown(engine.preview.is_some() && published::hud()))
 }
 
 pub(super) fn end_placement_sleep(origin: scene::Session) {

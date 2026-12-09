@@ -1103,6 +1103,22 @@ fn late_hud_step_reaches_no_drill_code_and_a_seeded_read_fails() {
     }
     graph.funcs[shared[0]].body = body;
     assert!(drill_code(&graph).is_empty());
+
+    // Painting the menu's world geometry must not tick the HUD, consume a crop, edit the
+    // trace or advance a preview. Exercise the graph with a real forbidden edge as well.
+    let forbidden = ["btt::advance_path_preview", "target_trace::playback_tick", "egg_zone::crop", "tick::tick"];
+    let forbidden_ids: BTreeSet<_> = forbidden.into_iter().flat_map(|key| {
+        let ids = graph.find(key);
+        assert!(!ids.is_empty(), "missing audit target {key}");
+        ids
+    }).collect();
+    let paint = "tick::paint";
+    let paint_id = graph.find(paint);
+    assert_eq!(paint_id.len(), 1);
+    let clean = reach(&graph, &[paint]);
+    assert!(clean.is_disjoint(&forbidden_ids));
+    graph.funcs[paint_id[0]].body.extend(callgraph::lex("crate::runtime::features::btt::advance_path_preview();"));
+    assert!(!reach(&graph, &[paint]).is_disjoint(&forbidden_ids), "a seeded preview advance escaped");
 }
 
 /// The audit's raw material (IMPLEMENTATION-PROGRESS-sync.md (removed after v0.2.0-rc.1; see that tag)): every static lock (ours and carried package-6 code, std or hos-lock)

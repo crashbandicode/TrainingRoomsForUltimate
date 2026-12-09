@@ -37,7 +37,7 @@ pub enum Decline {
     Busy,
     /// No shapes sample newer than the one the walk drew.
     NoSample,
-    /// A zone, edge or record wizard or the trace view is up (`Modes::late`).
+    /// A setup screen changed between the walk and its redraw.
     Mode,
     /// The plan, layout generation, scene, holder or quiz state changed since the walk.
     Stale,
@@ -114,6 +114,9 @@ impl<C> Gate<C> {
     }
 
     /// Finish `frame`: its plan when it was begun for this frame.
+    pub fn begun_seq(&self) -> Option<u32> { self.begun.as_ref().map(|(_, seq, _)| *seq) }
+
+    /// Consume only the named frame's plan and camera.
     pub fn late(&mut self, frame: u64) -> Option<(u32, C)> {
         self.begun.take_if(|(owner, _, _)| *owner == frame).map(|(_, seq, camera)| (seq, camera))
     }
@@ -124,9 +127,7 @@ impl<C> Gate<C> {
     }
 }
 
-/// The practice modes a HUD pass reads once. The zone, edge and record wizards and the trace view decline the late step:
-/// their pictures are read under their own locks or with the walk's camera reads. The drill does not: its marks travel in
-/// the walk's plan (`DrillMarks`), and its placing step and wizard are states of a running drill.
+/// The screens which own the walk's world pictures. A late projection must respect the same ownership.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modes {
     pub zone_wizard: bool,
@@ -137,19 +138,19 @@ pub struct Modes {
 }
 
 impl Modes {
-    /// The late step's check: `Mode` while a mode it cannot redraw is up.
-    pub fn late(self) -> Result<(), Decline> {
-        if self.zone_wizard || self.edge_wizard || self.record_wizard || self.trace { Err(Decline::Mode) } else { Ok(()) }
+    /// Keep the walk's panes if a different screen has opened since it drew.
+    pub fn late(self, planned: Self) -> Result<(), Decline> {
+        if self == planned { Ok(()) } else { Err(Decline::Mode) }
     }
 
     /// The walk's target paths and targets are drawn with no mode up, the drill included.
     pub fn annotations(self) -> bool {
-        self.late().is_ok() && !self.drill
+        !(self.zone_wizard || self.edge_wizard || self.record_wizard || self.trace || self.drill)
     }
 
-    /// The walk leaves a plan for an `active` layout when the late step can redraw it and the target `editor` is not up.
-    pub fn redrawable(self, active: bool, editor: bool) -> bool {
-        active && self.late().is_ok() && !editor
+    /// The active practice layout owns these modes and any input-driven target editor pictures.
+    pub fn plan(self, active: bool, editor: bool) -> Option<(Self, bool)> {
+        active.then_some((self, editor))
     }
 }
 
@@ -298,6 +299,20 @@ mod tests {
         assert_eq!(VERSION, 1);
     }
 
+    #[test]
+    fn lesslag_modes_keeps_the_v056_pair_contract() {
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.5.6");
+        assert_eq!(SYMBOL, b"trainingrooms_late_hud_v1\0");
+        let mut gate = Gate::NEW;
+        gate.begin(10, || None);
+        gate.plan(17);
+        assert_eq!(gate.begin(11, || Some(4)), Count::Accepted);
+        assert_eq!(gate.begun_seq(), Some(17));
+        gate.cancel(11);
+        assert_eq!(gate.begun_seq(), None);
+        assert_eq!(gate.late(11), None);
+    }
+
     /// The port follows the native's arithmetic: an identity view and a perspective-like projection map the origin to
     /// the screen centre and divide by w; the cleared lanes do not reach x or y; w = 0 skips the divide; zero size
     /// words fall back to the default half extents.
@@ -366,9 +381,12 @@ mod tests {
             for drill in [false, true] {
                 let modes = Modes { drill, ..modes };
                 assert_eq!(modes.annotations(), annotations && !drill, "{screen}: changed walk");
-                assert!(!modes.redrawable(false, editor), "{screen}: inactive layout");
-                assert!(modes.redrawable(true, editor), "{screen}: active layout left no plan");
-                assert_eq!(modes.late(), Ok(()), "{screen}: declined begun frame");
+                assert!(modes.plan(false, editor).is_none(), "{screen}: inactive layout");
+                let (planned, planned_editor) = modes.plan(true, editor).expect("active layout left no plan");
+                assert_eq!(planned_editor, editor, "{screen}: editor picture source changed");
+                assert_eq!(modes.late(planned), Ok(()), "{screen}: declined begun frame");
+                let changed = Modes { trace: !modes.trace, ..modes };
+                assert_eq!(changed.late(planned), Err(Decline::Mode), "{screen}: redrew another screen's panes");
             }
         }
     }
