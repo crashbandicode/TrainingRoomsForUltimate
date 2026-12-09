@@ -151,6 +151,27 @@ impl CsvRow<'_> {
 
 fn invalid() -> io::Error { io::Error::new(io::ErrorKind::InvalidData, "Invalid Eggs-ercise CSV") }
 
+/// Salvage numbering only. A broken schema or torn last caption does not erase a legible row
+/// prefix. Never interpret a physical newline in a quoted caption as another session.
+pub(super) fn tail_session(mut r: impl BufRead) -> io::Result<u64> {
+    let (mut last, mut id, mut numeric, mut prefix, mut quoted) = (0, 0u64, true, true, false);
+    loop {
+        let buf = r.fill_buf()?; if buf.is_empty() { break; }
+        let n = buf.len();
+        for &b in buf {
+            if b == b'\n' && !quoted { id = 0; numeric = true; prefix = true; continue; }
+            if prefix {
+                if b == b',' { if numeric && id != 0 { last = last.max(id); } prefix = false; }
+                else if numeric && b.is_ascii_digit() { match id.checked_mul(10).and_then(|v| v.checked_add(u64::from(b - b'0'))) { Some(v) => id = v, None => numeric = false } }
+                else { numeric = false; }
+            }
+            if b == b'"' { quoted = !quoted; }
+        }
+        r.consume(n);
+    }
+    Ok(last)
+}
+
 /// Parse one record, including commas, double quotes and newlines in a display label. No full-file
 /// or full-line buffer. The machine fields fit in the width of the longest possible machine key.
 /// Only retain the UI caption's 64 UTF-16 units worth of UTF-8 bytes; longer labels still scan.

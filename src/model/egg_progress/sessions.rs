@@ -88,11 +88,12 @@ impl Play {
 
 impl Writer {
     /// Only the file worker calls this. `false` from write retains this exact session at the head
-    /// for retry. The worker rechecks ownership immediately before each actual card operation.
-    pub fn service(&mut self, live: Option<Session>, write: impl FnOnce(&Ended) -> bool) -> bool {
+    /// for retry. Practice ownership admits capture; a separate write window admits sealed ends.
+    pub fn service(&mut self, admitted: bool, write: impl FnOnce(&Ended) -> bool) -> bool {
+        if !admitted { return false; }
         if self.pending.is_none() { self.pending = self.transfer.done.pop(); }
         let Some(end) = &self.pending else { return false; };
-        if live == Some(end.start.owner) && !write(end) { return false; }
+        if !write(end) { return false; }
         if let Some(mut end) = self.pending.take() {
             end.batch.restart();
             // Capacity invariant above: at most one other batch can be in `free`.

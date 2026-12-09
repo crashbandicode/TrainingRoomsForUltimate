@@ -78,7 +78,7 @@ impl Append for Csv {
 
 /// Exactly one of these belongs to the head of the ordered queue, even across retry passes.
 #[derive(Default)]
-pub struct Transaction { session: Option<u64>, save: Save }
+pub struct Transaction { session: Option<u64>, save: Save, pub preserved_csv: Option<String>, pub skipped: u32 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome { Saved, Preserved(FileIssue) }
@@ -90,23 +90,62 @@ impl Transaction {
         store::with_file_errors(|| self.write_inner(dir, end, owns))
     }
 
-    fn write_inner(&mut self, dir: &Path, end: &Ended, owns: impl Fn() -> bool) -> Result<Outcome, SaveIssue> {
-        if !owns() { return Err(SaveIssue::Csv); }
-        let labels = end.labels.as_ref().ok_or(SaveIssue::Csv)?;
-        fs::create_dir_all(dir).map_err(|_| SaveIssue::Csv)?;
-        let path = dir.join(csv_name(end.start.fighter));
-        let session = if let Some(id) = self.session { id } else {
-            let previous = match input(&path).map_err(|_| SaveIssue::Csv)? {
-                Some(file) => history::scan(BufReader::new(file), |_| Ok(())).map_err(|_| SaveIssue::Csv)?, None => 0,
+    // Claim an unused destination without any exists/rename overwrite race. Only unlink the bad
+    // history after the entire copy is synced. On any failure the original is still available.
+    fn preserve(&mut self, path: &Path, mut file: File, allowed: &dyn Fn() -> bool) -> Result<u64, SaveIssue> {
+        file.rewind().map_err(SaveIssue::csv)?;
+        let last = history::tail_session(BufReader::new(&file)).map_err(SaveIssue::csv)?;
+        file.rewind().map_err(SaveIssue::csv)?;
+        let base = path.file_name().and_then(|s| s.to_str()).ok_or(SaveIssue::Csv(io::ErrorKind::InvalidInput))?;
+        for i in 1..=u64::MAX {
+            if !allowed() { return Err(SaveIssue::Hold); }
+            let name = format!("{base}.unreadable-{i}");
+            let dest = path.with_file_name(&name);
+            let mut copy = match OpenOptions::new().write(true).create_new(true).open(&dest) {
+                Ok(f) => f, Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue, Err(e) => return Err(SaveIssue::csv(e)),
             };
-            let id = previous.checked_add(1).ok_or(SaveIssue::Csv)?; self.session = Some(id); id
-        };
+            // Keep reads and writes bounded and recheck between chunks of a large history.
+            let mut buf = [0u8; 8192];
+            loop {
+                use std::io::Read;
+                let n = file.read(&mut buf).map_err(SaveIssue::csv)?; if n == 0 { break; }
+                if !allowed() { return Err(SaveIssue::Hold); }
+                copy.write_all(&buf[..n]).map_err(SaveIssue::csv)?;
+            }
+            if !allowed() { return Err(SaveIssue::Hold); }
+            copy.sync_all().map_err(SaveIssue::csv)?; drop(copy); drop(file);
+            if !allowed() { return Err(SaveIssue::Hold); }
+            fs::remove_file(path).map_err(SaveIssue::csv)?;
+            self.preserved_csv = Some(name); self.save.recovered();
+            return Ok(last.checked_add(1).unwrap_or(1));
+        }
+        Err(SaveIssue::Csv(io::ErrorKind::AlreadyExists))
+    }
+
+    fn write_inner(&mut self, dir: &Path, end: &Ended, owns: impl Fn() -> bool) -> Result<Outcome, SaveIssue> {
+        if !owns() { return Err(SaveIssue::Hold); }
+        let labels = end.labels.as_ref().ok_or(SaveIssue::Csv(io::ErrorKind::InvalidData))?;
+        fs::create_dir_all(dir).map_err(SaveIssue::csv)?;
+        let path = dir.join(csv_name(end.start.fighter));
+        if !self.save.csv_done() {
+            let id = match input(&path).map_err(SaveIssue::csv)? {
+                Some(file) => match history::scan(BufReader::new(&file), |_| Ok(())) {
+                    Ok(last) if last != u64::MAX && !self.save.rollback_failed() => last + 1,
+                    Err(e) if e.kind() != io::ErrorKind::InvalidData => return Err(SaveIssue::csv(e)),
+                    _ => self.preserve(&path, file, &owns)?,
+                },
+                None => { self.save.recovered(); 1 },
+            };
+            self.session = Some(self.session.unwrap_or(1).max(id));
+        }
+        let session = self.session.ok_or(SaveIssue::Csv(io::ErrorKind::InvalidData))?;
         let export = Export { session, end, choices: labels.rules.required_hits(), captions: &labels.captions };
         let mut csv = Csv { path, file: None };
         let mut outcome = Outcome::Saved;
-        if !owns() { return Err(SaveIssue::Csv); }
-        self.save.commit(&mut csv, |w| export.append(w), Some(|| {
-            if !owns() { return Err(io::ErrorKind::Interrupted.into()); }
+        if !owns() { return Err(SaveIssue::Hold); }
+        let mut held = false;
+        let result = self.save.commit(&mut csv, |w| { self.skipped = export.append(w)?; Ok(()) }, Some(|| {
+            if !owns() { held = true; return Err(io::ErrorKind::Interrupted.into()); }
             // Every retry starts from the last durable book, never an already-observed in-memory copy.
             if labels.preserve_json { return Ok(()); }
             // A tmp is the staged replacement in the dest -> bak -> dest swap. An old backup
@@ -114,14 +153,15 @@ impl Transaction {
             let json = dir.join(JSON);
             if store::with_suffix(&json, ".tmp").try_exists()? { store::restore_backup(&store::with_suffix(&json, ".bak"), &json)?; }
             let mut book = match load_book(dir) {
-                Ok(b) => b, Err(FileIssue::Unreadable) => return Err(io::Error::other("could not read adaptive.json")),
+                Ok(b) => b,
                 Err(issue) => { outcome = Outcome::Preserved(issue); return Ok(()); }
             };
             export.observe(&mut book)?;
             let bytes = match book.encode() { Ok(b) => b, Err(issue) => { outcome = Outcome::Preserved(issue); return Ok(()); } };
-            if !owns() { return Err(io::ErrorKind::Interrupted.into()); }
+            if !owns() { held = true; return Err(io::ErrorKind::Interrupted.into()); }
             store::write_replace(&json, &bytes)
-        }))?;
+        }));
+        if held { return Err(SaveIssue::Hold); } result?;
         Ok(outcome)
     }
 }

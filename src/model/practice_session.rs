@@ -64,6 +64,9 @@ pub struct Observation(u64, Option<u64>);
 impl Observation {
     pub fn generation(self) -> u64 { self.0 / GENERATION }
 
+    /// Closing, replacing P1 and a modal handoff are not stable windows for a background save.
+    pub fn settled(self) -> bool { self.0 & DATA == 0 && matches!(self.0 & MASK, CLOSED | DESTROYED | TRAINING | WAITING) }
+
     pub fn session(self) -> Option<Session> {
         if self.0 & PANEL_BITS != 0 { return None; }
         self.active_owner()

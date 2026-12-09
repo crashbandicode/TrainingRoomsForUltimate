@@ -9,6 +9,7 @@ type Point = [f32; 2];
 
 static FILES: Mutex<Option<sessions::Writer>> = Mutex::new(None);
 static ENDS: AtomicBool = AtomicBool::new(false);
+static REARM: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn dir() -> PathBuf { Path::new(ROOT).join(files::FOLDER) }
 fn note(owner: Session, text: &'static str) { let _ = super::notices::post_required_for(owner, "Eggs-ercise progress", text, 180, DEFAULT_COLOR); }
@@ -43,6 +44,7 @@ static POOL: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn stage_capture(mut ready: Option<Prepared>) {
     let mut writer = FILES.lock();
+    REARM.store(true, Ordering::Release);
     let mut first = None;
     if let Some(p) = ready.as_ref().filter(|_| writer.is_none()) {
         if let Ok((play, w)) = sessions::reserve() {
@@ -147,7 +149,25 @@ impl TargetDriver for Driver<'_> {
 }
 
 #[derive(Default)]
-pub(super) struct FileWorker { transaction: files::Transaction, warned: Option<SaveIssue> }
+pub(super) struct FileWorker { transaction: files::Transaction, retry: model::save::Retry, warned: bool }
+
+fn write_window() -> bool {
+    use crate::{engine::swap::swap_model::scope::{scope_of, Scope}, model::lobby_flag::{is_waiting_room, Scene as Words}, runtime::lobby::game_mode};
+    let before = scene::PRACTICE.observe();
+    if !before.settled() { return false; }
+    let Some(m) = game_mode::current().filter(|m| m.initialized) else { return false; };
+    let known = is_waiting_room(Words { initialized: true, melee: m.melee, mode: m.mode }) || match (m.melee, m.mode) {
+        (0x20, 0x0404_0000) => true,
+        (0x01, 0x0101_0000) => scope_of(false, m.melee, m.mode) == Scope::Match,
+        _ => false,
+    };
+    known && game_mode::current() == Some(m) && scene::PRACTICE.observe() == before
+}
+
+fn file_notice(text: &str) {
+    super::notices::post_body("Eggs-ercise progress", crate::model::notify::Body::copied(text), 180, DEFAULT_COLOR);
+}
+
 impl FileWorker {
     pub(super) fn service(&mut self) {
         if !POOL.load(Ordering::Acquire) { return; }
@@ -163,27 +183,31 @@ impl FileWorker {
                 if idle { *slot = None; POOL.store(false, Ordering::Release); }
             }
         }
-        if !ENDS.swap(false, Ordering::AcqRel) { return; }
+        if REARM.swap(false, Ordering::AcqRel) && self.retry.parked { self.retry.rearm(); ENDS.store(true, Ordering::Release); }
+        if self.retry.parked || !ENDS.swap(false, Ordering::AcqRel) { return; }
         let Some(w) = slot.as_mut() else { return; };
-        let mut retry = false;
-        let retired = w.service(scene::PRACTICE.current(), |e| {
-            match self.transaction.write(&dir(), e, || scene::PRACTICE.owns(e.start.owner)) {
+        let admitted = write_window();
+        let mut pending = !admitted;
+        let retired = w.service(admitted, |e| {
+            let result = self.transaction.write(&dir(), e, write_window);
+            if let Some(name) = self.transaction.preserved_csv.take() { file_notice(&format!("Original history kept as {name}")); }
+            match result {
                 Ok(outcome) => {
-                    if let files::Outcome::Preserved(_) = outcome { note(e.start.owner, "adaptive.json kept unchanged; CSV saved"); }
+                    if let files::Outcome::Preserved(_) = outcome { file_notice("adaptive.json kept unchanged; CSV saved"); }
+                    if self.transaction.skipped != 0 { file_notice(&format!("Skipped {} invalid target rows", self.transaction.skipped)); }
                     true
                 }
                 Err(issue) => {
-                    if self.warned != Some(issue) {
-                        let file = if issue == SaveIssue::Json { files::JSON.to_owned() } else { files::csv_name(e.start.fighter) };
-                        let text = format!("{file}: {}", if issue == SaveIssue::CsvRollback { "could not undo partial append" } else { "save pending; retrying" });
-                        super::notices::post_body("Eggs-ercise progress", crate::model::notify::Body::copied(&text), 180, DEFAULT_COLOR);
-                        self.warned = Some(issue);
+                    self.retry.failed(issue);
+                    if self.retry.parked && !self.warned {
+                        let file = if matches!(issue, SaveIssue::Json(_)) { files::JSON.to_owned() } else { files::csv_name(e.start.fighter) };
+                        file_notice(&format!("{file}: save paused; fix the card and press Start")); self.warned = true;
                     }
-                    retry = true; false
+                    pending = !self.retry.parked; false
                 }
             }
         });
         if retired { *self = Self::default(); }
-        if retired || retry { ENDS.store(true, Ordering::Release); }
+        if retired || pending { ENDS.store(true, Ordering::Release); }
     }
 }

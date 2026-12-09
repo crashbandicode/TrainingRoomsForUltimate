@@ -173,7 +173,7 @@ fn repair_export_skips_bad_rows_without_losing_good_rows_or_inventing_accuracy()
     let mut end = any_end();
     for c in [11, 4] { end.batch.record(TargetRow::new(c, HitIndex::Any, Sample { frames: 10, expired: false, wrong: 0 })); }
     let export = export::Export { session: 1, end: &end, choices: &[], captions: &[] };
-    let mut out = Vec::new(); header(&mut out).unwrap(); export.append(&mut out).unwrap();
+    let mut out = Vec::new(); header(&mut out).unwrap(); assert_eq!(export.append(&mut out).unwrap(), 1);
     let mut count = 0; scan(out.as_slice(), |r| { count += 1; assert_eq!((r.target,r.cell,r.accuracy), (1,4,false)); Ok(()) }).unwrap();
     assert_eq!(count, 1);
 }
@@ -183,10 +183,34 @@ fn repair_sealed_end_survives_a_closed_write_window() {
     let s = any_end().start;
     let (mut play, mut writer) = sessions::reserve().unwrap();
     play.begin(s, Some(s.owner), true); play.end(Some(s.owner)); play.discard();
-    assert!(!writer.service(None, |_| panic!("online write")));
+    assert!(!writer.service(false, |_| panic!("online write")));
     assert!(play.has_ends());
-    assert!(writer.service(Some(s.owner), |e| e.start == s));
+    assert!(writer.service(true, |e| e.start == s));
     assert!(!play.has_ends());
+}
+
+#[test]
+fn save_retries_only_busy_operations_three_times_and_holds_are_free() {
+    use std::io::ErrorKind::{Interrupted, PermissionDenied, ResourceBusy, WouldBlock};
+    use super::save::{Retry, SaveIssue};
+    for transient in [Interrupted, WouldBlock, ResourceBusy] {
+        let mut budget = Retry::default();
+        for failure in [SaveIssue::Csv(transient), SaveIssue::Json(transient)] {
+            for _ in 0..3 { budget.failed(SaveIssue::Hold); budget.failed(failure); assert!(!budget.parked); }
+        }
+        budget.failed(SaveIssue::Hold); assert!(!budget.parked);
+        budget.failed(SaveIssue::Json(transient)); assert!(budget.parked);
+        budget.rearm(); assert!(!budget.parked);
+        budget.failed(SaveIssue::Csv(PermissionDenied)); assert!(budget.parked);
+    }
+}
+
+#[test]
+fn numbering_tolerates_an_edited_schema_and_quoted_newlines() {
+    use std::io::BufReader;
+    let raw = b"changed header\n9,1,\"caption\n999,1,not a session\"\n13,1,torn";
+    assert_eq!(super::history::tail_session(BufReader::with_capacity(1, &raw[..])).unwrap(), 13);
+    assert_eq!(super::history::tail_session(&b"no recognizable prefix"[..]).unwrap(), 0);
 }
 
 #[test]
@@ -306,10 +330,10 @@ fn end_write_does_not_duplicate_targets() {
         let mut disk = Disk { bytes: b"original\n".to_vec(), room, fail_sync };
         let mut save = Save::default();
         let append = |w: &mut std::io::BufWriter<&mut Disk>| w.write_all(b"new row\n");
-        assert_eq!(save.commit(&mut disk, append, Some(|| panic!("CSV not committed"))), Err(SaveIssue::Csv));
+        assert_eq!(save.commit(&mut disk, append, Some(|| panic!("CSV not committed"))), Err(SaveIssue::Csv(if fail_sync { io::ErrorKind::Other } else { io::ErrorKind::WriteZero })));
         assert_eq!(disk.bytes, b"original\n");
         (disk.room, disk.fail_sync) = (100, false);
-        assert_eq!(save.commit(&mut disk, append, Some(|| Err(io::ErrorKind::Other.into()))), Err(SaveIssue::Json));
+        assert_eq!(save.commit(&mut disk, append, Some(|| Err(io::ErrorKind::Other.into()))), Err(SaveIssue::Json(io::ErrorKind::Other)));
         let committed = disk.bytes.clone();
         assert_eq!(committed, b"original\nnew row\n");
         assert_eq!(save.commit(&mut disk, |_| panic!("duplicate append"), Some(|| Ok(()))), Ok(()));
@@ -332,7 +356,7 @@ fn tracking_is_local_and_latched_in_both_practice_scenes() {
         assert_eq!(play.begin(start, Some(owner), true), Begin::Tracked);
         let row = TargetRow::new(4, HitIndex::Any, Sample { frames: 2, wrong: 0, expired: false });
         play.target(Some(owner), 6, Some(row));
-        assert!(!writer.service(Some(owner), |_| panic!("written before finish")));
+        assert!(!writer.service(true, |_| panic!("written before finish")));
         // Reset BEFORE the first finish discards the old prefix. Two quick finishes can then
         // race a slow writer, but both survive and the third reset cannot borrow either batch.
         assert_eq!(play.reset(Some(owner)), Begin::Tracked);
@@ -341,15 +365,16 @@ fn tracking_is_local_and_latched_in_both_practice_scenes() {
         assert_eq!(play.reset(Some(owner)), Begin::Tracked);
         play.target(Some(owner), 6, Some(row)); play.end(Some(owner));
         assert_eq!(play.reset(Some(owner)), Begin::Busy);
-        assert!(!writer.service(Some(owner), |e| { assert_eq!(e.batch.omitted(), 1); false }));
-        assert!(writer.service(Some(owner), |e| { assert!(e.batch.rows().is_empty()); assert_eq!(e.start, start); true }));
+        assert!(!writer.service(true, |e| { assert_eq!(e.batch.omitted(), 1); false }));
+        assert!(writer.service(true, |e| { assert!(e.batch.rows().is_empty()); assert_eq!(e.start, start); true }));
         // This untracked run stays untracked after the writer returned a batch.
         play.target(Some(owner), 6, Some(row)); play.end(Some(owner));
-        assert!(writer.service(Some(owner), |e| { assert_eq!(e.batch.rows().len(), 1); true }));
-        assert!(!writer.service(Some(owner), |_| panic!("duplicate or busy run")));
+        assert!(writer.service(true, |e| { assert_eq!(e.batch.rows().len(), 1); true }));
+        assert!(!writer.service(true, |_| panic!("duplicate or busy run")));
         assert_eq!(play.reset(Some(owner)), Begin::Tracked);
         play.end(Some(owner));
-        assert!(writer.service(None, |_| panic!("write after departure")));
+        assert!(!writer.service(false, |_| panic!("write in a match")));
+        assert!(writer.service(true, |e| e.start == start));
         play.discard();
         assert_eq!(play.reset(Some(owner)), Begin::Off);
     }
@@ -399,11 +424,11 @@ fn writer_uses_start_labels_in_order_preserves_broken_json_and_reads_do_not_crea
         play.end(Some(owner));
     }
     let json = dir.join(files::JSON);
-    assert!(writer.service(Some(owner), |e| files::Transaction::default().write(&dir, e, || true) == Ok(files::Outcome::Saved)));
+    assert!(writer.service(true, |e| files::Transaction::default().write(&dir, e, || true) == Ok(files::Outcome::Saved)));
     let b = files::load_book(&dir).unwrap();
     assert_eq!(b.map(Series { fighter: 6, rule: Rule::Quiz, hitbox: Hitbox::trace(c.key) })[4].speed.unwrap().samples, 1);
     fs::write(&json, b"{broken").unwrap();
-    assert!(writer.service(Some(owner), |e| files::Transaction::default().write(&dir, e, || true) == Ok(files::Outcome::Preserved(FileIssue::Invalid))));
+    assert!(writer.service(true, |e| files::Transaction::default().write(&dir, e, || true) == Ok(files::Outcome::Preserved(FileIssue::Invalid))));
     assert_eq!(fs::read(json).unwrap(), b"{broken");
     assert_eq!(files::fighters(&dir, 0).unwrap(), [0, 6]);
     let mut names = Vec::new();

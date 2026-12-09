@@ -24,7 +24,7 @@ Import UTF-8 CSV with quoted fields: a caption can contain commas, quotes or new
 | `trace_number`, `display_name` | Start-time metadata, not part of the grouping key. |
 | `cell` | Birth row (`low/mid/high`) and column (`left/middle/right`), or `off_left`/`off_right`. |
 | `frames`, `expired` | Time to contact, or full lifetime when `expired=1`. |
-| `accuracy_tracked` | With counters off, hit counts are blank. |
+| `accuracy_tracked` | Any hit never counts Accuracy. With counting off, both hit counts are blank. |
 | `valid_hits`, `wrong_hits` | Per-target Accuracy: valid / (valid + wrong); exclude zero denominators. |
 | `truncated` | Only the first 4,096 targets fit; count this flag once per session. |
 | `omitted_nonlocal` | Unverified/nonlocal breaks omitted; repeated session total, not additional expiries. |
@@ -60,5 +60,7 @@ In `groups`, find the CSV identity (for example `"8,any,any"`), then edit its na
 | What happened | What to do |
 |---|---|
 | Invalid JSON or over 1 MiB | Play continues with even shares and CSV saves; repair the preserved original. |
-| Card full | Free space in practice; the notice names the file and partial appends roll back. |
+| Torn or edited CSV | Find the original at `<fighter>.csv.unreadable-<n>`. A fresh CSV continues from a readable session number, otherwise 1. |
+| Card full or busy | The finished run stays in memory. After three busy retries, or a permanent error, fix the card and press Start. |
+| Left practice | Finished saves wait through online matches. Quitting the software loses any still pending. |
 | Two saves pending at reset | This run stays playable but untracked. Start again after a save completes. |
