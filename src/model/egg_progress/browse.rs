@@ -24,7 +24,7 @@ impl Page {
         let (mut first, mut last) = (None::<Hitbox>, None::<Hitbox>);
         let (mut accuracy_run, mut caption, mut number) = (false, String::new(), None);
         history::scan(r, |row| {
-            if (row.series.fighter, row.series.rule) != (filter.fighter, filter.rule) { return Ok(()); }
+            if row.incomplete || (row.series.fighter, row.series.rule) != (filter.fighter, filter.rule) { return Ok(()); }
             let key = row.series.hitbox;
             let selected = *filter.hitbox.get_or_insert(key);
             first = Some(first.map_or(key, |k| k.min(key))); last = Some(last.map_or(key, |k| k.max(key)));

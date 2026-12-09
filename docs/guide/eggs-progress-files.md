@@ -23,11 +23,12 @@ Import UTF-8 CSV with quoted fields: a caption can contain commas, quotes or new
 | `hitbox` | `any`, `unassigned` or `issuer:motion:slot:part:line:ordinal`; motion and line are hexadecimal. |
 | `trace_number`, `display_name` | Start-time metadata, not part of the grouping key. |
 | `cell` | Birth row (`low/mid/high`) and column (`left/middle/right`), or `off_left`/`off_right`. |
-| `frames`, `expired` | Time to contact, or full lifetime when `expired=1`. |
+| `frames`, `expired` | Completed simulation ticks at contact; a hit before this tick advances can read one frame earlier. Expiry uses the full lifetime. |
 | `accuracy_tracked` | Any hit never counts Accuracy. With counting off, both hit counts are blank. |
 | `valid_hits`, `wrong_hits` | Per-target Accuracy: valid / (valid + wrong); exclude zero denominators. |
 | `truncated` | Only the first 4,096 targets fit; count this flag once per session. |
 | `omitted_nonlocal` | Unverified/nonlocal breaks omitted; repeated session total, not additional expiries. |
+| `incomplete` | A precision observation was missed. Count the target; exclude it from both grades and Adaptive. |
 
 ## Reproduce Progress
 

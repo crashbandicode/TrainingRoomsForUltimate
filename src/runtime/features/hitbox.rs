@@ -125,12 +125,14 @@ pub(crate) fn egg_state_loaded() {
 struct EggState {
     run: eggs::Run,
     progress: egg_progress::Slot,
+    handoff: egg_progress::Handoff,
     streak: crate::model::hit_streak::Streak,
     cpu_streak_dirty: bool,
 }
 static RUN: Mutex<EggState> = Mutex::new(EggState {
     run: eggs::Run::IDLE,
     progress: None,
+    handoff: egg_progress::Handoff::EMPTY,
     streak: crate::model::hit_streak::Streak::EMPTY,
     cpu_streak_dirty: false,
 });
@@ -206,6 +208,14 @@ pub fn eggs_start() {
     EGG_START.store(true, Ordering::Release);
 }
 
+// Worker only. Reserve before this pointer exchange; destroy outgoing allocations after return.
+pub(super) fn stage_egg_handoff(first: egg_progress::Slot, ready: Option<egg_progress::Prepared>) -> Option<egg_progress::Prepared> {
+    RUN.lock().handoff.stage(first, ready)
+}
+pub(super) fn take_idle_egg_handoff() -> Option<(egg_progress::Slot, Option<egg_progress::Prepared>)> {
+    Some(RUN.try_lock()?.handoff.reap())
+}
+
 static PROGRESS_STOP: AtomicU64 = AtomicU64::new(0);
 static RESET_PENDING: AtomicBool = AtomicBool::new(false);
 
@@ -218,9 +228,8 @@ fn apply_progress_stop(s: &mut EggState) {
     let stamp = PROGRESS_STOP.load(Ordering::Acquire);
     if stamp != 0 {
         if let Some(p) = s.progress.as_mut() { p.stopped(scene::PRACTICE.current().filter(|s| s.serial() == stamp)); }
-        if egg_progress::park_capture(&mut s.progress) {
-            let _ = PROGRESS_STOP.compare_exchange(stamp, 0, Ordering::AcqRel, Ordering::Acquire);
-        }
+        egg_progress::park_capture(&mut s.progress, &mut s.handoff);
+        let _ = PROGRESS_STOP.compare_exchange(stamp, 0, Ordering::AcqRel, Ordering::Acquire);
     }
 }
 
@@ -293,21 +302,21 @@ fn apply_eggs_reset(state: &mut EggState) {
 unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut Option<usize>) -> Option<()> {
     let origin = actor.origin;
     let capture = crate::runtime::bridge_state::PracticeCapture::in_session(Game::Eggs, Some(origin));
-    let mut state = RUN.try_lock()?;
+    let mut state = RUN.lock();
     apply_eggs_reset(&mut state);
     apply_progress_stop(&mut state);
-    let seed = if EGG_START.load(Ordering::Acquire) {
-        if PROGRESS_STOP.load(Ordering::Acquire) != 0 { return None; }
-        egg_progress::claim_capture(&mut state.progress, origin)?;
-        EGG_START.swap(false, Ordering::AcqRel).then(seed)
-    } else { None };
+    let seed = EGG_START.swap(false, Ordering::AcqRel).then(seed);
+    if seed.is_some() {
+        let EggState { progress, handoff, .. } = &mut *state;
+        egg_progress::claim_capture(progress, handoff, origin);
+    }
     let bytes = EGG_LIVE.load(Ordering::Acquire).to_le_bytes();
     let mut rows = [bytes[0], bytes[1], bytes[2], bytes[3], eggs::IN_VIEW];
     // rc.15 practice menu: the mode while Eggs-ercise is the running game, Off otherwise.
     rows[0] = practice_games::effective(Game::Eggs, rows[0], super::practice::active());
     // The fighter object's own entry field, as the reset hub reads it: not a game call.
     let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
-    let EggState { run, streak, cpu_streak_dirty, progress } = &mut *state;
+    let EggState { run, streak, cpu_streak_dirty, progress, .. } = &mut *state;
     let previous_target = run.target_id();
     let plan = run.plan(rows, seed, entry, scene::facts);
     if seed.is_some() {
@@ -350,7 +359,9 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
             crate::runtime::diag_log::diagnostic(format_args!("[Eggs] held={held} owners={:#x}", crate::runtime::published::input_owners().bits()));
         }
     }
-    let (top, hits, n, aerial, kind) = p1_read(actor)?;
+    let Some((top, hits, n, aerial, kind)) = p1_read(actor) else {
+        if tick { run.observation_gap(run.target_id()); } return None;
+    };
     let hits = &hits[..if held { 0 } else { n }];
     let before = streak.counts();
     let owner = if !held && !run.ended() {
@@ -439,7 +450,8 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
         let fighter_id = natives::battle_object_id(at);
         hitbox_choice::with_egg_run(|rules| {
             let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
-            if tracking && (rules.is_none() || tracker.is_none()) { return (None, None); }
+            let busy = tracking && (rules.is_none() || tracker.is_none());
+            if busy && tick && !cpu { run.observation_gap(previous_target); }
             let mut drive = egg_progress::Driver { tracker: tracker.as_deref_mut().map(Box::as_mut), rules, generation,
                 capture: progress.as_deref_mut(), old: None, request: None,
                 contact: &mut |tracker, rules, serial, position| {
@@ -457,6 +469,7 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
                 Some((object == fighter_id, Some(depth)))
             }};
             let result = run.pass_driven(pass, &mut drive, &egg_clearance);
+            if busy && run.target_id() != previous_target { run.observation_gap(run.target_id()); }
             drive.finish(run, progress_kind, true);
             if Run::running(run) && run.egg_at().is_some() {
                 if let Some((tracker, rules)) = drive.tracker.zip(drive.rules) {
@@ -755,7 +768,7 @@ unsafe fn eggs_cpu(
             let mut post_sim = [TraceHit::EMPTY; trace_hit::POST_SIM_HITS];
             hitbox_choice::with_egg_run(|mut rules| {
                 let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
-                if tracking && (rules.is_none() || tracker.is_none()) { return None; }
+                let busy = tracking && (rules.is_none() || tracker.is_none());
                 let observed = (|| {
                     let position = run.egg_at()?;
                     let (live, rules) = tracker.as_mut().zip(rules.as_deref_mut())?;
@@ -766,14 +779,17 @@ unsafe fn eggs_cpu(
                     let missed = MISSED_CPU_SAMPLE.swap(u64::MAX, Ordering::AcqRel);
                     let lost = missed != u64::MAX && missed >> 32 == u64::from(generation)
                         && trace_tick().wrapping_sub(missed as u32) <= 1;
+                    if tracking && lost { run.observation_gap(previous_target); }
                     live.egg_frame(owner, &rules.definition, (eggs::ANY, false), None, (&post_sim[..count], complete && !lost));
                     Some(position)
                 })();
+                if tracking && observed.is_none() { run.observation_gap(previous_target); }
                 let qualifies = run.will_grade_damage(damage) && tracker.as_mut().zip(observed).is_some_and(|(live, at)| live.resolve_egg(at).is_some());
                 let mut drive = egg_progress::Driver { tracker: tracker.as_deref_mut().map(Box::as_mut), rules, generation,
                     capture: progress.take(), old: None, request: None,
                     contact: &mut |_, _, _, _| None };
                 let moved = run.cpu_pass_driven(damage, stopped, &egg_clearance, recovery, |_| qualifies, &mut drive);
+                if busy && run.target_id() != previous_target { run.observation_gap(run.target_id()); }
                 drive.finish(run, kind, qualifies);
                 if let Some(live) = drive.tracker {
                     live.finish_egg_frame();

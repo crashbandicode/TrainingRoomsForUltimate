@@ -16,14 +16,15 @@ impl Export<'_> {
         for &target in self.end.batch.rows() {
             let Some((hitbox, number)) = target.hitbox(self.choices) else { continue; };
             let series = Series { fighter: start.fighter, rule: start.rule, hitbox };
-            if !series.valid() || usize::from(target.cell) >= CELLS { continue; }
+            if !series.csv_valid(target.incomplete) || usize::from(target.cell) >= CELLS { continue; }
             let name = match hitbox {
                 Hitbox::Any => "Any hit", Hitbox::Unassigned => "Unassigned",
                 Hitbox::Trace(_) => match target.choice_index().and_then(|i| self.captions.get(i)) { Some(name) => name.as_str(), None => continue },
             };
             n += 1;
             visit(CsvRow { session: self.session, target: n, date: start.date, series, number, cell: target.cell,
-                sample: target.sample(), accuracy: start.accuracy && start.rule != super::Rule::Any, truncated: self.end.batch.truncated(), omitted: self.end.batch.omitted(), name })?;
+                sample: target.sample(), incomplete: target.incomplete, accuracy: !target.incomplete && start.accuracy && start.rule != super::Rule::Any,
+                truncated: self.end.batch.truncated(), omitted: self.end.batch.omitted(), name })?;
         }
         Ok(n)
     }
@@ -41,6 +42,6 @@ impl Export<'_> {
     /// retry, retain the prepared bytes or load the last durable book, never re-observe an
     /// already updated in-memory book. Empty runs do not create a group or a cell.
     pub fn observe(&self, book: &mut Book) -> io::Result<()> {
-        self.targets(|r| { book.record(r.series, r.cell, r.sample, r.accuracy); Ok(()) }).map(|_| ())
+        self.targets(|r| { if !r.incomplete { book.record(r.series, r.cell, r.sample, r.accuracy); } Ok(()) }).map(|_| ())
     }
 }

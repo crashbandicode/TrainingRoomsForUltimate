@@ -49,12 +49,15 @@ fn completion_survives_same_pass_respawn_and_reset_starts_fresh() {
     let contact = e::Hit([x,y,0.], [x,y,0.], 4.0, 5.0);
     run.step(true, 0., &[contact], false, 6);
     assert_ne!(run.target_id(), first);
+    run.observation_gap(first);
     let row = run.take_completed().unwrap();
+    assert!(row.incomplete);
     assert_eq!((row.serial, row.frames, row.expired), (first, 1, false));
     assert!(run.take_completed().is_none());
     for _ in 1..60 { run.step(true, 0., &[], false, 6); }
     let row = run.take_completed().unwrap();
     assert_eq!((row.serial, row.frames, row.expired), (first + 1, 60, true));
+    assert!(!row.incomplete);
     run.reset(8);
     run.see(true, || Some(view));
     for _ in 0..60 { run.step(true, 0., &[], false, 6); }
@@ -120,7 +123,7 @@ fn csv_round_trips_labels_and_empty_accuracy() {
     use std::io::BufReader;
     let series = Series { fighter: 6, rule: Rule::Quiz, hitbox: Hitbox::trace(key(0, 0xffff)) };
     let row = CsvRow { session: 1, target: 1, date: Some(1796835600), series, number: Some(23), cell: 10,
-        sample: Sample { frames: 52, expired: false, wrong: 3 }, accuracy: true, truncated: true, omitted: 2, name: "跳, \"late\"\r\nnext" };
+        sample: Sample { frames: 52, expired: false, wrong: 3 }, accuracy: true, incomplete: false, truncated: true, omitted: 2, name: "跳, \"late\"\r\nnext" };
     let off = CsvRow { session: 2, date: None, accuracy: false, sample: Sample { wrong: 0, ..row.sample }, ..row };
     let mut bytes = Vec::new();
     header(&mut bytes).unwrap();
@@ -140,7 +143,7 @@ fn csv_round_trips_labels_and_empty_accuracy() {
 fn an_empty_start_date_keeps_the_sample_and_session_order() {
     let mut csv = Vec::new();
     header(&mut csv).unwrap();
-    csv.extend_from_slice(b"1,1,,6,any,any,,low_left,17,0,0,,,0,0,\"\"\r\n2,0,,6,any,,,,,,,,,0,2,\"\"\r\n");
+    csv.extend_from_slice(b"1,1,,6,any,any,,low_left,17,0,0,,,0,0,0,\"\"\r\n2,0,,6,any,,,,,,,,,0,2,,\"\"\r\n");
     let mut frames = Vec::new();
     assert_eq!(scan(csv.as_slice(), |r| { frames.push((r.session,r.sample.frames)); Ok(()) }).unwrap(), 2);
     assert_eq!(frames, [(1,17)]);
@@ -187,6 +190,27 @@ fn repair_sealed_end_survives_a_closed_write_window() {
     assert!(play.has_ends());
     assert!(writer.service(true, |e| e.start == s));
     assert!(!play.has_ends());
+}
+
+#[test]
+fn incomplete_rows_keep_their_index_without_changing_either_grade_or_the_book() {
+    let mut end = any_end(); end.start.rule = Rule::Quiz;
+    let choices = [CourseSelection { number: 8, key: key(7, 0) }]; let captions = ["jab".into()];
+    for (hit, frames, wrong, incomplete) in [(HitIndex::Choice(0), 9, 1, false), (HitIndex::Choice(0), 57, 3, true), (HitIndex::Unassigned, 60, 0, true)] {
+        let mut row = TargetRow::new(2, hit, Sample { frames, wrong, expired: frames == 60 });
+        row.incomplete = incomplete; end.batch.record(row);
+    }
+    let ex = export::Export { session: 4, end: &end, choices: &choices, captions: &captions };
+    let mut csv = Vec::new(); header(&mut csv).unwrap(); assert_eq!(ex.append(&mut csv).unwrap(), 0);
+    let mut flags = Vec::new(); scan(csv.as_slice(), |r| { flags.push((r.target,r.incomplete,r.accuracy)); Ok(()) }).unwrap();
+    assert_eq!(flags, [(1,false,true),(2,true,false),(3,true,false)]);
+    let key = Series { fighter: 6, rule: Rule::Quiz, hitbox: Hitbox::trace(choices[0].key) };
+    let mut book = Book::default(); ex.observe(&mut book).unwrap();
+    assert_eq!(book.map(key)[2].speed.unwrap().samples, 1);
+    for (view, expected) in [(View::Speed, 9.), (View::Accuracy, 0.5)] {
+        let f = Filter { fighter: 6, rule: Rule::Quiz, hitbox: Some(key.hitbox), view };
+        assert_eq!(browse::Page::read(csv.as_slice(), Some(&book), f).unwrap().chart.recent[0], (4, expected));
+    }
 }
 
 #[test]
@@ -472,7 +496,7 @@ fn progress_browses_archived_keys_renames_and_only_tracked_accuracy() {
         let sample = Sample { frames, wrong: 1, expired: false };
         book.record(series, 4, sample, accuracy);
         CsvRow { series, sample, accuracy, session: i as u64 + 1, target: 1, date: Some(100), number: Some(12), cell: 4, name,
-            truncated: false, omitted: 0 }.write(&mut bytes).unwrap();
+            incomplete: false, truncated: false, omitted: 0 }.write(&mut bytes).unwrap();
     }
     let page = |query| Page::read(bytes.as_slice(), Some(&book), query).unwrap();
     let all = page(f);

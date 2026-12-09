@@ -37,9 +37,21 @@ pub(super) struct Capture { play: Play, prepared: Option<Prepared>, muted: bool 
 pub(super) type Slot = Option<Box<Capture>>;
 
 /// The unique pair of row buffers belongs to either the game or the parked endpoint.
-/// The game only tries the handoff at Start/Stop. Neither side holds it across I/O.
-struct Handoff { parked: Slot, settings: Option<Prepared>, posted: bool }
-static HANDOFF: Mutex<Handoff> = Mutex::new(Handoff { parked: None, settings: None, posted: false });
+/// Part of EggState: consuming a Start never asks for a second lock or defers a pass.
+pub(super) struct Handoff { parked: Slot, settings: Option<Prepared>, posted: bool }
+impl Handoff {
+    pub const EMPTY: Self = Self { parked: None, settings: None, posted: false };
+    pub(super) fn stage(&mut self, first: Slot, ready: Option<Prepared>) -> Option<Prepared> {
+        if first.is_some() { self.parked = first; }
+        self.posted = true;
+        std::mem::replace(&mut self.settings, ready)
+    }
+    pub(super) fn reap(&mut self) -> (Slot, Option<Prepared>) {
+        if self.posted && self.settings.as_ref().is_some_and(|p| scene::PRACTICE.owns(p.start.owner)) { return (None, None); }
+        let idle = self.parked.as_ref().is_some_and(|p| !p.play.has_ends());
+        (if idle { self.parked.take() } else { None }, self.settings.take())
+    }
+}
 static POOL: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn stage_capture(mut ready: Option<Prepared>) {
@@ -52,34 +64,26 @@ pub(super) fn stage_capture(mut ready: Option<Prepared>) {
             POOL.store(true, Ordering::Release);
         } else { note(p.start.owner, "No memory: this run is not tracked"); ready = None; }
     }
-    let mut h = HANDOFF.lock();
-    if first.is_some() { h.parked = first; }
-    let old = std::mem::replace(&mut h.settings, ready);
-    h.posted = true;
-    drop(h); drop(old);
+    drop(super::hitbox::stage_egg_handoff(first, ready));
 }
 
 /// Do not consume the Start until the capture and its matching settings can be installed together.
-pub(super) fn claim_capture(slot: &mut Slot, owner: Session) -> Option<()> {
-    let mut h = HANDOFF.try_lock()?;
+pub(super) fn claim_capture(slot: &mut Slot, h: &mut Handoff, owner: Session) {
     if h.posted && h.settings.as_ref().is_some_and(|p| p.start.owner == owner) {
         if slot.is_none() { *slot = h.parked.take(); }
-        let p = slot.as_mut()?;
-        p.play.discard();
-        std::mem::swap(&mut p.prepared, &mut h.settings);
-        // h.settings still owns the previous label allocation until the worker reaps it.
-        p.play.install_labels(p.prepared.as_ref()?.labels.clone());
+        if let (Some(p), Some(ready)) = (slot.as_mut(), h.settings.as_ref()) {
+            p.play.discard();
+            p.play.install_labels(ready.labels.clone());
+            std::mem::swap(&mut p.prepared, &mut h.settings);
+        }
     } else if let Some(p) = slot.as_mut() {
         p.play.discard(); std::mem::swap(slot, &mut h.parked);
     }
     h.posted = false;
-    Some(())
 }
 
-pub(super) fn park_capture(slot: &mut Slot) -> bool {
-    if slot.is_none() { return true; }
-    let Some(mut h) = HANDOFF.try_lock() else { return false; };
-    std::mem::swap(slot, &mut h.parked); true
+pub(super) fn park_capture(slot: &mut Slot, h: &mut Handoff) {
+    if slot.is_some() { std::mem::swap(slot, &mut h.parked); }
 }
 
 impl Capture {
@@ -107,7 +111,9 @@ impl Capture {
             let g = grade.filter(|g| g.serial == event.serial);
             let hit = model::attribution(s.rule, self.prepared.as_ref().map_or(0, |p| p.labels.rules.required_hits().len()),
                 g.and_then(|g| g.requested), g.and_then(|g| g.winner));
-            TargetRow::new(event.cell, hit, Sample { frames: event.frames, expired: event.expired, wrong: g.map_or(0, |g| g.wrong) })
+            let mut row = TargetRow::new(event.cell, hit, Sample { frames: event.frames, expired: event.expired, wrong: g.map_or(0, |g| g.wrong) });
+            row.incomplete = event.incomplete || s.rule != Rule::Any && g.is_none();
+            row
         });
         if Play::target(&mut self.play, scene::PRACTICE.current(), fighter, row) { note(s.owner, "Long run: saving the first 4096 targets"); }
     }
@@ -172,16 +178,8 @@ impl FileWorker {
     pub(super) fn service(&mut self) {
         if !POOL.load(Ordering::Acquire) { return; }
         let mut slot = FILES.lock();
-        {
-            let mut h = HANDOFF.lock();
-            let waiting = h.posted && h.settings.as_ref().is_some_and(|p| scene::PRACTICE.owns(p.start.owner));
-            if !waiting {
-                let old = h.settings.take();
-                let idle = h.parked.as_ref().is_some_and(|p| !p.play.has_ends());
-                let parked = if idle { h.parked.take() } else { None };
-                drop(h); drop(old); drop(parked);
-                if idle { *slot = None; POOL.store(false, Ordering::Release); }
-            }
+        if let Some((parked, _old)) = super::hitbox::take_idle_egg_handoff() {
+            if parked.is_some() { *slot = None; POOL.store(false, Ordering::Release); }
         }
         if REARM.swap(false, Ordering::AcqRel) && self.retry.parked { self.retry.rearm(); ENDS.store(true, Ordering::Release); }
         if self.retry.parked || !ENDS.swap(false, Ordering::AcqRel) { return; }

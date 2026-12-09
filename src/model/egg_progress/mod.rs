@@ -48,6 +48,9 @@ impl Hitbox {
 pub struct Series { pub fighter: i32, pub rule: Rule, pub hitbox: Hitbox }
 
 impl Series {
+    pub(super) fn csv_valid(self, incomplete: bool) -> bool {
+        self.valid() || incomplete && self.fighter >= 0 && self.rule == Rule::Quiz && self.hitbox == Hitbox::Unassigned
+    }
     pub fn valid(self) -> bool {
         self.fighter >= 0 && match (self.rule, self.hitbox) {
             (Rule::Any, Hitbox::Any) | (Rule::Selected, Hitbox::Unassigned) => true,
@@ -99,12 +102,12 @@ impl Sample {
 /// A run keeps its Start-time choice list and labels. Store the index into that immutable list, not
 /// a key, String or transient object id, for each completed target.
 #[derive(Clone, Copy, Debug)]
-pub struct TargetRow { frames: u32, wrong: u32, choice: u32, pub cell: u8, expired: bool }
+pub struct TargetRow { frames: u32, wrong: u32, choice: u32, pub cell: u8, expired: bool, pub incomplete: bool }
 
 impl TargetRow {
     pub fn new(cell: u8, hit: HitIndex, sample: Sample) -> Self {
         let choice = match hit { HitIndex::Any => u32::MAX, HitIndex::Unassigned => u32::MAX - 1, HitIndex::Choice(i) => i };
-        Self { cell, choice, frames: sample.frames, wrong: sample.wrong, expired: sample.expired }
+        Self { cell, choice, frames: sample.frames, wrong: sample.wrong, expired: sample.expired, incomplete: false }
     }
 
     pub fn sample(self) -> Sample { Sample { frames: self.frames, wrong: self.wrong, expired: self.expired } }

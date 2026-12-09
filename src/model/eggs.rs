@@ -302,7 +302,7 @@ use placement::{Birth, Places};
 /// A finished target, retained across same-pass replacement. Offstage recovery changes the game's
 /// score later; it never changes a hit into a timed expiry or adds landing frames to the latency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProgressTarget { pub serial: u32, pub cell: u8, pub frames: u32, pub expired: bool }
+pub struct ProgressTarget { pub serial: u32, pub cell: u8, pub frames: u32, pub expired: bool, pub incomplete: bool }
 
 type FloorSpan = ([f32; 2], Floor);
 
@@ -428,6 +428,7 @@ pub struct Run {
     track_progress: bool,
     adaptive: bool,
     spawn_cell: Option<u8>,
+    incomplete: bool,
     completed: Option<ProgressTarget>,
     /// Eggs broken this run.
     pub score: u32,
@@ -488,6 +489,7 @@ impl Run {
         track_progress: false,
         adaptive: false,
         spawn_cell: None,
+        incomplete: false,
         completed: None,
         score: 0,
         frames: 0,
@@ -566,9 +568,15 @@ impl Run {
 
     pub fn take_completed(&mut self) -> Option<ProgressTarget> { self.completed.take() }
 
+    /// The target alive during a missed observation may already have been replaced in this pass.
+    pub fn observation_gap(&mut self, serial: u32) {
+        if self.serial == serial && self.spawn_cell.is_some() { self.incomplete = true; }
+        if let Some(t) = self.completed.as_mut().filter(|t| t.serial == serial) { t.incomplete = true; }
+    }
+
     fn complete(&mut self, expired: bool) {
         if let Some(cell) = self.spawn_cell.take() {
-            self.completed = Some(ProgressTarget { serial: self.serial, cell, expired,
+            self.completed = Some(ProgressTarget { serial: self.serial, cell, expired, incomplete: self.incomplete,
                 frames: if expired { u32::from(self.expiry) } else { self.age } });
         }
     }
@@ -672,6 +680,7 @@ impl Run {
 
     fn empty_target(&mut self) {
         self.spawn_cell = None;
+        self.incomplete = false;
         self.egg = None;
         self.motion = None;
         self.area = None;

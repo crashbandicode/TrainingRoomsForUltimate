@@ -1206,8 +1206,9 @@ fn a_pending_start_never_publishes_the_previous_run() {
 
     let eggs = src("src/runtime/features/hitbox.rs");
     let pass = item(&eggs, "unsafe fn eggs_pass(");
-    let claim = pass.find("egg_progress::claim_capture(&mut state.progress, origin)?").unwrap();
-    assert!(pass.find("RUN.try_lock()?").unwrap() < claim && claim < pass.find("EGG_START.swap(false, Ordering::AcqRel)").unwrap());
+    let start = pass.find("EGG_START.swap(false, Ordering::AcqRel)").unwrap();
+    let claim = pass.find("egg_progress::claim_capture(progress, handoff, origin)").unwrap();
+    assert!(pass.find("RUN.lock()").unwrap() < start && start < claim && claim < pass.find("run.plan(").unwrap());
 
     let bridge = src("src/runtime/bridge_state.rs");
     assert!(bridge.contains("practice::adopt_sample(&mut self.fields, sample.fields);"));

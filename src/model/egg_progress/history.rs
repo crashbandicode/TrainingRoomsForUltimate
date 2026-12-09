@@ -81,13 +81,13 @@ impl Trend {
     pub fn finish(mut self) -> Chart { self.close(); self.chart }
 }
 
-const COLUMNS: [&str; 16] = ["session", "target", "start_utc_epoch_s", "fighter", "rule", "hitbox", "trace_number", "cell",
-    "frames", "expired", "accuracy_tracked", "valid_hits", "wrong_hits", "truncated", "omitted_nonlocal", "display_name"];
+const COLUMNS: [&str; 17] = ["session", "target", "start_utc_epoch_s", "fighter", "rule", "hitbox", "trace_number", "cell",
+    "frames", "expired", "accuracy_tracked", "valid_hits", "wrong_hits", "truncated", "omitted_nonlocal", "incomplete", "display_name"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CsvRow<'a> {
     pub session: u64, pub target: u32, pub date: Option<u64>, pub series: Series, pub number: Option<u32>, pub cell: u8,
-    pub sample: Sample, pub accuracy: bool, pub truncated: bool, pub omitted: u64, pub name: &'a str,
+    pub sample: Sample, pub accuracy: bool, pub incomplete: bool, pub truncated: bool, pub omitted: u64, pub name: &'a str,
 }
 
 pub fn header(w: &mut impl Write) -> io::Result<()> { writeln!(w, "{}\r", COLUMNS.join(",")) }
@@ -122,7 +122,7 @@ impl<'de> serde::Deserialize<'de> for Series {
 /// count. It advances the session number but is never passed to either sample consumer.
 pub fn empty_session(w: &mut impl Write, session: u64, date: Option<u64>, fighter: i32, rule: Rule, omitted: u64) -> io::Result<()> {
     prefix(w, session, 0, date, fighter, rule)?;
-    writeln!(w, ",,,,,,,,0,{omitted},\"\"\r")
+    writeln!(w, ",,,,,,,,0,{omitted},,\"\"\r")
 }
 
 fn prefix(w: &mut impl Write, session: u64, target: u32, date: Option<u64>, fighter: i32, rule: Rule) -> io::Result<()> {
@@ -140,7 +140,7 @@ impl CsvRow<'_> {
         if let Some(n) = self.number { write!(w, "{n}")?; }
         write!(w, ",{cell},{},{},{},", self.sample.frames, u8::from(self.sample.expired), u8::from(self.accuracy))?;
         if self.accuracy { write!(w, "{},{}", u8::from(!self.sample.expired), self.sample.wrong)?; } else { w.write_all(b",")?; }
-        write!(w, ",{},{},\"", u8::from(self.truncated), self.omitted)?;
+        write!(w, ",{},{},{},\"", u8::from(self.truncated), self.omitted, u8::from(self.incomplete))?;
         for (i, part) in self.name.split('"').enumerate() {
             if i != 0 { w.write_all(b"\"\"")?; }
             w.write_all(part.as_bytes())?;
@@ -210,12 +210,13 @@ impl Fields {
         };
         let rule = Rule::parse_tag(self.text(4)?).ok_or_else(invalid)?;
         let series = Series { fighter: self.parse(3)?, rule, hitbox: self.parse(5)? };
-        if !series.valid() { return Err(invalid()); }
+        let incomplete = self.flag(15)?;
+        if !series.csv_valid(incomplete) || accuracy && (incomplete || rule == Rule::Any) { return Err(invalid()); }
         let name = self.text(7)?;
         let cell = CELL_NAMES.iter().position(|&c| c == name).ok_or_else(invalid)? as u8;
         Ok(CsvRow { session: self.parse(0)?, target: self.parse(1)?, date: self.optional(2)?, series,
             number: self.optional(6)?, cell, sample: Sample { frames: self.parse(8)?, wrong, expired },
-            accuracy, truncated: self.flag(13)?, omitted: self.parse(14)?, name: self.text(15)? })
+            accuracy, incomplete, truncated: self.flag(13)?, omitted: self.parse(14)?, name: self.text(16)? })
     }
     fn reset(&mut self) { self.bytes.iter_mut().for_each(Vec::clear); self.label_clipped = false; }
 }
@@ -256,7 +257,7 @@ fn scan_csv(r: &mut dyn BufRead, visit: &mut dyn FnMut(CsvRow<'_>) -> io::Result
                             let f: i32 = fields.parse(3)?;
                             let _: u64 = fields.parse(14)?;
                             if !new || f < 0 || !matches!(fields.text(4)?, "any" | "selected" | "quiz")
-                                || fields.bytes[5..13].iter().any(|b| !b.is_empty()) || fields.flag(13)? { return Err(invalid()); }
+                                || fields.bytes[5..13].iter().any(|b| !b.is_empty()) || fields.flag(13)? || !fields.bytes[15].is_empty() { return Err(invalid()); }
                         } else {
                             let row = fields.row()?;
                             index += 1;
