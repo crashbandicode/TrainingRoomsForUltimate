@@ -1,7 +1,7 @@
 //! Worker-side editable scores and the fixed eleven-cell lottery used by both the map and spawner.
-use super::{CoursePrecision, Hitbox, Rule, Sample, Series, View, CELLS, CELL_NAMES, MAX_JSON_BYTES};
+use super::{CoursePrecision, Hitbox, Rule, Sample, Series, View, CELLS, MAX_JSON_BYTES};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, io::{self, Read, Write}};
+use std::io::{self, Read, Write};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -37,6 +37,7 @@ pub struct CellStats {
 }
 
 impl CellStats {
+    fn empty(&self) -> bool { self.speed.is_none() && self.accuracy.is_none() && self.weight.is_none() }
     fn valid(&self) -> bool {
         let measured = |m: Metric, max| m.samples > 0 && (0.0..=max).contains(&m.score);
         self.weight.is_none_or(|w| w.is_finite() && w >= 0.0)
@@ -57,9 +58,23 @@ impl CellStats {
     }
 }
 
+// Cell names remain editable JSON fields; neither reading a name nor indexing a sample allocates.
+macro_rules! named_cells {
+    ($($name:ident),+) => {
+        #[derive(Debug, Default, Deserialize, Serialize)]
+        #[serde(default, deny_unknown_fields)]
+        struct Cells { $(#[serde(skip_serializing_if = "CellStats::empty")] $name: CellStats),+ }
+        impl Cells {
+            fn values(&self) -> [CellStats; CELLS] { [$(self.$name),+] }
+            fn at(&mut self, index: usize) -> &mut CellStats { [$( &mut self.$name ),+][index] }
+        }
+    }
+}
+named_cells!(low_left, low_middle, low_right, mid_left, mid_middle, mid_right, high_left, high_middle, high_right, off_left, off_right);
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Group { series: Series, cells: BTreeMap<String, CellStats> }
+struct Group { series: Series, cells: Box<Cells> }
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -99,7 +114,7 @@ impl Book {
         if bytes.len() > MAX_JSON_BYTES { return Err(FileIssue::TooLarge); }
         let mut book: Self = serde_json::from_slice(bytes).map_err(|_| FileIssue::Invalid)?;
         if book.version != 1 || !book.limits.valid() || book.groups.iter().any(|g| !g.series.valid()
-            || g.cells.iter().any(|(name, c)| !CELL_NAMES.contains(&name.as_str()) || !c.valid())) { return Err(FileIssue::Invalid); }
+            || g.cells.values().iter().any(|c| !c.valid())) { return Err(FileIssue::Invalid); }
         book.groups.sort_unstable_by_key(|g| g.series);
         if book.groups.windows(2).any(|pair| pair[0].series == pair[1].series) { return Err(FileIssue::Invalid); }
         Ok(book)
@@ -125,8 +140,7 @@ impl Book {
 
     fn index(&self, series: Series) -> Result<usize, usize> { self.groups.binary_search_by_key(&series, |g| g.series) }
     pub fn map(&self, series: Series) -> [CellStats; CELLS] {
-        let cells = self.index(series).ok().map(|i| &self.groups[i].cells);
-        CELL_NAMES.map(|name| cells.and_then(|m| m.get(name)).copied().unwrap_or_default())
+        self.index(series).map(|i| self.groups[i].cells.values()).unwrap_or_default()
     }
 
     /// Only reads the Start snapshot. The game can apply the exact legal-cell mask discovered
@@ -142,13 +156,10 @@ impl Book {
         })
     }
     pub fn record(&mut self, series: Series, cell: u8, sample: Sample, accuracy: bool) {
-        let name = CELL_NAMES[cell as usize];
         let i = self.index(series).unwrap_or_else(|i| {
-            self.groups.insert(i, Group { series, cells: BTreeMap::new() }); i
+            self.groups.insert(i, Group { series, cells: Box::default() }); i
         });
-        let cells = &mut self.groups[i].cells;
-        if !cells.contains_key(name) { cells.insert(name.to_owned(), CellStats::default()); }
-        if let Some(cell) = cells.get_mut(name) { cell.observe(sample, accuracy, self.limits.alpha); }
+        self.groups[i].cells.at(cell as usize).observe(sample, accuracy, self.limits.alpha);
     }
 }
 
