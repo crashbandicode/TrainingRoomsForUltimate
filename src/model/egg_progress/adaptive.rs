@@ -1,7 +1,7 @@
 //! Worker-side editable scores and the fixed eleven-cell lottery used by both the map and spawner.
 use super::{CoursePrecision, Hitbox, Rule, Sample, Series, View, CELLS, MAX_JSON_BYTES};
 use serde::{Deserialize, Serialize};
-use std::io::{self, Read, Write};
+use std::io::Read;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -122,20 +122,8 @@ impl Book {
 
     /// A growing book must remain readable under the same size limit. Never publish over-budget JSON.
     pub fn encode(&self) -> Result<Vec<u8>, FileIssue> {
-        struct Limited(Vec<u8>);
-        impl Write for Limited {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                if bytes.len() > MAX_JSON_BYTES - self.0.len() { return Err(io::ErrorKind::FileTooLarge.into()); }
-                self.0.extend_from_slice(bytes);
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> io::Result<()> { Ok(()) }
-        }
-        let mut out = Limited(Vec::new());
-        serde_json::to_writer_pretty(&mut out, self).map_err(|e| if e.io_error_kind() == Some(io::ErrorKind::FileTooLarge) {
-            FileIssue::TooLarge
-        } else { FileIssue::Invalid })?;
-        Ok(out.0)
+        let bytes = serde_json::to_vec_pretty(self).map_err(|_| FileIssue::Invalid)?;
+        if bytes.len() > MAX_JSON_BYTES { Err(FileIssue::TooLarge) } else { Ok(bytes) }
     }
 
     fn index(&self, series: Series) -> Result<usize, usize> { self.groups.binary_search_by_key(&series, |g| g.series) }
