@@ -191,7 +191,7 @@ fn seed() -> u32 {
     unsafe { skyline::nn::os::GetSystemTick() as u32 }
 }
 
-/// Start (the menu worker, `practice::start`; an atomic only).
+/// Explicit Start on the menu worker: load settings and reserve the capture. FILES may wait for IniWriter.
 pub(crate) fn prepare_eggs() {
     let settings = hitbox_choice::latch_eggs();
     let ready = crate::runtime::ui::worker::menu_session().and_then(|owner| settings?.read(owner));
@@ -1830,7 +1830,7 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     }
     let _scope = HookScope::enter_hook(HookId::HitboxOrbs);
     if late.is_none() {
-        owner.eggs(|| { if let Some(mut s) = RUN.try_lock() { s.run.see(active, || view()); } });
+        owner.eggs(|| RUN.lock().run.see(active, || view()));
     }
     let board = match (&late, scene) {
         (Some(late), Some(scene)) => Some(late_sample(scene, late.plan.frame)?),

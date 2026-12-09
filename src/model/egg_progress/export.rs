@@ -13,7 +13,7 @@ impl Export<'_> {
     fn targets(&self, mut visit: impl FnMut(CsvRow<'_>) -> io::Result<()>) -> io::Result<u32> {
         let start = self.end.start;
         let mut n = 0;
-        for &target in self.end.batch.rows() {
+        for (i, &target) in self.end.batch.rows().iter().enumerate() {
             let Some((hitbox, number)) = target.hitbox(self.choices) else { continue; };
             let series = Series { fighter: start.fighter, rule: start.rule, hitbox };
             if !series.csv_valid(target.incomplete) || usize::from(target.cell) >= CELLS { continue; }
@@ -22,7 +22,7 @@ impl Export<'_> {
                 Hitbox::Trace(_) => match target.choice_index().and_then(|i| self.captions.get(i)) { Some(name) => name.as_str(), None => continue },
             };
             n += 1;
-            visit(CsvRow { session: self.session, target: n, date: start.date, series, number, cell: target.cell,
+            visit(CsvRow { session: self.session, target: i as u32 + 1, date: start.date, series, number, cell: target.cell,
                 sample: target.sample(), incomplete: target.incomplete, accuracy: !target.incomplete && start.accuracy && start.rule != super::Rule::Any,
                 truncated: self.end.batch.truncated(), omitted: self.end.batch.omitted(), name })?;
         }

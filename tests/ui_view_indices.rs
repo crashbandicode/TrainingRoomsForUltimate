@@ -1035,5 +1035,5 @@ fn a_still_running_egg_only_observes_the_owning_layout() {
         assert_eq!(reads, expected, "view read in {game:?}, active {active}");
     }
     assert!(include_str!("../src/runtime/features/hitbox.rs")
-        .contains("owner.eggs(|| { if let Some(mut s) = RUN.try_lock() { s.run.see(active, || view()); } })"));
+        .contains("owner.eggs(|| RUN.lock().run.see(active, || view()))"));
 }

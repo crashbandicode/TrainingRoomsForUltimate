@@ -90,30 +90,31 @@ impl Transaction {
         store::with_file_errors(|| self.write_inner(dir, end, owns))
     }
 
-    // Claim an unused destination without any exists/rename overwrite race. Only unlink the bad
-    // history after the entire copy is synced. On any failure the original is still available.
+    // Only IniWriter names backups. A scene hold can interrupt the private staging file;
+    // the original remains in place until a complete, synced copy has its permanent name.
     fn preserve(&mut self, path: &Path, mut file: File, allowed: &dyn Fn() -> bool) -> Result<u64, SaveIssue> {
         file.rewind().map_err(SaveIssue::csv)?;
         let last = history::tail_session(BufReader::new(&file)).map_err(SaveIssue::csv)?;
         file.rewind().map_err(SaveIssue::csv)?;
         let base = path.file_name().and_then(|s| s.to_str()).ok_or(SaveIssue::Csv(io::ErrorKind::InvalidInput))?;
+        if !allowed() { return Err(SaveIssue::Hold); }
+        let tmp = store::with_suffix(path, ".recovery.tmp");
+        let mut copy = File::create(&tmp).map_err(SaveIssue::csv)?;
+        let mut buf = [0u8; 8192];
+        loop {
+            use std::io::Read;
+            let n = file.read(&mut buf).map_err(SaveIssue::csv)?; if n == 0 { break; }
+            if !allowed() { return Err(SaveIssue::Hold); }
+            copy.write_all(&buf[..n]).map_err(SaveIssue::csv)?;
+        }
+        if !allowed() { return Err(SaveIssue::Hold); }
+        copy.sync_all().map_err(SaveIssue::csv)?; drop(copy); drop(file);
         for i in 1..=u64::MAX {
             if !allowed() { return Err(SaveIssue::Hold); }
             let name = format!("{base}.unreadable-{i}");
             let dest = path.with_file_name(&name);
-            let mut copy = match OpenOptions::new().write(true).create_new(true).open(&dest) {
-                Ok(f) => f, Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue, Err(e) => return Err(SaveIssue::csv(e)),
-            };
-            // Keep reads and writes bounded and recheck between chunks of a large history.
-            let mut buf = [0u8; 8192];
-            loop {
-                use std::io::Read;
-                let n = file.read(&mut buf).map_err(SaveIssue::csv)?; if n == 0 { break; }
-                if !allowed() { return Err(SaveIssue::Hold); }
-                copy.write_all(&buf[..n]).map_err(SaveIssue::csv)?;
-            }
-            if !allowed() { return Err(SaveIssue::Hold); }
-            copy.sync_all().map_err(SaveIssue::csv)?; drop(copy); drop(file);
+            if dest.try_exists().map_err(SaveIssue::csv)? { continue; }
+            fs::rename(&tmp, &dest).map_err(SaveIssue::csv)?;
             if !allowed() { return Err(SaveIssue::Hold); }
             fs::remove_file(path).map_err(SaveIssue::csv)?;
             self.preserved_csv = Some(name); self.save.recovered();

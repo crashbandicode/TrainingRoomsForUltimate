@@ -97,6 +97,7 @@ impl Play {
 }
 
 impl Writer {
+    pub fn idle(&self) -> bool { self.transfer.writing.load(Ordering::Acquire) == 0 }
     /// Only the file worker calls this. `false` from write retains this exact session at the head
     /// for retry. Practice ownership admits capture; a separate write window admits sealed ends.
     pub fn service(&mut self, admitted: bool, write: impl FnOnce(&Ended) -> bool) -> bool {

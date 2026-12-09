@@ -162,9 +162,12 @@ fn repair_csv_preserves_torn_tail_and_never_reuses_backup() {
     let root = crate::test_scratch::Scratch::new("eggs-repair-csv");
     let path = root.join("6.csv");
     let mut old = Vec::new(); header(&mut old).unwrap(); empty_session(&mut old, 40, None, 6, Rule::Any, 0).unwrap();
-    old.extend_from_slice(b"41,1,,6,any,any,,low_left,60,1,0,,,0,0,\"tor");
+    old.extend_from_slice(b"41,1,,6,any,any,,low_left,60,1,0,,,0,0,\"tor"); old.extend_from_slice(&[b'x'; 8500]);
     fs::write(&path, &old).unwrap(); fs::write(root.join("6.csv.unreadable-1"), b"older").unwrap();
     let end = any_end();
+    let tmp = root.join("6.csv.recovery.tmp");
+    assert_eq!(files::Transaction::default().write(&root, &end, || tmp.metadata().map_or(true, |m| m.len()==0)), Err(save::SaveIssue::Hold));
+    assert_eq!(fs::read(&path).unwrap(), old); assert!(!root.join("6.csv.unreadable-2").exists());
     files::Transaction::default().write(&root, &end, || true).unwrap();
     assert_eq!(fs::read(root.join("6.csv.unreadable-1")).unwrap(), b"older");
     assert_eq!(fs::read(root.join("6.csv.unreadable-2")).unwrap(), old);
@@ -177,7 +180,7 @@ fn repair_export_skips_bad_rows_without_losing_good_rows_or_inventing_accuracy()
     for c in [11, 4] { end.batch.record(TargetRow::new(c, HitIndex::Any, Sample { frames: 10, expired: false, wrong: 0 })); }
     let export = export::Export { session: 1, end: &end, choices: &[], captions: &[] };
     let mut out = Vec::new(); header(&mut out).unwrap(); assert_eq!(export.append(&mut out).unwrap(), 1);
-    let mut count = 0; scan(out.as_slice(), |r| { count += 1; assert_eq!((r.target,r.cell,r.accuracy), (1,4,false)); Ok(()) }).unwrap();
+    let mut count = 0; scan(out.as_slice(), |r| { count += 1; assert_eq!((r.target,r.cell,r.accuracy), (2,4,false)); Ok(()) }).unwrap();
     assert_eq!(count, 1);
 }
 
@@ -187,9 +190,9 @@ fn repair_sealed_end_survives_a_closed_write_window() {
     let (mut play, mut writer) = sessions::reserve().unwrap();
     play.begin(s, Some(s.owner), true); play.end(Some(s.owner)); play.discard();
     assert!(!writer.service(false, |_| panic!("online write")));
-    assert!(play.has_ends());
+    assert!(play.has_ends() && !writer.idle());
     assert!(writer.service(true, |e| e.start == s));
-    assert!(!play.has_ends());
+    assert!(!play.has_ends() && writer.idle());
 }
 
 #[test]

@@ -89,9 +89,10 @@ fn reap_parked(writer: &mut Option<sessions::Writer>) {
         if scene::PRACTICE.current().is_some_and(|s| s.serial() == owner) { return; }
         if owner != 0 { SETTINGS.post(None); POST_OWNER.store(0, Ordering::Release); }
     }
-    if let Some(p) = take_parked() {
-        if p.play.has_ends() { park_capture(&mut Some(p)); }
-        else { *writer = None; POOL.store(false, Ordering::Release); }
+    // Observe the park before testing the writer: Stop publishes its end first. A busy endpoint
+    // stays available to Start. FILES serializes new settings posts with this idle-only retirement.
+    if !PARKED.load(Ordering::Acquire).is_null() && writer.as_ref().is_some_and(sessions::Writer::idle) && take_parked().is_some() {
+        *writer = None; POOL.store(false, Ordering::Release);
     }
 }
 
@@ -184,7 +185,7 @@ impl FileWorker {
         if !POOL.load(Ordering::Acquire) { return; }
         let mut slot = FILES.lock();
         reap_parked(&mut slot);
-        if REARM.swap(false, Ordering::AcqRel) && self.retry.parked { self.retry.rearm(); ENDS.store(true, Ordering::Release); }
+        if REARM.swap(false, Ordering::AcqRel) && self.retry.parked { self.retry.rearm(); self.warned = false; ENDS.store(true, Ordering::Release); }
         if self.retry.parked || !ENDS.swap(false, Ordering::AcqRel) { return; }
         let Some(w) = slot.as_mut() else { return; };
         let admitted = write_window();

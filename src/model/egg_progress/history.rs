@@ -260,8 +260,8 @@ fn scan_csv(r: &mut dyn BufRead, visit: &mut dyn FnMut(CsvRow<'_>) -> io::Result
                                 || fields.bytes[5..13].iter().any(|b| !b.is_empty()) || fields.flag(13)? || !fields.bytes[15].is_empty() { return Err(invalid()); }
                         } else {
                             let row = fields.row()?;
-                            index += 1;
-                            if row.target != index || index as usize > MAX_TARGETS { return Err(invalid()); }
+                            if row.target <= index || row.target as usize > MAX_TARGETS { return Err(invalid()); }
+                            index = row.target;
                             visit(row)?;
                         }
                     }

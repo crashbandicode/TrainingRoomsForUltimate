@@ -17,7 +17,7 @@ Import UTF-8 CSV with quoted fields: a caption can contain commas, quotes or new
 
 | Column | Use |
 |---|---|
-| `session`, `target` | Session number and target index; exclude metadata rows (`target=0`). |
+| `session`, `target` | Session number and capture index. Skipped rows leave gaps; exclude metadata rows (`target=0`). |
 | `start_utc_epoch_s` | Unix seconds at Start; blank if the clock failed. Resets reuse it. Sort by `session`. |
 | `fighter`, `rule` | Local P1 kind and effective rule: `any`, `selected` or `quiz`. |
 | `hitbox` | `any`, `unassigned` or `issuer:motion:slot:part:line:ordinal`; motion and line are hexadecimal. |
@@ -64,7 +64,8 @@ Finished runs stay in memory while waiting to save.
 | What happened | What to do |
 |---|---|
 | Invalid JSON or over 1 MiB | Play continues with even shares and CSV saves; repair the preserved original. |
+| Card busy reading JSON | The CSV saves, but that session adds no scores to the book. |
 | Torn or edited CSV | Original: `<fighter>.csv.unreadable-<n>`. Numbering continues after the last readable session, otherwise at 1. |
 | Card full or busy | After three busy retries or a permanent error, fix the card and press Start. |
-| Left practice | Finished saves wait through online matches. Quitting the software loses any still pending. |
+| Left practice | Saves resume in practice or an ordinary local match, never online. Quitting loses pending saves. |
 | Two saves pending at reset | This run stays playable but untracked. Start again after a save completes. |
