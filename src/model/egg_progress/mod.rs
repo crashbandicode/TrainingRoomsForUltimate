@@ -1,6 +1,5 @@
 //! End-of-run Eggs-ercise data. Only compact, worker-reserved target rows are mutated during play.
 use super::{hitbox_choice::{CoursePrecision, CourseSelection}, trace_hit::TraceKey};
-use serde::{Deserialize, Serialize};
 
 pub mod adaptive;
 pub mod browse;
@@ -21,8 +20,7 @@ pub const ADAPT_TO: &str = "eggsercise_adapt_to";
 pub const CELL_NAMES: [&str; CELLS] = ["low_left", "low_middle", "low_right", "mid_left", "mid_middle", "mid_right",
     "high_left", "high_middle", "high_right", "off_left", "off_right"];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rule { Any, Selected, Quiz }
 
 impl Rule {
@@ -39,15 +37,14 @@ pub struct Settings { pub definition: CoursePrecision, pub captions: Vec<String>
 #[derive(Clone, Copy)]
 pub struct Grade { pub serial: u32, pub wrong: u32, pub requested: Option<u32>, pub winner: Option<u32> }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Hitbox { Any, Unassigned, Trace(TraceKey) }
 
 impl Hitbox {
     pub fn trace(key: TraceKey) -> Self { Self::Trace(key.selection()) }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct Series { pub fighter: i32, pub rule: Rule, pub hitbox: Hitbox }
 
 impl Series {

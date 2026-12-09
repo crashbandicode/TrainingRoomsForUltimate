@@ -257,13 +257,14 @@ fn csv_and_adaptive_use_the_same_latched_winners_and_expiries() {
     let mut legal = [false; CELLS]; legal[2] = true; legal[6] = true;
     let mut raw: serde_json::Value = serde_json::from_slice(&b.encode().unwrap()).unwrap();
     // Give each selected identity the opposite forced cell; an expiry group is not a choice.
-    let mut g = raw["groups"].as_array().unwrap().iter().find(|g| g["series"]["hitbox"].get("trace").is_some()).unwrap().clone();
-    let g2 = raw["groups"].as_array_mut().unwrap().iter_mut().find(|g| g["series"]["hitbox"].get("trace").is_some()).unwrap();
+    let series = |i: usize, rule| Series { fighter: 6, rule, hitbox: Hitbox::trace(choices[i].key) };
+    let mut g = raw["groups"].as_array().unwrap().iter().find(|g| g["series"] == series(1, Rule::Selected).to_string()).unwrap().clone();
+    let g2 = raw["groups"].as_array_mut().unwrap().iter_mut().find(|g| g["series"] == series(1, Rule::Selected).to_string()).unwrap();
     g2["cells"] = serde_json::json!({"low_right":{"weight":0}, "high_left":{"weight":1}});
-    g["series"]["hitbox"] = serde_json::json!(Hitbox::trace(choices[0].key));
+    g["series"] = serde_json::json!(series(0, Rule::Selected));
     g["cells"] = serde_json::json!({"low_right":{"weight":1}, "high_left":{"weight":0}});
     raw["groups"].as_array_mut().unwrap().push(g);
-    let mut quiz = raw["groups"].as_array().unwrap().last().unwrap().clone(); quiz["series"]["rule"] = "quiz".into();
+    let mut quiz = raw["groups"].as_array().unwrap().last().unwrap().clone(); quiz["series"] = serde_json::json!(series(0, Rule::Quiz));
     raw["groups"].as_array_mut().unwrap().push(quiz);
     let b = Book::decode(&serde_json::to_vec(&raw).unwrap()).unwrap();
     let d = b.lottery(6, &r, None, View::Speed, legal).unwrap(); assert_eq!((d.shares[2], d.shares[6]), (0.5, 0.5));

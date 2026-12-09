@@ -93,6 +93,28 @@ pub fn header(w: &mut impl Write) -> io::Result<()> { writeln!(w, "{}\r", COLUMN
 
 impl Rule {
     fn tag(self) -> &'static str { match self { Self::Any => "any", Self::Selected => "selected", Self::Quiz => "quiz" } }
+    fn parse_tag(tag: &str) -> Option<Self> { match tag { "any" => Some(Self::Any), "selected" => Some(Self::Selected), "quiz" => Some(Self::Quiz), _ => None } }
+}
+
+// A JSON key is the three CSV identity fields, in CSV order. The lottery uses typed keys and
+// never formats or allocates one in simulation.
+impl fmt::Display for Series {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{},{},{}", self.fighter, self.rule.tag(), self.hitbox) }
+}
+
+impl serde::Serialize for Series {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> { s.collect_str(self) }
+}
+impl<'de> serde::Deserialize<'de> for Series {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = <String as serde::Deserialize>::deserialize(d)?;
+        let parse = || {
+            let mut key = text.splitn(3, ',');
+            let s = Self { fighter: key.next()?.parse().ok()?, rule: Rule::parse_tag(key.next()?)?, hitbox: key.next()?.parse().ok()? };
+            s.valid().then_some(s)
+        };
+        parse().ok_or_else(|| serde::de::Error::custom("invalid series key"))
+    }
 }
 
 /// With no exportable targets a single metadata record carries the date and the actual omission
@@ -164,7 +186,7 @@ impl Fields {
             if !self.bytes[11].is_empty() || !self.bytes[12].is_empty() { return Err(invalid()); }
             0
         };
-        let rule = match self.text(4)? { "any" => Rule::Any, "selected" => Rule::Selected, "quiz" => Rule::Quiz, _ => return Err(invalid()) };
+        let rule = Rule::parse_tag(self.text(4)?).ok_or_else(invalid)?;
         let series = Series { fighter: self.parse(3)?, rule, hitbox: self.parse(5)? };
         if !series.valid() { return Err(invalid()); }
         let name = self.text(7)?;
