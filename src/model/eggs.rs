@@ -295,6 +295,10 @@ pub enum TargetEvent {
 type Point = [f32; 2];
 type Rect = [Point; 2];
 
+#[path = "eggs/placement.rs"]
+mod placement;
+use placement::{Birth, Places};
+
 /// A finished target, retained across same-pass replacement. Offstage recovery changes the game's
 /// score later; it never changes a hit into a timed expiry or adds landing frames to the latency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -331,6 +335,22 @@ pub type Clearance<'a> = dyn Fn(&Zone, Side, Point, Point) -> bool + 'a;
 type DiscContact<'a> = dyn FnMut(u32, Point) -> Option<(bool, Option<f32>)> + 'a;
 const NO_HULL: &Clearance<'_> = &|_, _, _, _| false;
 
+/// One scoring workspace receives contact and birth in their actual order, including same-pass
+/// replacement. `before_birth` can snapshot the old attribution before dealing the new serial.
+pub trait TargetDriver {
+    fn disc_contact(&mut self, serial: u32, at: Point) -> Option<(bool, Option<f32>)>;
+    fn before_birth(&mut self, _serial: u32, _completed: Option<ProgressTarget>) {}
+    fn choose(&mut self, legal: [bool; super::egg_progress::CELLS], unit: f64) -> Option<usize> {
+        let n = legal.iter().filter(|&&b| b).count();
+        legal.iter().enumerate().filter(|(_, ok)| **ok).nth((unit * n as f64) as usize).map(|(i, _)| i)
+    }
+}
+
+struct Ordinary<'a>(&'a mut DiscContact<'a>);
+impl TargetDriver for Ordinary<'_> {
+    fn disc_contact(&mut self, serial: u32, at: Point) -> Option<(bool, Option<f32>)> { (self.0)(serial, at) }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Motion {
     flight: Option<Flight>,
@@ -341,7 +361,7 @@ struct Motion {
 }
 
 impl Motion {
-    fn new(path: Option<Path>, anchor: Point, bounds: Rect, side: Option<Side>, right: bool) -> Self {
+    fn fit(path: Option<Path>, bounds: Rect, right: bool) -> (f32, Rect) {
         let envelope = path.map_or([[0.0; 2]; 2], |path| {
             let [mut low, mut high] = path.envelope();
             if !right {
@@ -356,11 +376,14 @@ impl Motion {
                 scale = scale.min((bounds[1][axis] - bounds[0][axis]) / span);
             }
         }
-        let at = core::array::from_fn(|axis| {
-            let lo = bounds[0][axis] - scale * envelope[0][axis];
-            let hi = bounds[1][axis] - scale * envelope[1][axis];
-            anchor[axis].clamp(lo, hi.max(lo))
-        });
+        let lo: Point = core::array::from_fn(|i| bounds[0][i] - scale * envelope[0][i]);
+        let hi = core::array::from_fn(|i| (bounds[1][i] - scale * envelope[1][i]).max(lo[i]));
+        (scale, [lo, hi])
+    }
+
+    fn new(path: Option<Path>, anchor: Point, bounds: Rect, side: Option<Side>, right: bool) -> Self {
+        let (scale, [lo, hi]) = Self::fit(path, bounds, right);
+        let at = core::array::from_fn(|i| anchor[i].clamp(lo[i], hi[i]));
         Self { flight: path.map(|path| Flight::new(path, right)), at, scale, bounds, side }
     }
 }
@@ -852,16 +875,19 @@ impl Run {
     /// all fall short, it uses the try that falls least short (a random spot, never a fixed side).
     /// Screen bounds are usable on the first draw after Start. A fighter reset waits for its camera glide before
     /// using screen bounds. Complete Whole stage bounds are in world coordinates.
-    fn spawn(&mut self, last: Option<Point>, clear: &Clearance<'_>) -> Option<()> {
+    fn spawn_driven(&mut self, last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver) -> Option<()> {
+        if self.track_progress { driver.before_birth(self.serial.wrapping_add(1), self.completed); }
         let area = if let Some(area) = self.area {
             area
         } else {
-            let area = self.pick(self.available_areas());
+            let available = self.available_areas();
+            let area = self.pick(if self.adaptive && available & 3 != 0 { available & 3 } else { available });
             self.area = Some(area);
             self.path = (self.paths != 0).then(|| self.pick(self.paths)).and_then(Path::from_index);
             area
         };
         if area == OFF_STAGE {
+            if self.adaptive { return self.adaptive_offstage(last, clear, driver); }
             return self.spawn_offstage(last, clear);
         }
         let View(s, o, range, vertical) = self.view.filter(|_| !self.pending)?;
@@ -940,6 +966,16 @@ impl Run {
             let [from, to] = path.envelope();
             (0..2).all(|i| bounds[1][i] - bounds[0][i] >= [2.0 * RADIUS, 0.0][usize::from(from[i] == to[i])]).then_some(bounds)
         };
+        if self.adaptive {
+            let mut places = Places::new();
+            let geometry = placement::Onstage { spans, grid: spawn_bounds(spans, top), top, last, body, spacing, lift,
+                path: self.path, speed };
+            geometry.populate(&mut places, fit, &mut self.rng);
+            if self.available_areas() & (1 << OFF_STAGE) != 0 {
+                self.offstage_places(last, clear, &mut places);
+            }
+            return self.take_place(places, driver, top);
+        }
         let mut random = || {
             self.rng = 1_013_904_223u32.wrapping_add(self.rng.wrapping_mul(1_664_525));
             (self.rng >> 8) as f32 / (1u32 << 24) as f32
@@ -997,15 +1033,20 @@ impl Run {
     fn spawn_offstage(&mut self, last: Option<Point>, clear: &Clearance<'_>) -> Option<()> {
         let zone = self.zone?;
         let first_right = self.next_random() >> 31 == 0;
-        let body = [self.p1[0], self.p1[1] + BODY];
         let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
+        let sides = if first_right { [Side::Right, Side::Left] } else { [Side::Left, Side::Right] };
+        let motion = sides.into_iter().find_map(|s| self.offstage_candidate(zone, s, last, clear))?;
+        let vx = [DRIFT_SPEED, -DRIFT_SPEED][usize::from(first_right)] * speed;
+        self.install_offstage(motion, vx);
+        Some(())
+    }
+
+    fn offstage_candidate(&mut self, zone: Zone, side: Side, last: Option<Point>, clear: &Clearance<'_>) -> Option<Motion> {
+        let body = [self.p1[0], self.p1[1] + BODY];
+        let bounds = zone.rect(side)?;
+        if (0..2).any(|axis| bounds[1][axis] < bounds[0][axis]) { return None; }
         let mut best = None;
         let mut penalty = f32::INFINITY;
-        for side in if first_right { [Side::Right, Side::Left] } else { [Side::Left, Side::Right] } {
-            let Some(bounds) = zone.rect(side) else { continue };
-            if (0..2).any(|axis| bounds[1][axis] < bounds[0][axis]) {
-                continue;
-            }
             for _ in 0..32 {
                 let anchor = core::array::from_fn(|axis| {
                     let t = (self.next_random() >> 8) as f32 / (1u32 << 24) as f32;
@@ -1037,20 +1078,56 @@ impl Run {
                     break;
                 }
             }
-            if best.is_some() {
-                break;
-            }
-        }
-        let motion = best?;
+        best
+    }
+
+    fn install_offstage(&mut self, motion: Motion, vx: f32) {
+        self.area = Some(OFF_STAGE);
+        let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
         let g = GRAVITY * speed * speed;
         let room = motion.bounds[1][1] - motion.at[1];
         let launch = (LAUNCH * speed).min((2.0 * g * room.max(0.0)).sqrt());
-        let vx = [DRIFT_SPEED, -DRIFT_SPEED][usize::from(first_right)] * speed;
         (self.egg, self.age, self.fly, self.perch) = (Some(motion.at), 0, [launch, vx, g], true);
         self.motion = Some(motion);
         if self.track_progress {
             self.spawn_cell = super::egg_progress::cell_of(motion.bounds, motion.at, motion.side);
         }
+        self.serial = self.serial.wrapping_add(1);
+        self.clock_started = true;
+    }
+
+    fn offstage_places(&mut self, last: Option<Point>, clear: &Clearance<'_>, places: &mut Places) {
+        let Some(zone) = self.zone else { return };
+        for side in [Side::Left, Side::Right] {
+            if let Some(m) = self.offstage_candidate(zone, side, last, clear) {
+                let vx = [DRIFT_SPEED, -DRIFT_SPEED][(self.next_random() >> 31) as usize] * SPEEDS[usize::from(self.rows[2].min(FAST))];
+                places.offer(9 + side as usize, Birth { disc: m.at, motion: Some(m), perch: true, vx }, 0.0, 0);
+            }
+        }
+    }
+
+    fn adaptive_offstage(&mut self, last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver) -> Option<()> {
+        let mut places = Places::new();
+        self.offstage_places(last, clear, &mut places);
+        self.take_place(places, driver, self.ground)
+    }
+
+    fn take_place(&mut self, places: Places, driver: &mut dyn TargetDriver, top: f32) -> Option<()> {
+        let legal = places.legal();
+        if !legal.iter().any(|&ok| ok) { return None; }
+        let unit = f64::from(self.next_random()) / (f64::from(u32::MAX) + 1.0);
+        let cell = driver.choose(legal, unit)?;
+        let birth = places.get(cell)?;
+        if let Some(m) = birth.motion.filter(|m| m.side.is_some()) { self.install_offstage(m, birth.vx); return Some(()); }
+        let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
+        let g = GRAVITY * speed * speed;
+        let launch = (LAUNCH * speed).min((2.0 * g * (top - birth.disc[1]).max(0.0)).sqrt());
+        let lift = if self.rows[3] == CPU { -RADIUS } else { 0.0 };
+        self.egg = Some([birth.disc[0], birth.disc[1] + lift]);
+        self.motion = birth.motion;
+        if self.motion.is_none() { self.path = None; }
+        (self.age, self.fly, self.perch) = (0, [launch, birth.vx, g], birth.perch);
+        self.spawn_cell = Some(cell as u8);
         self.serial = self.serial.wrapping_add(1);
         self.clock_started = true;
         Some(())
@@ -1161,13 +1238,13 @@ impl Run {
         mut contact: impl FnMut(u32, Point) -> Option<(bool, Option<f32>)>,
         clear: &Clearance<'_>,
     ) -> (Option<u16>, Option<f32>) {
-        self.advance(pass, &mut contact, clear)
+        self.pass_driven(pass, &mut Ordinary(&mut contact), clear)
     }
 
-    fn advance(
+    pub fn pass_driven(
         &mut self,
         Pass { tick, y, air, kind, .. }: Pass<'_>,
-        contact: &mut DiscContact<'_>,
+        driver: &mut dyn TargetDriver,
         clear: &Clearance<'_>,
     ) -> (Option<u16>, Option<f32>) {
         // The break animations run on the clock's ticks (pause freezes them); an ended run only finishes them.
@@ -1185,13 +1262,13 @@ impl Run {
             if tick {
                 if let Some(last) = self.resolve_hit() {
                     if !self.ended() {
-                        self.spawn(Some(last), clear);
+                        self.spawn_driven(Some(last), clear, driver);
                     }
                 }
             }
         } else if self.egg.is_none() {
             self.ground = y;
-            self.spawn(None, clear);
+            self.spawn_driven(None, clear, driver);
         }
 
         // The pass closing a CPU target's last hit still writes the end notice.
@@ -1200,13 +1277,13 @@ impl Run {
         if !recovering {
             if let Some(egg) = self.egg_at() {
                 let disc = self.rows[3] == DISC;
-                if let Some((melee, grade)) = disc.then(|| contact(self.serial, egg)).flatten() {
+                if let Some((melee, grade)) = disc.then(|| driver.disc_contact(self.serial, egg)).flatten() {
                     self.bursts = [Some((egg, 0)), self.bursts[0]];
                     self.contact(egg, melee, self.recovery);
                     depth = grade;
                     if self.event == TargetEvent::Hit {
                         self.empty_target();
-                        self.spawn(Some(egg), clear);
+                        self.spawn_driven(Some(egg), clear, driver);
                     }
                 }
                 if self.egg.is_some() && self.cpu < 3 {
@@ -1219,7 +1296,7 @@ impl Run {
                     self.complete(true);
                     self.event = TargetEvent::Miss;
                     self.empty_target();
-                    self.spawn(Some(egg), clear);
+                    self.spawn_driven(Some(egg), clear, driver);
                 }
             }
         }
@@ -1291,6 +1368,11 @@ impl Run {
         recovery_at_contact: impl FnOnce() -> Recovery,
         qualifies: impl FnOnce(u32) -> bool,
     ) -> Option<(Point, Put)> {
+        self.cpu_pass_driven(damage, stopped, clear, recovery_at_contact, qualifies, &mut Ordinary(&mut |_, _| None))
+    }
+
+    pub fn cpu_pass_driven(&mut self, damage: f32, stopped: bool, clear: &Clearance<'_>, recovery_at_contact: impl FnOnce() -> Recovery,
+        qualifies: impl FnOnce(u32) -> bool, driver: &mut dyn TargetDriver) -> Option<(Point, Put)> {
         self.event = TargetEvent::None;
         self.egg.filter(|_| self.cpu_target() && !self.ended())?;
         let damaged = damage > 0.0;
@@ -1303,17 +1385,17 @@ impl Run {
             }
             return None;
         }
-        self.place_cpu(damaged, stopped, clear)
+        self.place_cpu(damaged, stopped, clear, driver)
     }
 
-    fn place_cpu(&mut self, damaged: bool, stopped: bool, clear: &Clearance<'_>) -> Option<(Point, Put)> {
+    fn place_cpu(&mut self, damaged: bool, stopped: bool, clear: &Clearance<'_>, driver: &mut dyn TargetDriver) -> Option<(Point, Put)> {
         let fresh = match (self.cpu, damaged) {
             (3 | 4, _) if stopped => return None,
             (3, _) => {
                 // The next target, `MIN_GAP` from where this one was hit.
                 let last = self.egg_at();
                 self.empty_target();
-                self.spawn(last, clear);
+                self.spawn_driven(last, clear, driver);
                 true
             }
             _ if self.expired() => {
@@ -1321,7 +1403,7 @@ impl Run {
                 self.complete(true);
                 self.event = TargetEvent::Miss;
                 self.empty_target();
-                self.spawn(last, clear);
+                self.spawn_driven(last, clear, driver);
                 true
             }
             (0 | 4, _) | (1, true) => true,
