@@ -1151,7 +1151,7 @@ impl Menu {
 
     /// Persisted option to display position; a game mode's stored Off reads as its first mode.
     fn dropdown_choice(&self, row: usize) -> Option<usize> {
-        if ROWS[row].id == super::egg_progress::ADAPT_TO && !self.egg_rules.options.counters { return Some(0); }
+        if ROWS[row].id == super::egg_progress::ADAPT_TO && !self.egg_rules.counts_egg_accuracy() { return Some(0); }
         let index = self.get(ROWS[row].id).iter().position(|v| *v != 0)?;
         let index = index.saturating_sub(retired(ROWS[row].id));
         (index < self.option_count(row)).then_some(index)
@@ -1188,7 +1188,7 @@ impl Menu {
 
     /// The number of options of a list-like row.
     pub fn option_count(&self, row: usize) -> usize {
-        if ROWS[row].id == super::egg_progress::ADAPT_TO && !self.egg_rules.options.counters { return 1; }
+        if ROWS[row].id == super::egg_progress::ADAPT_TO && !self.egg_rules.counts_egg_accuracy() { return 1; }
         match ROWS[row].control {
             Control::Dropdown(labels) | Control::MultiSelect(labels) => labels.len(),
             Control::YesNoRandom => 3,

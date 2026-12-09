@@ -74,7 +74,7 @@ pub(super) fn latch_eggs() -> Option<crate::model::egg_progress::Settings> {
     RESTRICTED.store(!live.definition.required_hits().is_empty(), Ordering::Release);
     editing.progress[0].then(|| crate::model::egg_progress::Settings {
         definition: editing.definition.clone(), captions: editing.captions.iter().map(Text::string_lossy).collect(),
-        adaptive: editing.progress[1], accuracy_view: editing.progress[2] && editing.definition.options.counters,
+        adaptive: editing.progress[1], accuracy_view: editing.progress[2] && editing.definition.counts_egg_accuracy(),
     })
 }
 

@@ -61,6 +61,8 @@ impl CoursePrecision {
         if self.options.any_hit { &[] } else { &self.selections }
     }
 
+    pub(crate) fn counts_egg_accuracy(&self) -> bool { self.options.counters && !self.required_hits().is_empty() }
+
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn remove_selected(&mut self, key: TraceKey) {
         self.selections.retain(|entry| entry.key != key);

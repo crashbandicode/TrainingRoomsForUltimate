@@ -25,7 +25,7 @@ impl Settings {
         let loaded = files::load_book(&dir());
         let preserve_json = loaded.is_err();
         if let Err(issue) = &loaded { note(owner, issue.start_notice()); }
-        let start = Start { owner, fighter: -1, date, accuracy: self.definition.options.counters, rule: Rule::effective(&self.definition) };
+        let start = Start { owner, fighter: -1, date, accuracy: self.definition.counts_egg_accuracy(), rule: Rule::effective(&self.definition) };
         let labels = Arc::new(Labels { rules: self.definition, captions: self.captions, preserve_json });
         Some(Prepared { start, labels, view: if self.accuracy_view { View::Accuracy } else { View::Speed },
             adaptive: self.adaptive, book: loaded.unwrap_or_default() })

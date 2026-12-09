@@ -22,7 +22,7 @@ impl Export<'_> {
                 Hitbox::Trace(_) => self.captions.get(target.choice_index().ok_or_else(invalid)?).ok_or_else(invalid)?.as_str(),
             };
             visit(CsvRow { session: self.session, target: (i + 1) as u32, date: start.date, series, number, cell: target.cell,
-                sample: target.sample(), accuracy: start.accuracy, truncated: self.end.batch.truncated(), omitted: self.end.batch.omitted(), name })?;
+                sample: target.sample(), accuracy: start.accuracy && start.rule != super::Rule::Any, truncated: self.end.batch.truncated(), omitted: self.end.batch.omitted(), name })?;
         }
         Ok(())
     }
