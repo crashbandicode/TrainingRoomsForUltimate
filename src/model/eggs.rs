@@ -295,6 +295,37 @@ pub enum TargetEvent {
 type Point = [f32; 2];
 type Rect = [Point; 2];
 
+/// A finished target, retained across same-pass replacement. Offstage recovery changes the game's
+/// score later; it never changes a hit into a timed expiry or adds landing frames to the latency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgressTarget { pub serial: u32, pub cell: u8, pub frames: u32, pub expired: bool }
+
+type FloorSpan = ([f32; 2], Floor);
+
+fn floor_at([a, b]: Floor, x: f32) -> f32 {
+    a[1] + (b[1] - a[1]) * ((x - a[0]) / (b[0] - a[0]).max(1e-6)).clamp(0.0, 1.0)
+}
+
+/// Bound the centers that the floor/air picker can actually generate. On a slope the maximum
+/// can occur where headroom switches from permitting an airborne spawn to floor-only.
+fn spawn_bounds(spans: &[FloorSpan], top: f32) -> Rect {
+    let mut bounds = [[f32::INFINITY; 2], [f32::NEG_INFINITY; 2]];
+    for &([lo, hi], floor) in spans {
+        let (a, b) = (floor_at(floor, lo), floor_at(floor, hi));
+        let (low, high) = (a.min(b), b.max(a));
+        bounds[0][0] = bounds[0][0].min(lo);
+        bounds[1][0] = bounds[1][0].max(hi);
+        bounds[0][1] = bounds[0][1].min(low + RADIUS);
+        bounds[1][1] = bounds[1][1].max(high + RADIUS);
+        let highest_air_floor = high.min(top - 4.0 * RADIUS);
+        if highest_air_floor >= low {
+            let air = REACH.min(top - highest_air_floor - 2.0 * RADIUS);
+            bounds[1][1] = bounds[1][1].max(highest_air_floor + RADIUS + air);
+        }
+    }
+    bounds
+}
+
 /// The runtime supplies a scoped clearance check against the current stage's actual outline.
 pub type Clearance<'a> = dyn Fn(&Zone, Side, Point, Point) -> bool + 'a;
 type DiscContact<'a> = dyn FnMut(u32, Point) -> Option<(bool, Option<f32>)> + 'a;
@@ -370,6 +401,9 @@ pub struct Run {
     blast: Option<Rect>,
     motion: Option<Motion>,
     event: TargetEvent,
+    track_progress: bool,
+    spawn_cell: Option<u8>,
+    completed: Option<ProgressTarget>,
     /// Eggs broken this run.
     pub score: u32,
     frames: u32,
@@ -426,6 +460,9 @@ impl Run {
         blast: None,
         motion: None,
         event: TargetEvent::None,
+        track_progress: false,
+        spawn_cell: None,
+        completed: None,
         score: 0,
         frames: 0,
         ground: 0.0,
@@ -494,6 +531,18 @@ impl Run {
 
     pub fn event(&self) -> TargetEvent {
         self.event
+    }
+
+    /// Latched at explicit Start after `plan` resets the run.
+    pub fn track_progress(&mut self, enabled: bool) { self.track_progress = enabled; }
+
+    pub fn take_completed(&mut self) -> Option<ProgressTarget> { self.completed.take() }
+
+    fn complete(&mut self, expired: bool) {
+        if let Some(cell) = self.spawn_cell.take() {
+            self.completed = Some(ProgressTarget { serial: self.serial, cell, expired,
+                frames: if expired { u32::from(self.expiry) } else { self.age } });
+        }
     }
 
     pub fn recovering(&self) -> bool {
@@ -594,6 +643,7 @@ impl Run {
     }
 
     fn empty_target(&mut self) {
+        self.spawn_cell = None;
         self.egg = None;
         self.motion = None;
         self.area = None;
@@ -603,6 +653,7 @@ impl Run {
     }
 
     fn contact(&mut self, egg: [f32; 2], melee: bool, recovery: Recovery) {
+        self.complete(false);
         self.melee = melee;
         if self.area == Some(OFF_STAGE) && !matches!(recovery, Recovery::Unchanged | Recovery::Returned) {
             self.event = if recovery == Recovery::Lost {
@@ -744,10 +795,10 @@ impl Run {
     /// does not call this.
     pub fn reset(&mut self, seed: u32) {
         if self.rows[0] != OFF {
-            let settings = (self.areas, self.paths, self.expiry, self.best_group);
+            let settings = (self.areas, self.paths, self.expiry, self.best_group, self.track_progress);
             self.start(self.rows, seed);
             self.still = 0;
-            (self.areas, self.paths, self.expiry, self.best_group) = settings;
+            (self.areas, self.paths, self.expiry, self.best_group, self.track_progress) = settings;
         }
     }
 
@@ -896,7 +947,7 @@ impl Run {
                 fits
             }).unwrap_or(&spans[n - 1]);
             let x = (lo + u).min(hi);
-            let on = a[1] + (b[1] - a[1]) * ((x - a[0]) / (b[0] - a[0]).max(1e-6)).clamp(0.0, 1.0);
+            let on = floor_at([a, b], x);
             // In the air half the time, the disc kept a radius under the screen's top (its launch is lowered to fit below).
             let room = (top - on - 2.0 * RADIUS).max(0.0);
             let air = if room < 2.0 * RADIUS || random() < 0.5 { 0.0 } else { random() * REACH.min(room) };
@@ -926,6 +977,12 @@ impl Run {
             } else {
                 self.path = None;
             }
+        }
+        if self.track_progress {
+            // Keep only the first cell. Moving paths may fit away from the anchor before the
+            // first visible frame. Score that fitted center, not the floor foot or eventual hit.
+            let at = self.motion.map_or(disc, |m| m.at);
+            self.spawn_cell = super::egg_progress::cell_of(spawn_bounds(spans, top), at, None);
         }
         self.serial = self.serial.wrapping_add(1);
         self.clock_started = true;
@@ -986,6 +1043,9 @@ impl Run {
         let vx = [DRIFT_SPEED, -DRIFT_SPEED][usize::from(first_right)] * speed;
         (self.egg, self.age, self.fly, self.perch) = (Some(motion.at), 0, [launch, vx, g], true);
         self.motion = Some(motion);
+        if self.track_progress {
+            self.spawn_cell = super::egg_progress::cell_of(motion.bounds, motion.at, motion.side);
+        }
         self.serial = self.serial.wrapping_add(1);
         self.clock_started = true;
         Some(())
@@ -1151,6 +1211,7 @@ impl Run {
                     }
                 }
                 if disc && self.event == TargetEvent::None && self.expired() {
+                    self.complete(true);
                     self.event = TargetEvent::Miss;
                     self.empty_target();
                     self.spawn(Some(egg), clear);
@@ -1252,6 +1313,7 @@ impl Run {
             }
             _ if self.expired() => {
                 let last = self.egg_at();
+                self.complete(true);
                 self.event = TargetEvent::Miss;
                 self.empty_target();
                 self.spawn(last, clear);

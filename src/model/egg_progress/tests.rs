@@ -35,6 +35,60 @@ fn latency_ends_at_contact_or_expiry() {
 }
 
 #[test]
+fn completion_survives_same_pass_respawn_and_reset_starts_fresh() {
+    use crate::model::eggs as e;
+    let mut run = e::Run::IDLE;
+    run.start([e::FREE, e::ANY, e::NORMAL, e::DISC, e::WHOLE], 19);
+    run.track_progress(true);
+    run.configure(0, 1);
+    let view = e::View([14.0; 2], [0.0; 2], [-70., 70.], Some([-50., 70.]));
+    run.see(true, || Some(view));
+    run.step(true, 0.0, &[], false, 6);
+    let first = run.target_id();
+    let [x, y] = run.egg_at().unwrap();
+    let contact = e::Hit([x,y,0.], [x,y,0.], 4.0, 5.0);
+    run.step(true, 0., &[contact], false, 6);
+    assert_ne!(run.target_id(), first);
+    let row = run.take_completed().unwrap();
+    assert_eq!((row.serial, row.frames, row.expired), (first, 1, false));
+    assert!(run.take_completed().is_none());
+    for _ in 1..60 { run.step(true, 0., &[], false, 6); }
+    let row = run.take_completed().unwrap();
+    assert_eq!((row.serial, row.frames, row.expired), (first + 1, 60, true));
+    run.reset(8);
+    run.see(true, || Some(view));
+    for _ in 0..60 { run.step(true, 0., &[], false, 6); }
+    let restarted = run.take_completed().unwrap();
+    assert_eq!((restarted.serial, restarted.frames, restarted.expired), (1, 60, true));
+}
+
+#[test]
+fn selected_attribution_follows_the_deepest_valid_contact() {
+    use crate::model::{btt_precision::{Attempt, ContactTarget, ScoringFrame, Verdict}, eggs, trace_hit::TraceHit};
+    let mut attempt = Attempt::new(4);
+    attempt.start(0, false, 1, 0, |_| unreachable!());
+    attempt.ensure_target(0, 7, || None);
+    let choices: Vec<_> = [2, 1].map(|n| CourseSelection { number: n, key: key(n, 0) }).into();
+    let course = CoursePrecision { selections: choices, options: Default::default() };
+    let mut frame = ScoringFrame::new(4);
+    for (tick, contacts) in [(1, &[(3, 0.0)][..]), (2, &[(1, 3.9), (2, 0.0), (1, 2.0)][..])] {
+        frame.begin();
+        for &(ordinal, x) in contacts {
+            let hit = TraceHit { key: key(ordinal, 5), object: 10 + ordinal, execution: 1, motion_frame: tick as f32,
+                pill: eggs::Hit([x, 0., 0.], [x, 0., 0.], 1.0, 5.0), rehit: 0, stopped: false };
+            frame.candidate(&attempt, &course, hit, (eggs::ANY, false), [(0, ContactTarget::Disc([0., 0.]))], |_, _, _| {});
+        }
+        frame.observe(&mut attempt, tick, tick, true);
+        let (winner, verdict) = frame.resolve(&mut attempt, 0);
+        if tick == 1 { assert_eq!((verdict, frame.egg_choice()), (Verdict::Wrong, None)); }
+        else { assert_eq!((winner.map(|w| w.0), frame.egg_choice()), (Some(12), Some(0))); }
+    }
+    assert_eq!(attempt.egg_wrong(7), Some(1));
+    attempt.ensure_target(0, 8, || None);
+    assert_eq!((attempt.egg_wrong(7), attempt.egg_wrong(8)), (None, Some(0)));
+}
+
+#[test]
 fn row_limit_saves_the_prefix_and_reports_truncation_once() {
     let mut rows = Batch::prepare().unwrap();
     let entry = TargetRow::new(4, HitIndex::Any, Sample { frames: 123, wrong: 1, expired: false });
@@ -97,6 +151,38 @@ fn adaptive_edits_round_trip_and_bad_input_preserves_bytes() {
     assert_eq!(Book::decode(&serde_json::to_vec(&raw).unwrap()).unwrap_err(), FileIssue::Invalid);
     assert_eq!(Book::decode(&vec![b' '; MAX_JSON_BYTES + 1]).unwrap_err(), FileIssue::TooLarge);
     assert_eq!(Book::decode(b"{broken").unwrap_err(), FileIssue::Invalid);
+}
+
+#[test]
+fn end_write_does_not_duplicate_targets() {
+    use std::io::{self, Write};
+    use super::save::{Append, Save, SaveIssue};
+    struct Disk { bytes: Vec<u8>, room: usize, fail_sync: bool }
+    impl Write for Disk {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let len = self.room.min(bytes.len());
+            self.bytes.extend_from_slice(&bytes[..len]); self.room -= len; Ok(len)
+        }
+        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    }
+    impl Append for Disk {
+        fn begin(&mut self) -> io::Result<u64> { Ok(self.bytes.len() as u64) }
+        fn sync(&mut self) -> io::Result<()> { if self.fail_sync { Err(io::ErrorKind::Other.into()) } else { Ok(()) } }
+        fn rollback(&mut self, original: u64) -> io::Result<()> { self.bytes.truncate(original as usize); Ok(()) }
+    }
+    for (room, fail_sync) in [(0, false), (3, false), (100, true)] {
+        let mut disk = Disk { bytes: b"original\n".to_vec(), room, fail_sync };
+        let mut save = Save::default();
+        let append = |w: &mut std::io::BufWriter<&mut Disk>| w.write_all(b"new row\n");
+        assert_eq!(save.commit(&mut disk, append, Some(|| panic!("CSV not committed"))), Err(SaveIssue::Csv));
+        assert_eq!(disk.bytes, b"original\n");
+        (disk.room, disk.fail_sync) = (100, false);
+        assert_eq!(save.commit(&mut disk, append, Some(|| Err(io::ErrorKind::Other.into()))), Err(SaveIssue::Json));
+        let committed = disk.bytes.clone();
+        assert_eq!(committed, b"original\nnew row\n");
+        assert_eq!(save.commit(&mut disk, |_| panic!("duplicate append"), Some(|| Ok(()))), Ok(()));
+        assert_eq!(disk.bytes, committed);
+    }
 }
 
 #[test]

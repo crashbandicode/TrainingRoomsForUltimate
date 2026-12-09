@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod adaptive;
 pub mod history;
+pub mod save;
 
 /// tr-primary-4 ruling 2026-12-09 17:36Z. Excess targets do not displace earlier ones.
 pub const MAX_TARGETS: usize = 4096;
@@ -105,14 +106,14 @@ impl TargetRow {
     }
 }
 
-pub struct Batch { rows: Vec<TargetRow>, truncated: bool }
+pub struct Batch { rows: Vec<TargetRow>, truncated: bool, omitted_nonlocal: u64 }
 
 impl Batch {
     /// Only the worker calls this, only for a tracked run. Allocation failure is reportable.
     pub fn prepare() -> Result<Self, std::collections::TryReserveError> {
         let mut rows = Vec::new();
         rows.try_reserve_exact(MAX_TARGETS)?;
-        Ok(Self { rows, truncated: false })
+        Ok(Self { rows, truncated: false, omitted_nonlocal: 0 })
     }
     /// `true` exactly once, on the first target omitted. No resize or release on the game thread.
     pub fn record(&mut self, row: TargetRow) -> bool {
@@ -120,6 +121,9 @@ impl Batch {
     }
     pub fn rows(&self) -> &[TargetRow] { &self.rows }
     pub fn truncated(&self) -> bool { self.truncated }
+    pub fn omit_unverified_break(&mut self) { self.omitted_nonlocal = self.omitted_nonlocal.saturating_add(1); }
+    pub fn omitted(&self) -> u64 { self.omitted_nonlocal }
+    pub fn restart(&mut self) { self.rows.clear(); self.truncated = false; self.omitted_nonlocal = 0; }
 }
 
 /// The actual fitted center at birth, never the position at break. Bounds cover reachable floor

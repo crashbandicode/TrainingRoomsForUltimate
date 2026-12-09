@@ -113,6 +113,7 @@ struct Target {
     rule: Option<NumberedRule>,
     serial: Option<u32>,
     flash: Option<u32>,
+    wrong_at_birth: u32,
 }
 
 struct PartState {
@@ -239,7 +240,7 @@ impl Attempt {
     /// number, contact history and feedback. Its replacement starts with a fresh slot.
     pub fn ensure_target(&mut self, index: usize, serial: u32, rule: impl FnOnce() -> Option<NumberedRule>) {
         if !self.is_red(index) || self.targets[index].serial == Some(serial) { return; }
-        self.targets[index] = Target { serial: Some(serial), rule: rule(), flash: None };
+        self.targets[index] = Target { serial: Some(serial), rule: rule(), flash: None, wrong_at_birth: self.summary.wrong };
         let bit = 1 << index;
         self.broken &= !bit;
         for part in &mut self.parts {
@@ -262,6 +263,12 @@ impl Attempt {
     /// eligible hit. Hazards and out-of-range indices have no assignment.
     pub fn requirement(&self, target: usize) -> Option<NumberedRule> {
         self.targets.get(target)?.rule
+    }
+
+    /// Read before dealing for the replacement. A delayed native contact cannot borrow its total.
+    pub fn egg_wrong(&self, serial: u32) -> Option<u32> {
+        let target = self.targets.first()?;
+        (target.serial == Some(serial)).then(|| self.summary.wrong.saturating_sub(target.wrong_at_birth))
     }
 
     pub fn accepts(
@@ -416,6 +423,7 @@ pub struct ScoringFrame {
     active: Vec<ObservedPart>,
     slots: Vec<SlotContacts>,
     best: [Option<(u32, f32)>; MAX],
+    egg_choice: Option<u32>,
     capacity: usize,
     overflow: bool,
 }
@@ -426,6 +434,7 @@ impl ScoringFrame {
             active: Vec::with_capacity(max_parts),
             slots: Vec::with_capacity(max_parts),
             best: [None; MAX],
+            egg_choice: None,
             capacity: max_parts,
             overflow: false,
         }
@@ -435,6 +444,7 @@ impl ScoringFrame {
         self.active.clear();
         self.slots.clear();
         self.best.fill(None);
+        self.egg_choice = None;
         self.overflow = false;
     }
 
@@ -452,13 +462,16 @@ impl ScoringFrame {
         let slot = self.track(part, clock, candidate.rehit);
         if !eggs::counts(breaks_on, aerial, candidate.pill.3) { return; }
         let rules = definition.required_hits();
-        let selected = rules.is_empty() || rules.iter().any(|entry| entry.key.matches(candidate.key));
+        let choice = super::egg_progress::matched_choice(rules, candidate.key);
+        let selected = rules.is_empty() || choice.is_some();
         for (index, target) in targets {
             let depth = target.depth(&candidate);
             let accepted = depth.is_some() && attempt.accepts(index, candidate.key, |_| selected);
             observed(index, depth, accepted);
             if let Some(depth) = depth {
-                self.overlap(index, slot, candidate.object, depth, accepted);
+                if self.overlap(index, slot, candidate.object, depth, accepted) && index == 0 {
+                    self.egg_choice = choice.map(|i| i as u32);
+                }
             }
         }
     }
@@ -508,18 +521,24 @@ impl ScoringFrame {
         object: u32,
         depth: f32,
         approved: bool,
-    ) {
+    ) -> bool {
         let Some(best) = self.best.get_mut(target) else {
-            return;
+            return false;
         };
         if approved {
             if best.is_none_or(|(_, previous)| depth > previous) {
                 *best = Some((object, depth));
+                if target == 0 { self.egg_choice = None; }
+                return true;
             }
         } else if let Some(slot) = slot.and_then(|i| self.slots.get_mut(i)) {
             slot.wrong |= 1 << target;
         }
+        false
     }
+
+    /// The index follows the same winning receipt as object and depth; it is not chosen after a score change.
+    pub fn egg_choice(&self) -> Option<u32> { self.egg_choice }
 
     pub fn observe(&self, attempt: &mut Attempt, tick: u32, sample: u32, complete: bool) {
         attempt.observe_frame(tick, sample, complete && !self.overflow, &self.active);
