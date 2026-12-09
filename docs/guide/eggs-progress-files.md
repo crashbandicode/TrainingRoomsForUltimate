@@ -41,7 +41,7 @@ Import UTF-8 CSV with quoted fields: a caption can contain commas, quotes or new
 
 ## Hand-set spawn weights
 
-In `groups`, find your fighter, rule and hitbox under `series`, then edit `cells`.
+In `groups`, find the CSV identity (for example `"8,any,any"`), then edit its named cells.
 
 | Field or edit | Meaning |
 |---|---|

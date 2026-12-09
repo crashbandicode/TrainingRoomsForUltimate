@@ -1,7 +1,7 @@
 //! Worker-side editable scores and the fixed eleven-cell lottery used by both the map and spawner.
 use super::{CoursePrecision, Hitbox, Rule, Sample, Series, View, CELLS, MAX_JSON_BYTES};
 use serde::{Deserialize, Serialize};
-use std::io::Read;
+use std::{collections::BTreeMap, io::Read};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -74,14 +74,10 @@ named_cells!(low_left, low_middle, low_right, mid_left, mid_middle, mid_right, h
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Group { series: Series, cells: Box<Cells> }
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Book { version: u32, pub limits: Limits, groups: Vec<Group> }
+pub struct Book { version: u32, pub limits: Limits, groups: BTreeMap<Series, Box<Cells>> }
 
 impl Default for Book {
-    fn default() -> Self { Self { version: 1, limits: Limits::default(), groups: Vec::new() } }
+    fn default() -> Self { Self { version: 1, limits: Limits::default(), groups: BTreeMap::new() } }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,11 +108,8 @@ impl Book {
     /// is distinct from a new book: continue on even shares and do not replace the user's file.
     pub fn decode(bytes: &[u8]) -> Result<Self, FileIssue> {
         if bytes.len() > MAX_JSON_BYTES { return Err(FileIssue::TooLarge); }
-        let mut book: Self = serde_json::from_slice(bytes).map_err(|_| FileIssue::Invalid)?;
-        if book.version != 1 || !book.limits.valid() || book.groups.iter().any(|g| !g.series.valid()
-            || g.cells.values().iter().any(|c| !c.valid())) { return Err(FileIssue::Invalid); }
-        book.groups.sort_unstable_by_key(|g| g.series);
-        if book.groups.windows(2).any(|pair| pair[0].series == pair[1].series) { return Err(FileIssue::Invalid); }
+        let book: Self = serde_json::from_slice(bytes).map_err(|_| FileIssue::Invalid)?;
+        if book.version != 1 || !book.limits.valid() || book.groups.values().any(|cells| cells.values().iter().any(|c| !c.valid())) { return Err(FileIssue::Invalid); }
         Ok(book)
     }
 
@@ -126,9 +119,8 @@ impl Book {
         if bytes.len() > MAX_JSON_BYTES { Err(FileIssue::TooLarge) } else { Ok(bytes) }
     }
 
-    fn index(&self, series: Series) -> Result<usize, usize> { self.groups.binary_search_by_key(&series, |g| g.series) }
     pub fn map(&self, series: Series) -> [CellStats; CELLS] {
-        self.index(series).map(|i| self.groups[i].cells.values()).unwrap_or_default()
+        self.groups.get(&series).map(|cells| cells.values()).unwrap_or_default()
     }
 
     /// Only reads the Start snapshot. The game can apply the exact legal-cell mask discovered
@@ -144,10 +136,7 @@ impl Book {
         })
     }
     pub fn record(&mut self, series: Series, cell: u8, sample: Sample, accuracy: bool) {
-        let i = self.index(series).unwrap_or_else(|i| {
-            self.groups.insert(i, Group { series, cells: Box::default() }); i
-        });
-        self.groups[i].cells.at(cell as usize).observe(sample, accuracy, self.limits.alpha);
+        self.groups.entry(series).or_default().at(cell as usize).observe(sample, accuracy, self.limits.alpha);
     }
 }
 

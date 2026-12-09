@@ -196,7 +196,7 @@ fn adaptive_edits_round_trip_and_bad_input_preserves_bytes() {
     b.record(series, 2, Sample { frames: 4, wrong: 2, expired: false }, true);
     b.record(series, 2, Sample { frames: 100, wrong: 0, expired: false }, false);
     let mut raw: serde_json::Value = serde_json::from_slice(&b.encode().unwrap()).unwrap();
-    let stored = &mut raw["groups"][0]["cells"]["low_right"];
+    let stored = &mut raw["groups"][series.to_string()]["low_right"];
     assert_eq!(stored["speed"]["score"], 28.0);
     assert_eq!(stored["accuracy"]["samples"], 1);
     stored["weight"] = serde_json::json!(0);
@@ -258,14 +258,10 @@ fn csv_and_adaptive_use_the_same_latched_winners_and_expiries() {
     let mut raw: serde_json::Value = serde_json::from_slice(&b.encode().unwrap()).unwrap();
     // Give each selected identity the opposite forced cell; an expiry group is not a choice.
     let series = |i: usize, rule| Series { fighter: 6, rule, hitbox: Hitbox::trace(choices[i].key) };
-    let mut g = raw["groups"].as_array().unwrap().iter().find(|g| g["series"] == series(1, Rule::Selected).to_string()).unwrap().clone();
-    let g2 = raw["groups"].as_array_mut().unwrap().iter_mut().find(|g| g["series"] == series(1, Rule::Selected).to_string()).unwrap();
-    g2["cells"] = serde_json::json!({"low_right":{"weight":0}, "high_left":{"weight":1}});
-    g["series"] = serde_json::json!(series(0, Rule::Selected));
-    g["cells"] = serde_json::json!({"low_right":{"weight":1}, "high_left":{"weight":0}});
-    raw["groups"].as_array_mut().unwrap().push(g);
-    let mut quiz = raw["groups"].as_array().unwrap().last().unwrap().clone(); quiz["series"] = serde_json::json!(series(0, Rule::Quiz));
-    raw["groups"].as_array_mut().unwrap().push(quiz);
+    raw["groups"][series(1, Rule::Selected).to_string()] = serde_json::json!({"low_right":{"weight":0}, "high_left":{"weight":1}});
+    for rule in [Rule::Selected, Rule::Quiz] {
+        raw["groups"][series(0, rule).to_string()] = serde_json::json!({"low_right":{"weight":1}, "high_left":{"weight":0}});
+    }
     let b = Book::decode(&serde_json::to_vec(&raw).unwrap()).unwrap();
     let d = b.lottery(6, &r, None, View::Speed, legal).unwrap(); assert_eq!((d.shares[2], d.shares[6]), (0.5, 0.5));
     r.options.random = true;
