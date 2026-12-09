@@ -2600,6 +2600,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
             run.cpu_view = hold_preview(preview, held_cpu, body, wizard.setup.cpu, &pair_live, &sleep);
         }
         post_notice(capture, run, best_time(bests, key), best_time(streaks, key));
+        super::hitbox::publish_setup(origin, || sampled_marks(&engine).map(super::hitbox::SampledSetup::Edge));
         return;
     }
     if pair_live() && preview.take().is_some() && held_cpu.take() == Some(body) {
@@ -2740,18 +2741,14 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     post_notice(capture, run, best_time(bests, key), best_time(streaks, key));
 }
 pub fn look(active: bool) -> Marks {
-    let empty = Marks { looks: [None; super::btt::LOOKS], pointer: None };
-    if !active || !wizard_active() {
-        return empty;
-    }
-    let Some(engine) = ENGINE.try_lock() else {
-        return empty;
-    };
-    let Some(wizard) = engine.run.as_ref().and_then(|run| run.wizard) else {
-        return empty;
-    };
+    (active && wizard_active()).then(|| ENGINE.try_lock().and_then(|e| sampled_marks(&e))).flatten()
+        .unwrap_or(Marks { looks: [None; super::btt::LOOKS], pointer: None })
+}
+
+fn sampled_marks(engine: &Engine) -> Option<Marks> {
+    let wizard = engine.run.as_ref()?.wizard?;
     // Without the game HUD its magnifier is hidden too, so the border pointer stays.
-    wizard.marks().shown(engine.preview.is_some() && published::hud())
+    Some(wizard.marks().shown(engine.preview.is_some() && published::hud()))
 }
 
 pub(super) fn end_placement_sleep(origin: scene::Session) {

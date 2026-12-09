@@ -1012,6 +1012,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
                 }
             }
             engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });
+            super::hitbox::publish_setup(origin, || sampled_marks(&engine).map(super::hitbox::SampledSetup::Record));
         }
         Session::Start(mut start) => {
             if who == Who::P1 {
@@ -1087,19 +1088,19 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
 }
 
 pub fn look(active: bool) -> Marks {
-    let empty = Marks { looks: [None; crate::model::btt::LOOKS], pointer: None };
-    if !active || !PAGES.load(Ordering::Acquire) {
-        return empty;
-    }
-    let Some(engine) = ENGINE.try_lock() else { return empty };
+    (active && PAGES.load(Ordering::Acquire)).then(|| ENGINE.try_lock().and_then(|e| sampled_marks(&e))).flatten()
+        .unwrap_or(Marks { looks: [None; crate::model::btt::LOOKS], pointer: None })
+}
+
+fn sampled_marks(engine: &Engine) -> Option<Marks> {
     match &engine.session {
         Some(Session::Pages { wizard, holds, .. }) => {
             // A fighter whose own body is at its spot gets no mark. The game shows an out-of-view body in its
             // magnifier; without the game HUD the magnifier is hidden too, so the border pointer stays.
             let held = [holds[0].is_some(), holds[1].is_some()];
-            wizard.marks(held).shown(held[wizard.edit.index()] && published::hud())
+            Some(wizard.marks(held).shown(held[wizard.edit.index()] && published::hud()))
         }
-        _ => empty,
+        _ => None,
     }
 }
 

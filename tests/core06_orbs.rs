@@ -1581,19 +1581,19 @@ fn late_hud_plan_carries_the_drill_marks_the_walk_drew() {
     assert!(src.contains("type DrillLooks = [eggs::Look; btt::LOOKS];"));
     let plan = body("struct LateOrbs {");
     assert!(plan.contains("pictures: PracticePictures,") && plan.contains("drill: Option<DrillLooks>,"));
-    assert!(body("struct LateDraw<'a> {").contains("drill: Option<DrillLooks>,"));
+    assert!(body("struct LateDraw<'a> {").contains("plan: &'a LateOrbs,"));
     let walk = body("fn draw_orbs(");
     assert!(walk.contains("DrillMarks::Read { running: super::tech::running, look: super::tech::look }"));
     assert!(walk.contains("Pass::Walk(drill)"));
     let late = body("fn late_orbs(");
-    assert!(late.contains("drill: plan.drill") && late.contains("Pass::Late(late)"));
+    assert!(late.contains("plan: &plan") && late.contains("Pass::Late(late)"));
     let draw = body("fn draw_orbs_at(");
-    assert!(draw.contains("DrillMarks::Planned(late.drill)") && draw.contains("drill: drill.runs(),"));
-    assert!(draw.contains("if late.is_some() { modes.late()?; }"));
+    assert!(draw.contains("DrillMarks::Planned(late.plan.drill)") && draw.contains("drill: drill.runs(),"));
+    assert!(draw.contains("modes.late(late.plan.modes)?;"));
     assert!(draw.contains("Marks { looks: drill.looks(active).unwrap_or([None; btt::LOOKS]), pointer: None }"));
     assert!(draw.contains("let screen = |at: &[f32; 3]| match &late {"));
     assert!(draw.contains("Some(late) => Some(late.camera.screen(*at)),"));
-    assert!(draw.contains("note_late_plan(layout as usize, modes.redrawable(active, editor_visible),"));
+    assert!(draw.contains("note_late_plan(layout as usize, modes.plan(active, editor_visible),"));
     assert!(draw.contains("pictures: (eggs_orbs, targets_in_play), drill: tech.then_some(marks.looks),"));
     for read in [late, draw] {
         assert!(!read.contains("tech::"), "only `draw_orbs` reads the drill");

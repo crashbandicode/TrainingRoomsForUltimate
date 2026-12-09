@@ -37,7 +37,7 @@ pub enum Decline {
     Busy,
     /// No shapes sample newer than the one the walk drew.
     NoSample,
-    /// A zone, edge or record wizard or the trace view is up (`Modes::late`).
+    /// A setup screen changed between the walk and its redraw.
     Mode,
     /// The plan, layout generation, scene, holder or quiz state changed since the walk.
     Stale,
@@ -113,7 +113,10 @@ impl<C> Gate<C> {
         if self.begun.is_some() { Count::Accepted } else { Count::Stale }
     }
 
-    /// Finish `frame`: its plan when it was begun for this frame.
+    /// The walk sequence accepted by `begin`.
+    pub fn begun_seq(&self) -> Option<u32> { self.begun.as_ref().map(|(_, seq, _)| *seq) }
+
+    /// Finish `frame`: consume only its own plan and camera.
     pub fn late(&mut self, frame: u64) -> Option<(u32, C)> {
         self.begun.take_if(|(owner, _, _)| *owner == frame).map(|(_, seq, camera)| (seq, camera))
     }
@@ -124,9 +127,28 @@ impl<C> Gate<C> {
     }
 }
 
-/// The practice modes a HUD pass reads once. The zone, edge and record wizards and the trace view decline the late step:
-/// their pictures are read under their own locks or with the walk's camera reads. The drill does not: its marks travel in
-/// the walk's plan (`DrillMarks`), and its placing step and wizard are states of a running drill.
+/// An accepted pass covers the simulation observed by its walk and the following one.
+/// The fighter may run before Draw's next `begin`. Only `begin` renews the window;
+/// neither reading it nor finishing a pass changes its expiry.
+pub struct SampleRequest(core::sync::atomic::AtomicU64);
+
+impl SampleRequest {
+    pub const fn empty() -> Self { Self(core::sync::atomic::AtomicU64::new(0)) }
+
+    pub fn renew(&self, walk_tick: u64) { self.0.store(walk_tick + 2, core::sync::atomic::Ordering::Release); }
+
+    pub fn requested(&self, tick: u64) -> bool {
+        matches!(self.0.load(core::sync::atomic::Ordering::Acquire).checked_sub(tick), Some(1 | 2))
+    }
+}
+
+/// A wizard may move or lose its pointer under reprojection, never acquire one. The BTT editor
+/// reprojects its own saved cursor and path as before.
+pub fn late_border<T>(projected: Option<T>, walked: bool, btt_editor: bool) -> Option<T> {
+    projected.filter(|_| walked || btt_editor)
+}
+
+/// The screens which own the walk's world pictures. A late projection must respect the same ownership.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modes {
     pub zone_wizard: bool,
@@ -137,19 +159,19 @@ pub struct Modes {
 }
 
 impl Modes {
-    /// The late step's check: `Mode` while a mode it cannot redraw is up.
-    pub fn late(self) -> Result<(), Decline> {
-        if self.zone_wizard || self.edge_wizard || self.record_wizard || self.trace { Err(Decline::Mode) } else { Ok(()) }
+    /// Keep the walk's panes if a different screen has opened since it drew.
+    pub fn late(self, planned: Self) -> Result<(), Decline> {
+        if self == planned { Ok(()) } else { Err(Decline::Mode) }
     }
 
     /// The walk's target paths and targets are drawn with no mode up, the drill included.
     pub fn annotations(self) -> bool {
-        self.late().is_ok() && !self.drill
+        !(self.zone_wizard || self.edge_wizard || self.record_wizard || self.trace || self.drill)
     }
 
-    /// The walk leaves a plan for an `active` layout when the late step can redraw it and the target `editor` is not up.
-    pub fn redrawable(self, active: bool, editor: bool) -> bool {
-        active && self.late().is_ok() && !editor
+    /// The active practice layout owns these modes and any input-driven target editor pictures.
+    pub fn plan(self, active: bool, editor: bool) -> Option<(Self, bool)> {
+        active.then_some((self, editor))
     }
 }
 
@@ -276,6 +298,38 @@ mod tests {
     }
 
     #[test]
+    fn consecutive_begins_publish_each_hold_then_expire() {
+        let request = SampleRequest::empty();
+        let mut gate = Gate::NEW;
+        gate.begin(70, || None);
+        let mut published = Vec::new();
+        for seq in 1..=6 {
+            let frame = 70 + u64::from(seq);
+            gate.plan(seq);
+            let early = seq % 2 == 0;
+            let tick = 900 + u64::from(seq); // phase-8 clock, independent of Deluxe's scene clock
+            if early && request.requested(tick) { published.push(frame); }
+            assert_eq!(gate.begin(frame, || Some(())), Count::Accepted);
+            request.renew(tick); // use the walk's tick even if phase 8 has already completed
+            if !early && request.requested(tick) { published.push(frame); }
+        }
+        assert_eq!(published, [71, 72, 73, 74, 75, 76], "a hold can precede its frame's Draw job");
+        assert!(request.requested(907)); // the hold need not know yet whether Draw will run
+        assert!(!request.requested(908)); // no begin for 907; no late or cancel needed
+    }
+
+    #[test]
+    fn abandoned_begin_cannot_subscribe_future_samples() {
+        let request = SampleRequest::empty();
+        assert!(!request.requested(0));
+        request.renew(12);
+        assert!(request.requested(12) && request.requested(13));
+        assert!(!request.requested(14) && !request.requested((1 << 32) + 12));
+        request.renew(19);
+        assert!(!request.requested(18) && request.requested(19));
+    }
+
+    #[test]
     fn late_hud_reactivation_does_not_consume_a_plan_from_before_vanilla() {
         let mut gate = Gate::NEW;
         gate.begin(70, || None);
@@ -296,6 +350,20 @@ mod tests {
         assert_eq!(core::mem::size_of::<LateHudV1>(), 8 + 3 * core::mem::size_of::<usize>());
         assert_eq!(SYMBOL.last(), Some(&0));
         assert_eq!(VERSION, 1);
+    }
+
+    #[test]
+    fn lesslag_modes_keeps_the_v056_pair_contract() {
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.5.6");
+        assert_eq!(SYMBOL, b"trainingrooms_late_hud_v1\0");
+        let mut gate = Gate::NEW;
+        gate.begin(10, || None);
+        gate.plan(17);
+        assert_eq!(gate.begin(11, || Some(4)), Count::Accepted);
+        assert_eq!(gate.begun_seq(), Some(17));
+        gate.cancel(11);
+        assert_eq!(gate.begun_seq(), None);
+        assert_eq!(gate.late(11), None);
     }
 
     /// The port follows the native's arithmetic: an identity view and a perspective-like projection map the origin to
@@ -348,29 +416,31 @@ mod tests {
         assert_eq!(Count::Cancelled as usize + 1, COUNTS);
     }
 
-    /// The late step declines the zone, edge and record wizards and the trace view, with or without a drill; a running
-    /// drill alone is redrawn. The walk's target annotations stay off under every mode, and the target editor leaves no plan.
+    /// A practice layout can plan each setup picture. This must not turn on the walk's ordinary target
+    /// annotations under a wizard, trace review or Tech, or let an inactive layout claim a frame.
     #[test]
-    fn late_hud_modes_decline_only_what_a_plan_cannot_carry() {
-        let none = Modes::default();
-        assert_eq!(none.late(), Ok(()));
-        assert!(none.annotations() && none.redrawable(true, false));
-        assert!(!none.redrawable(false, false), "an inactive layout leaves no plan");
-        assert!(!none.redrawable(true, true), "the target editor leaves no plan");
-        let drill = Modes { drill: true, ..none };
-        assert_eq!(drill.late(), Ok(()), "a running drill, placing or in its wizard, is redrawn from the plan");
-        assert!(drill.redrawable(true, false));
-        assert!(!drill.redrawable(true, true));
-        assert!(!drill.annotations(), "no target paths or targets under the drill");
-        let declined = [
-            Modes { zone_wizard: true, ..none },
-            Modes { edge_wizard: true, ..none },
-            Modes { record_wizard: true, ..none },
-            Modes { trace: true, ..none },
+    fn late_hud_setup_modes_plan_without_changing_walk_annotations() {
+        let idle = Modes::default();
+        // (screen, modes, editor visible, walk draws ordinary target annotations)
+        let rows = [
+            ("zone", Modes { zone_wizard: true, ..idle }, false, false),
+            ("edge", Modes { edge_wizard: true, ..idle }, false, false),
+            ("record", Modes { record_wizard: true, ..idle }, false, false),
+            ("trace", Modes { trace: true, ..idle }, false, false),
+            ("target editor", idle, true, true),
+            ("ordinary practice", idle, false, true),
         ];
-        for modes in declined.into_iter().flat_map(|m| [m, Modes { drill: true, ..m }]) {
-            assert_eq!(modes.late(), Err(Decline::Mode), "{modes:?}");
-            assert!(!modes.redrawable(true, false) && !modes.annotations(), "{modes:?}");
+        for (screen, modes, editor, annotations) in rows {
+            for drill in [false, true] {
+                let modes = Modes { drill, ..modes };
+                assert_eq!(modes.annotations(), annotations && !drill, "{screen}: changed walk");
+                assert!(modes.plan(false, editor).is_none(), "{screen}: inactive layout");
+                let (planned, planned_editor) = modes.plan(true, editor).expect("active layout left no plan");
+                assert_eq!(planned_editor, editor, "{screen}: editor picture source changed");
+                assert_eq!(modes.late(planned), Ok(()), "{screen}: declined begun frame");
+                let changed = Modes { trace: !modes.trace, ..modes };
+                assert_eq!(changed.late(planned), Err(Decline::Mode), "{screen}: redrew another screen's panes");
+            }
         }
     }
 

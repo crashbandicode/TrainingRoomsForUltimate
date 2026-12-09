@@ -9,7 +9,6 @@ use hos_lock::Mutex;
 use crate::model::chords::{field, Sample};
 use crate::model::edge_juggle::perfect::{self, Outline, Point, Segment};
 use crate::model::egg_zone::{blast_rect, crop_window, CropRect, CropView, LayoutCrop, Outcome, Side, Stage, Step, Wizard, Zone, CROP_RECTS};
-use crate::model::eggs::View;
 use crate::model::input_delay::Owners;
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::storage::FixedPath;
@@ -348,16 +347,17 @@ pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
     true
 }
 
-struct Display {
+#[derive(Clone, Copy)]
+pub(super) struct Display {
     zone: Zone,
     span: [f32; 2],
     inward: [f32; 2],
     step: Step,
-    samples: [Option<Point>; 10],
-    overview: Option<Outline>,
+    pub samples: [Option<Point>; 10],
+    outline: Outline,
 }
 
-fn display(map: impl Fn(Point) -> Point) -> Option<Display> {
+pub(super) fn display() -> Option<Display> {
     if !wizard_active() {
         return None;
     }
@@ -368,35 +368,29 @@ fn display(map: impl Fn(Point) -> Point) -> Option<Display> {
     let stage = state.stage.as_ref()?.zone()?;
     let wizard = state.wizard?;
     let zone = wizard.zone(stage);
-    let [bottom, top] = zone.vertical();
-    let [left, right] = zone.horizontal_span()?;
-    let [lo, hi] = [[left, bottom], [right, top]].map(map);
-    let overview = (lo[0] < -940.0 || lo[1] < -500.0 || hi[0] > 940.0 || hi[1] > 500.0)
-        .then(|| *stage.outline());
     Some(Display {
         zone,
-        span: [left, right],
+        span: zone.horizontal_span()?,
         inward: stage.inner_limit(),
         step: wizard.step(),
         samples: stage.samples(&zone),
-        overview,
+        outline: *stage.outline(),
     })
 }
 
-/// Leave this pass's crop window for `layout` in the `CROP` slot and return the spots of the sample targets. On the
-/// shared orb bands it paints only the overview inset's backing and contour, when a bar is outside the camera.
-pub fn draw(layout: usize, view: View, mut line: impl FnMut(Segment, f32, [u8; 4])) -> [Option<Point>; 10] {
-    let View(scale, origin, ..) = view;
+/// Project one world-space picture. The walk publishes its rectangles to CROP; the late draw owns no mailbox.
+pub(super) fn draw(display: &Display, scale: Point, origin: Point, mut line: impl FnMut(Segment, f32, [u8; 4])) -> [Option<CropRect>; CROP_RECTS] {
     let map = |p: Point| [p[0] * scale[0] + origin[0], p[1] * scale[1] + origin[1]];
-    let Some(display) = display(map) else { return [None; 10] };
     let crop_view = |project: &dyn Fn(Point) -> Point| CropView {
         vertical: display.zone.vertical().map(|y| project([0.0, y])[1]),
         sides: Side::BOTH.map(|side| display.zone.horizontal(side).map(|span| span.map(|x| project([x, 0.0])[0]))),
         limits: display.inward.map(|x| project([x, 0.0])[0]),
     };
-    let inset = display.overview.as_ref().map(|outline| {
-        let [bottom, top] = display.zone.vertical();
-        let [left, right] = display.span;
+    let [bottom, top] = display.zone.vertical();
+    let [left, right] = display.span;
+    let [lo, hi] = [[left, bottom], [right, top]].map(map);
+    let inset = (lo[0] < -940.0 || lo[1] < -500.0 || hi[0] > 940.0 || hi[1] > 500.0).then(|| {
+        let outline = &display.outline;
         let origin = [left.midpoint(right), bottom.midpoint(top)];
         let span = outline.segments().iter().flatten().fold(
             (right - left).max(top - bottom),
@@ -417,8 +411,9 @@ pub fn draw(layout: usize, view: View, mut line: impl FnMut(Segment, f32, [u8; 4
         }
         crop_view(&overview)
     });
-    if let Some(mut crop) = CROP.try_lock() {
-        LayoutCrop::publish(&mut crop, layout, crop_window(crop_view(&map), inset, display.step));
-    }
-    display.samples
+    crop_window(crop_view(&map), inset, display.step)
+}
+
+pub(super) fn publish_crop(layout: usize, rects: [Option<CropRect>; CROP_RECTS]) {
+    if let Some(mut crop) = CROP.try_lock() { LayoutCrop::publish(&mut crop, layout, rects); }
 }

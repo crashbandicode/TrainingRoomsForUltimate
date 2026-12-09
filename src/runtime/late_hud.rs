@@ -37,14 +37,19 @@ static COUNTS: [AtomicU32; m::COUNTS] = [const { AtomicU32::new(0) }; m::COUNTS]
 static OPEN_LAYOUT: AtomicUsize = AtomicUsize::new(0);
 static OPEN_SEQ: AtomicU32 = AtomicU32::new(0);
 static NEXT_SEQ: AtomicU32 = AtomicU32::new(0);
+/// Current/next simulation window renewed by Draw; all fighter holds share its clock.
+static SAMPLING: m::SampleRequest = m::SampleRequest::empty();
+
+pub(crate) fn requested_sample(tick: u64) -> bool { SAMPLING.requested(tick) }
 
 struct State {
     gate: Gate<Camera>,
+    walk_tick: u64,
     holder: usize,
     layout: usize,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { gate: Gate::NEW, holder: 0, layout: 0 });
+static STATE: Mutex<State> = Mutex::new(State { gate: Gate::NEW, walk_tick: 0, holder: 0, layout: 0 });
 
 pub(crate) fn count(count: Count) {
     COUNTS[count as usize].fetch_add(1, Ordering::Relaxed);
@@ -62,6 +67,7 @@ pub(crate) fn write_bridge(out: &mut String) {
 /// One practice layout's regular pass, open between `open_pass` and `close_pass`.
 pub(crate) struct Pass {
     seq: u32,
+    tick: u64,
     holder: usize,
     layout: usize,
 }
@@ -81,7 +87,7 @@ pub(crate) unsafe fn open_pass(holder: *const u8, layout: *mut Layout) -> Option
     let seq = NEXT_SEQ.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1);
     OPEN_LAYOUT.store(layout as usize, Ordering::Relaxed);
     OPEN_SEQ.store(seq, Ordering::Relaxed);
-    Some(Pass { seq, holder: holder as usize, layout: layout as usize })
+    Some(Pass { seq, tick: hitbox::simulation_tick(), holder: holder as usize, layout: layout as usize })
 }
 
 /// The open pass's number for `layout`, read by the HUD draws inside it.
@@ -105,6 +111,7 @@ pub(crate) fn close_pass(pass: Option<Pass>) {
     };
     if planned {
         state.gate.plan(pass.seq);
+        state.walk_tick = pass.tick;
         state.holder = pass.holder;
         state.layout = pass.layout;
     } else {
@@ -165,6 +172,7 @@ unsafe extern "C" fn begin(frame: u64) -> u32 {
     };
     ARMED.store(true, Ordering::Relaxed);
     let result = state.gate.begin(frame, || camera());
+    if result == Count::Accepted { SAMPLING.renew(state.walk_tick); }
     count(result);
     u32::from(result == Count::Accepted)
 }

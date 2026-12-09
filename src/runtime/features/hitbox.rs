@@ -887,9 +887,10 @@ pub(super) fn trace_receipt_epoch() -> u32 {
 pub(super) fn trace_projectile_receipts(epoch: u32, out: &mut [TraceSource]) -> Option<usize> {
     TRACE_WRITES.get()?.try_lock()?.projectiles(epoch, out)
 }
-static TRACE_TICK: AtomicU32 = AtomicU32::new(0);
+static TRACE_TICK: AtomicU64 = AtomicU64::new(0);
 
-pub(crate) fn trace_tick() -> u32 { TRACE_TICK.load(Ordering::Relaxed) }
+pub(crate) fn simulation_tick() -> u64 { TRACE_TICK.load(Ordering::Relaxed) }
+pub(crate) fn trace_tick() -> u32 { simulation_tick() as u32 }
 
 fn trace_needed() -> bool {
     (super::target_trace::wants_sample() || super::btt::trace_keys_needed() || egg_keys_needed())
@@ -1344,6 +1345,26 @@ struct OverlaySample {
     pictures: PracticePictures,
     anchors: [Option<WorldAnchor>; hitbox::FIGHTER_SETS],
     quiz_head: Option<(scene::Session, u32, FighterLife, [f32; 3])>,
+    setup_tick: u64,
+}
+
+/// Only read for an accepted late frame. The walk never consumes a relocated pose.
+#[derive(Clone, Copy)]
+pub(super) enum SampledSetup {
+    Record(Marks),
+    Edge(Marks),
+    Trace(super::target_trace::Ink),
+}
+
+// Writers already own their fighter/hold state. No reader of the picture needs a gameplay lock.
+static SETUP: Mutex<Option<(scene::Session, u64, SampledSetup)>> = Mutex::new(None);
+
+pub(super) fn publish_setup(origin: scene::Session, picture: impl FnOnce() -> Option<SampledSetup>) {
+    let tick = simulation_tick();
+    if crate::runtime::late_hud::requested_sample(tick) {
+        let picture = picture();
+        if let Some(mut slot) = SETUP.try_lock() { *slot = picture.map(|p| (origin, tick, p)); }
+    }
 }
 
 // All zero bytes, which keeps the board in `.bss`. No reader accepts a sample before the board's first frame.
@@ -1624,9 +1645,8 @@ enum Pass<'a> {
 /// drill marks and sample frame of this frame's regular pass.
 struct LateDraw<'a> {
     camera: &'a crate::model::late_hud::Camera,
-    pictures: PracticePictures,
-    drill: Option<DrillLooks>,
-    frame: Option<u32>,
+    plan: &'a LateOrbs,
+    menu: Option<crate::runtime::ui::tick::LateMenu>,
 }
 
 /// What this frame's regular pass drew, kept for the late step only while a caller is armed (`runtime::late_hud`).
@@ -1642,6 +1662,10 @@ struct LateOrbs {
     pictures: PracticePictures,
     /// The running drill's marks as the walk drew them; `None` without a drill.
     drill: Option<DrillLooks>,
+    modes: crate::model::late_hud::Modes,
+    editor: bool,
+    zone: Option<super::egg_zone::Display>,
+    path: Option<crate::runtime::ui::view::PathHud>,
 }
 
 static LATE_ORBS: Mutex<Option<LateOrbs>> = Mutex::new(None);
@@ -1653,20 +1677,18 @@ pub(crate) fn late_planned(seq: u32) -> bool {
 
 /// The regular pass's note for the late step: only while a caller is armed and this layout's pass is open
 /// (`runtime::late_hud::pass_seq`); a pass that cannot be redrawn leaves none.
-fn note_late_plan(layout: usize, redrawable: bool, plan: impl FnOnce(u32) -> LateOrbs) {
+fn note_late_plan<T>(layout: usize, screen: Option<T>, plan: impl FnOnce(u32, T) -> LateOrbs) {
     let Some(seq) = crate::runtime::late_hud::pass_seq(layout) else { return };
     let Some(mut slot) = LATE_ORBS.try_lock() else {
         crate::runtime::late_hud::count(crate::model::late_hud::Count::Busy);
         return;
     };
-    *slot = redrawable.then(|| plan(seq));
+    *slot = screen.map(|screen| plan(seq, screen));
 }
 
 /// The Less Lag late step (`runtime::late_hud`): redraw pass `seq`'s orbs and practice pictures on `layout` for the
 /// newest shapes sample, projected with `camera`. It runs no practice game, reads no menu input and never waits on a lock;
-/// it declines (the regular pass's panes stand) when the plan, layout generation or scene changed, when a zone, edge or
-/// record wizard or the trace view is up, or when no newer sample was published. A running drill's marks are the pass's
-/// copy in the plan: the step never reads the drill.
+/// it keeps the walk's picture when the screen or layout changed or no matching newer sample was published.
 ///
 /// # Safety
 /// The main thread after the UI walk and Draw job joined and before the frame is submitted; `layout` is the live
@@ -1682,7 +1704,10 @@ pub(crate) unsafe fn late_orbs(seq: u32, layout: usize, camera: &crate::model::l
         return Err(Decline::Stale);
     }
     let name: &[u8] = if plan.waiting { b"info_waiting" } else { b"info_training" };
-    let late = LateDraw { camera, pictures: plan.pictures, drill: plan.drill, frame: plan.frame };
+    let m = plan.modes;
+    let menu = (m.zone_wizard || m.record_wizard || m.edge_wizard || m.trace || plan.editor)
+        .then(|| crate::runtime::ui::tick::late_menu(seq, layout)).transpose()?;
+    let late = LateDraw { camera, plan: &plan, menu };
     draw_orbs_at(layout as *mut _, name, plan.owner, None, &mut None, plan.origin, Pass::Late(late))
 }
 
@@ -1711,10 +1736,10 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     if !INSTALLED.load(Ordering::Acquire) {
         return Err(Decline::Stale);
     }
-    let (late, drill) = match pass {
+    let (mut late, drill) = match pass {
         Pass::Walk(drill) => (None, drill),
         Pass::Late(late) => {
-            let drill = DrillMarks::Planned(late.drill);
+            let drill = DrillMarks::Planned(late.plan.drill);
             (Some(late), drill)
         }
     };
@@ -1729,11 +1754,11 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
         owner.eggs(|| RUN.lock().run.see(active, || view()));
     }
     let board = match (&late, scene) {
-        (Some(late), Some(scene)) => Some(late_sample(scene, late.frame)?),
+        (Some(late), Some(scene)) => Some(late_sample(scene, late.plan.frame)?),
         _ => scene.and_then(read_overlay_sample),
     };
     let (eggs_orbs, targets_in_play) = match &late {
-        Some(late) => late.pictures,
+        Some(late) => late.plan.pictures,
         None => board.as_ref().map_or(([None; 3], btt::TargetPictures::EMPTY), |s| s.pictures),
     };
     // Resolve the editor handoff while this sample is held, so the first Running
@@ -1747,9 +1772,9 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     };
     let Modes { zone_wizard, edge_wizard, record_wizard, trace, drill: tech } = modes;
     let annotations = modes.annotations();
-    if late.is_some() { modes.late()?; }
+    if let Some(late) = &late { modes.late(late.plan.modes)?; }
     let paths = course.as_mut().filter(|_| annotations).map(|course| &mut course.paths);
-    let (targets_in_play, editor_visible) = if late.is_some() { (targets_in_play, false) } else { owner.btt(|| {
+    let (targets_in_play, editor_visible) = if let Some(late) = &late { (targets_in_play, late.plan.editor) } else { owner.btt(|| {
         let editor = btt::editor_pictures(active, paths);
         let pictures = editor.unwrap_or_else(|| if btt::running() { targets_in_play } else { btt::TargetPictures::EMPTY });
         (pictures, editor.is_some())
@@ -1770,7 +1795,24 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
         n_targets = orbs::target_hurt_orbs(&own[..3], &mut targets);
         n_targets += orbs::target_hurt_orbs(&marks, &mut targets[n_targets..]);
     }
-    let mut marks = if record_wizard {
+    let slot = if late.is_some() && (trace || record_wizard || edge_wizard) {
+        let slot = SETUP.try_lock().ok_or(Decline::Busy)?;
+        if !slot.as_ref().is_some_and(|(session, tick, _)| Some(*session) == origin && board.as_ref().is_some_and(|b| b.setup_tick == *tick)) { return Err(Decline::NoSample); }
+        Some(slot)
+    } else { None };
+    let sampled = slot.as_deref().and_then(Option::as_ref).map(|(_, _, pose)| pose);
+    let ink = match sampled {
+        Some(SampledSetup::Trace(ink)) if trace => Some(ink),
+        Some(_) if trace => return Err(Decline::NoSample),
+        _ => None,
+    };
+    let mut marks = if let Some(pose) = sampled.filter(|_| record_wizard || edge_wizard) {
+        match pose {
+            SampledSetup::Record(marks) if record_wizard => *marks,
+            SampledSetup::Edge(marks) if edge_wizard => *marks,
+            _ => return Err(Decline::NoSample),
+        }
+    } else if record_wizard {
         super::record_place::look(active)
     } else if edge_wizard {
         super::edge_juggle::look(active)
@@ -1784,6 +1826,15 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
         own.fill(None);
         marks.pointer = None;
     }
+    let zone = if !zone_wizard || !active { None } else {
+        match &late {
+            Some(l) => {
+                let (scale, origin) = plane(late_projector(l.camera)).ok_or(Decline::NoSample)?;
+                Some((l.plan.zone.ok_or(Decline::NoSample)?, scale, origin))
+            }
+            None => view().and_then(|eggs::View(scale, origin, ..)| Some((super::egg_zone::display()?, scale, origin))),
+        }
+    };
     let mut cache = match &late {
         None => ORB_PANES.lock(),
         Some(_) => ORB_PANES.try_lock().ok_or(Decline::Busy)?,
@@ -1794,9 +1845,10 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     }
     if late.is_none() {
         let frame = board.as_ref().and_then(|sample| sample.board.frame_number());
-        note_late_plan(layout as usize, modes.redrawable(active, editor_visible), |seq| LateOrbs {
+        note_late_plan(layout as usize, modes.plan(active, editor_visible), |seq, (modes, editor)| LateOrbs {
             seq, layout: layout as usize, waiting: name == b"info_waiting", registrations, origin, owner, frame,
             pictures: (eggs_orbs, targets_in_play), drill: tech.then_some(marks.looks),
+            modes, editor, zone: zone.map(|z| z.0), path: course.as_ref().and_then(|c| c.paths),
         });
     }
     if !active {
@@ -1805,7 +1857,7 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     }
     let on = SETTING.load(Ordering::Acquire) && !zone_wizard && !trace;
     let any = on || trace || zone_wizard || own.iter().any(Option::is_some);
-    if !any && cache.shown == [0; 2] && cache.egg.1 == [0; 3] && cache.layout == layout as usize {
+    if !any && late.as_ref().is_none_or(|l| l.menu.is_none()) && cache.shown == [0; 2] && cache.egg.1 == [0; 3] && cache.layout == layout as usize {
         return Ok(());
     }
     if cache.layout != layout as usize || cache.registrations != registrations {
@@ -1833,6 +1885,7 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     }
     if let Some(course) = course.filter(|_| annotations) { course.targets = targets_in_play; }
     let mut used = orbs::PaneUse::default();
+    let mut crop = None;
     let (mut over, mut looks) = (0u32, [None; 3 + btt::LOOKS]);
     if any {
         let half = match &late {
@@ -1861,12 +1914,11 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
                 }
             }
         };
-        if zone_wizard {
-            if let Some(view) = view() {
-                let samples = super::egg_zone::draw(layout as usize, view, &mut draw_line);
-                for (slot, spot) in own.iter_mut().zip(samples) {
-                    *slot = spot.map(|spot| (spot, p::EGG_WHOLE));
-                }
+        if let Some((display, scale, origin)) = &zone {
+            let rects = super::egg_zone::draw(display, *scale, *origin, &mut draw_line);
+            if late.is_some() { crop = Some(rects); } else { super::egg_zone::publish_crop(layout as usize, rects); }
+            for (slot, spot) in own.iter_mut().zip(display.samples) {
+                *slot = spot.map(|spot| (spot, p::EGG_WHOLE));
             }
         }
         // The target and its break animations are pictures whatever Hitbox Visualization says (rc.14): each is planned at the
@@ -1906,10 +1958,10 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
             }
         };
         if trace {
-            super::target_trace::with_view(|v| {
-                let steps = orbs::trace_outline_steps(v.shapes().count());
-                for shape in v.shapes() {
-                    let selected = v.selected_number(shape.key).is_some();
+            let mut paint = |ink: &super::target_trace::Ink| {
+                let steps = orbs::trace_outline_steps(ink.shapes().count());
+                for (shape, number) in ink.shapes() {
+                    let selected = number.is_some();
                     // The cap texture itself has 30% opacity at its centre.
                     let (color, edge) = if selected { ([0, 219, 39, 255], [0, 111, 20, 255]) }
                         else { ([250, 27, 41, 255], [148, 6, 22, 255]) };
@@ -1933,7 +1985,8 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
                         }
                     }
                 }
-            });
+            };
+            if let Some(ink) = ink { paint(ink); } else { super::target_trace::with_view(|v| paint(&v.ink())); }
         }
         for orb in combat
             .iter()
@@ -1966,6 +2019,12 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     let written = (late.is_none() && annotations && btt::running() && crate::runtime::diag_reload::path_observing())
         .then(|| (board.as_ref().and_then(|s| s.board.frame_number()).unwrap_or(0), own.as_slice()));
     write_eggs(&mut cache, &looks, #[cfg(feature = "diag")] written);
+    if let Some(l) = &mut late {
+        if let Some(menu) = &mut l.menu {
+            let editor = (annotations && l.plan.editor).then_some((&targets_in_play, l.plan.path.as_ref()));
+            menu.paint(*border, crop.as_ref(), ink, editor, l.camera);
+        }
+    }
     #[cfg(feature = "diag")]
     if late.is_none() && active && btt::running() && crate::runtime::diag_reload::path_observing() {
         if let (Some(sample), Some((world, look)), Some((pill, _))) = (&board, own[3], looks[3]) {
@@ -1994,13 +2053,15 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
 /// The camera this tick (`eggs::View`): two points of the fighters' plane projected on the canvas.
 unsafe fn view() -> Option<eggs::View> {
     let half = hud_half()?;
-    let canvas = |p| project_to_canvas(p, half);
+    let (scale, a) = plane(|p| project_to_canvas(p, half))?;
+    let limit = natives::camera_limit_range();
+    Some(eggs::View(scale, a, eggs::range(limit), eggs::vertical(limit)))
+}
+
+fn plane(canvas: impl Fn([f32; 3]) -> Option<[f32; 2]>) -> Option<([f32; 2], [f32; 2])> {
     let (a, b) = (canvas([0.0; 3])?, canvas([10.0, 10.0, 0.0])?);
     let scale = [(b[0] - a[0]) / 10.0, (b[1] - a[1]) / 10.0];
-    (scale[0] > 0.0 && scale[1] > 0.0).then(|| {
-        let limit = natives::camera_limit_range();
-        eggs::View(scale, a, eggs::range(limit), eggs::vertical(limit))
-    })
+    (scale[0] > 0.0 && scale[1] > 0.0).then_some((scale, a))
 }
 
 /// Capture the settled Fixed projection and the same bounds the tracing pass admitted.
@@ -2393,7 +2454,8 @@ unsafe fn sample_overlay(origin: Option<scene::Session>) {
     let Some(mut articles) = ARTICLES.try_lock() else { return };
     drain_commands(&mut store, &mut articles, None);
     store.table.forget_retired(&FIGHTER_GENERATIONS);
-    let OverlaySample { board, scene: sampled_scene, pictures, anchors, quiz_head } = &mut *sample;
+    let OverlaySample { board, scene: sampled_scene, pictures, anchors, quiz_head, setup_tick } = &mut *sample;
+    *setup_tick = simulation_tick();
     board.begin_frame(sample_id);
     *sampled_scene = scene::current();
     let active = sampled_scene.is_some();

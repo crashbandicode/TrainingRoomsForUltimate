@@ -532,7 +532,9 @@ fn edge_wizard_notice_keeps_the_pages_the_sealed_rows_read() {
 #[test]
 fn edge_wizard_points_only_where_the_notice_shows_the_cpu() {
     let runtime = src("src/runtime/features/edge_juggle.rs");
-    assert!(item(&runtime, "pub fn look(").contains("wizard.marks()"));
+    assert!(item(&runtime, "pub fn look(").contains("ENGINE.try_lock().and_then(|e| sampled_marks(&e))"));
+    assert!(runtime.contains("publish_setup(origin, || sampled_marks(&engine).map(super::hitbox::SampledSetup::Edge))"));
+    assert!(item(&runtime, "fn sampled_marks(").contains("wizard.marks()"));
     let hitbox = src("src/runtime/features/hitbox.rs");
     let draw = item(&hitbox, "fn draw_orbs_at(");
     assert!(draw.contains("marks.pointer"));
@@ -1076,7 +1078,7 @@ fn the_menu_hook_holds_repeats_while_the_worker_is_behind() {
 #[test]
 fn zone_overlay_dims_the_live_view_and_backs_the_inset_guide() {
     let zone = src("src/runtime/features/egg_zone.rs");
-    let draw = item(&zone, "pub fn draw(");
+    let draw = item(&zone, "fn draw(");
     assert!(draw.contains("crop_window(crop_view(&map), inset, display.step)"), "the live view's marks are the crop window");
     assert!(!draw.contains("stroke_layers"));
     assert!(draw.contains("INSET_BACKING"), "every inset mark has a dark background");
@@ -1267,9 +1269,9 @@ fn the_drill_picker_holds_the_cpu_at_the_picked_point() {
     let runtime = src("src/runtime/features/edge_juggle.rs");
     let frame = item(&runtime, "pub unsafe fn frame(");
     let picker = frame.split_once("if let Some(wizard) = &mut run.wizard {").expect("the picker branch").1;
-    let (picker, started) = picker
-        .split_once("post_notice(capture, run, best_time(bests, key), best_time(streaks, key));\n        return;\n    }\n")
-        .expect("the picker reports and returns");
+    let (picker, after_notice) = picker.split_once("post_notice(capture, run, best_time(bests, key), best_time(streaks, key));\n        super::hitbox::publish_setup")
+        .expect("the picker reports its result before publishing it");
+    let (_, started) = after_notice.split_once("SampledSetup::Edge));\n        return;\n    }\n").expect("the picker returns after publishing");
     assert!(picker.contains("run.cpu_view = hold_preview(preview, held_cpu, body, wizard.setup.cpu, &pair_live, &sleep);"));
     // A started drill wakes the CPU for the placement that follows.
     assert!(started.trim_start().starts_with("if pair_live() && preview.take().is_some() && held_cpu.take() == Some(body) {"));
@@ -1285,7 +1287,7 @@ fn the_drill_picker_holds_the_cpu_at_the_picked_point() {
     assert!(preview.find("PreviewAct::Hold").unwrap() < preview.find("hold_for(body, at, live, sleep)").unwrap());
     assert!(preview.contains("konst(C::WorkFlagIsLoupe)") && preview.contains("natives::is_flag(body,"));
     // The chevron goes while the body is there and the game HUD can show its magnifier; the state says which.
-    assert!(item(&runtime, "pub fn look(").contains("wizard.marks().shown(engine.preview.is_some() && published::hud())"));
+    assert!(item(&runtime, "fn sampled_marks(").contains("wizard.marks().shown(engine.preview.is_some() && published::hud())"));
     assert!(item(&runtime, "fn report_drill_state(").contains("fields.wizard_cpu = run.cpu_view;"));
 }
 
@@ -1509,7 +1511,8 @@ fn target_numbers_borrow_tile_panes_only_while_the_course_owns_the_hud() {
     assert!(idle.contains("RELOAD.try_lock().is_ok_and(|reload| reload.is_none())"));
     assert!(pass.contains("crop.resolved(Some(panes))"));
     let view = src("src/runtime/ui/view.rs");
-    let draw = item(&view, "fn draw_precision(");
+    assert!(item(&view, "fn draw_precision(").contains("self.course_geometry("));
+    let draw = item(&view, "fn course_geometry(");
     assert!(draw.contains("IDX_TILE_LABEL + slot"));
     assert!(draw.contains("self.hide(IDX_TILE_LABEL + slot)"));
     let advance = pass.find("btt::advance_path_preview();").unwrap();

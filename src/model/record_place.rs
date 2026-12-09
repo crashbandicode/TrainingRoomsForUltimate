@@ -2322,7 +2322,10 @@ mod tests {
         let frame = place.split("pub unsafe fn frame(").nth(1).unwrap().split("pub fn look(").next().unwrap();
         assert!(frame.contains("placement::hold_at(&mut holds[who.index()]"));
         let look = place.split("pub fn look(").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(look.contains("wizard.marks(held)"));
+        assert!(look.contains("ENGINE.try_lock().and_then(|e| sampled_marks(&e))"));
+        assert!(frame.contains("|| sampled_marks(&engine).map(super::hitbox::SampledSetup::Record)"));
+        let sampled = place.split("fn sampled_marks(").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(sampled.contains("[holds[0].is_some(), holds[1].is_some()]") && sampled.contains("wizard.marks(held)"));
     }
 
     #[test]
@@ -2344,6 +2347,33 @@ mod tests {
     }
 
     #[test]
+    fn pointer_alone_cannot_open_the_late_wizard_border() {
+        use crate::model::chords::logical::{A, L};
+        let mut wizard = save_wizard();
+        wizard_press(&mut wizard, A);
+        wizard.step(&button(L), Some, floors);
+        let spot = wizard.marks([true; 2]).shown(false);
+        assert!(spot.looks.iter().any(Option::is_some) && spot.pointer.is_some());
+        wizard_press(&mut wizard, A);
+        assert_eq!(wizard.page, Page::State);
+        let marks = wizard.marks([true; 2]).shown(false); // native HUD off; both bodies held
+        assert_eq!(marks.pointer, Some([-80.0, -11.0]));
+        assert!(marks.looks.iter().all(Option::is_none));
+        // The Switch renderer is not linked on the host. Check the actual guard of the block
+        // that projects these marks: without visualization or Eggs, only Spot enters it.
+        let renderer = include_str!("../runtime/features/hitbox.rs");
+        let (before, _) = renderer.split_once("        if let Some(at) = marks.pointer {").unwrap();
+        let guard = before.rsplit_once("\n    if ").unwrap().1.lines().next().unwrap();
+        assert_eq!(guard, "any {", "a pointer with no drawable marks bypasses the walk's guard");
+        // A new sample or camera can put a point off screen even if it wasn't there on the walk.
+        use crate::model::late_hud::late_border;
+        assert_eq!(late_border(marks.pointer, false, false), None);
+        assert_eq!(late_border(spot.pointer, true, false), spot.pointer);
+        assert_eq!(late_border(None::<[f32; 2]>, true, false), None);
+        assert_eq!(late_border(spot.pointer, false, true), spot.pointer);
+    }
+
+    #[test]
     fn the_dotted_pointer_is_not_drawn_while_either_fighter_stands_at_its_point() {
         use crate::model::chords::logical::{A, L};
         let mut w = save_wizard();
@@ -2353,8 +2383,8 @@ mod tests {
         // Held, the game shows the body or its own magnifier of it: the border pointer is left out.
         assert_eq!(w.marks([true, true]).shown(true).pointer, None);
         let place = include_str!("../runtime/features/record_place.rs");
-        let look = place.split("pub fn look(").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(look.contains(".shown(held[wizard.edit.index()] && published::hud())"));
+        let sampled = place.split("fn sampled_marks(").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(sampled.contains(".shown(held[wizard.edit.index()] && published::hud())"));
     }
 
     #[test]

@@ -148,6 +148,7 @@ impl TargetHud {
 }
 
 #[cfg(any(test, target_os = "switch"))]
+#[derive(Clone, Copy)]
 pub(crate) struct PathHud {
     pub(crate) selected: Option<usize>,
     pub(crate) panel: Option<crate::model::btt::PathPanel>,
@@ -1287,10 +1288,20 @@ impl Panes {
     pub(super) unsafe fn draw_precision(&self, shown: &mut CoursePanes,
         targets: &TargetHud, path: Option<&PathHud>,
         summary: Option<crate::model::btt_precision::Summary>, waiting: bool) -> Option<PinnedCue> {
-        use crate::model::btt::MAX;
-
         let projector = crate::runtime::features::hitbox::target_projector();
         let world = |point| projector.as_ref().and_then(|project| project(point));
+        let pin = self.course_geometry(shown, targets, path, &world);
+        let lines = self.course_panel(path, summary, waiting, shown.notice_bottom);
+        if lines == 0 && shown.lines != 0 { self.hide(p::IDX_BUFF_OVERLAY_PANEL); }
+        for line in lines..shown.lines { self.hide(p::IDX_BUFF_OVERLAY_LABEL + line); }
+        shown.lines = lines;
+        pin
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(super) unsafe fn course_geometry(&self, shown: &mut CoursePanes, targets: &TargetHud, path: Option<&PathHud>,
+        world: &dyn Fn([f32; 3]) -> Option<[f32; 2]>) -> Option<PinnedCue> {
+        use crate::model::btt::MAX;
         let project = |[x, y]: [f32; 2]| world([x, y, 0.0]);
         let mut dots = 0;
         if let Some(path) = path {
@@ -1387,10 +1398,6 @@ impl Panes {
         } else {
             self.hide(IDX_CONN);
         }
-        let lines = self.course_panel(path, summary, waiting, shown.notice_bottom);
-        if lines == 0 && shown.lines != 0 { self.hide(p::IDX_BUFF_OVERLAY_PANEL); }
-        for line in lines..shown.lines { self.hide(p::IDX_BUFF_OVERLAY_LABEL + line); }
-        shown.lines = lines;
         cue.and_then(|(_, [_, _, width], pin)| Some(PinnedCue { pin: pin?, tag: targets.egg_tag, width }))
     }
 
@@ -1526,7 +1533,7 @@ impl Panes {
     #[cfg(target_os = "switch")]
     pub(crate) unsafe fn draw_trace(&self, view: &crate::runtime::features::target_trace::TraceView) {
         use core::fmt::Write;
-        use crate::model::target_trace::{callout, PANEL_TOP, TRACE_CALLOUT_HEIGHT, TRACE_CALLOUT_WIDTH};
+        use crate::model::target_trace::PANEL_TOP;
         use crate::runtime::features::hitbox;
         let text = |index, x, y, width, color, args: core::fmt::Arguments<'_>| {
             let mut line = Text::<160>::new();
@@ -1534,7 +1541,6 @@ impl Panes {
             self.label(index, line.units(), x, y, width, color);
         };
         let green = [37, 205, 100, 255];
-        let ink_back = [16, 18, 25, 235];
         self.rect_at(IDX_BG, 0.0, PANEL_TOP - 150.0, 1920.0, 300.0, p::PANEL);
         let first = view.cursor.saturating_sub(12).min(view.total.saturating_sub(24));
         for cell in 0..24 {
@@ -1579,24 +1585,50 @@ impl Panes {
                 "Left/Right frame   Up/Down hitbox   A choose   L/R selected   Y clear all   X preview   B back"
             };
         text(IDX_HINT, 0.0, -500.0, 1750.0, TEXT_DIM, format_args!("{hints}"));
+        let heading = p::IDX_BUFF_OVERLAY_LABEL + 7;
+        if let Some((shape, number)) = self.trace_geometry(&view.ink(), &|p| hitbox::trace_point(p)) {
+            let mut label = Text::<64>::new();
+            let _ = write!(label, "Hitbox #{number}");
+            if view.slot_collision(shape.key.slot) { write_trace_source(&mut label, shape.key.kind, shape.key.slot); }
+            self.label(heading, label.units(), -700.0, -405.0, 440.0, green);
+        } else if view.selection.editing() {
+            let mut label = Text::<64>::new();
+            match view.selected_edit() {
+                Some((total, Some((index, entry)))) => {
+                    let _ = write!(label, "Selected {index}/{total} · Hitbox #{}", entry.number);
+                    write_trace_source(&mut label, entry.key.kind, entry.key.slot);
+                }
+                Some((_, None)) => { let _ = label.write_str("No selected hitboxes"); }
+                None => { let _ = label.write_str("Updating selection"); }
+            }
+            self.label(heading, label.units(), -650.0, -405.0, 545.0, green);
+        } else { self.hide(heading); }
+    }
+
+    #[cfg(target_os = "switch")]
+    pub(super) unsafe fn trace_geometry(&self, ink: &crate::runtime::features::target_trace::Ink,
+        project: &dyn Fn([f32; 3]) -> Option<[f32; 2]>) -> Option<(crate::runtime::features::target_trace::TraceShape, u32)> {
+        use core::fmt::Write;
+        use crate::model::target_trace::{callout, TRACE_CALLOUT_HEIGHT, TRACE_CALLOUT_WIDTH};
+        let green = [37, 205, 100, 255];
+        let ink_back = [16, 18, 25, 235];
         let midpoint = |a: [f32; 3], b: [f32; 3]| core::array::from_fn(|i| a[i].midpoint(b[i]));
         let mut centers = [[f32::NAN; 2]; TRACE_HITS];
-        for (center, shape) in centers.iter_mut().zip(view.shapes()) {
-            if let Some(point) = hitbox::trace_point(midpoint(shape.pill.0, shape.pill.1)) {
+        for (center, (shape, _)) in centers.iter_mut().zip(ink.shapes()) {
+            if let Some(point) = project(midpoint(shape.pill.0, shape.pill.1)) {
                 *center = point;
             }
         }
         let mut shown = 0;
-        let mut focus = false;
-        for (at, shape) in view.shapes().take(TRACE_HITS).enumerate() {
+        let mut focus = None;
+        for (at, (shape, selected)) in ink.shapes().enumerate() {
             let [x, y] = centers[at];
             if !x.is_finite() || !y.is_finite() { continue; }
-            let selected = view.selected_number(shape.key);
             let number = selected.unwrap_or(u32::from(shape.id));
             let mut digits = Text::<16>::new();
             let _ = write!(digits, "{number}");
             let [mx, my, mz] = midpoint(shape.pill.0, shape.pill.1);
-            let radius = hitbox::trace_point([mx, my + shape.pill.2, mz])
+            let radius = project([mx, my + shape.pill.2, mz])
                 .map_or(0.0, |edge| (edge[1] - y).abs());
             let scale = trace_digit_scale(&centers, at, radius, digits.units().len());
             let [left_edge, right_edge, face, weight] = trace_digit_panes(shown);
@@ -1612,14 +1644,14 @@ impl Panes {
             shown += 1;
             if shape.focused {
                 #[cfg(feature = "diag")]
-                crate::runtime::diag_reload::path_event(32, view.cursor as u64, [mx, my], shape.key.line,
+                crate::runtime::diag_reload::path_event(32, ink.cursor as u64, [mx, my], shape.key.line,
                     (u64::from(shape.key.ordinal) << 32) | (u64::from(shape.key.slot) << 16) | u64::from(shape.id));
-                focus = true;
+                focus = Some((shape, number));
                 let color = if selected.is_some() { green } else { TEXT };
                 let caption = if selected.is_some() { "A remove hitbox" } else { "A choose hitbox" };
                 let extent = [shape.pill.0, shape.pill.1].into_iter()
                     .flat_map(|end| [-shape.pill.2, shape.pill.2].map(|dy| [end[0], end[1] + dy, end[2]]))
-                    .filter_map(|point| hitbox::trace_point(point))
+                    .filter_map(project)
                     .fold(0.0f32, |extent, [_, edge]| extent.max((edge - y).abs()));
                 let callout = callout([x, y], extent);
                 let [cx, cy] = callout.label;
@@ -1631,12 +1663,6 @@ impl Panes {
                 for (dash, [x, y]) in callout.leader.into_iter().enumerate() {
                     self.rect_at(IDX_TILE_STRIPE + 24 + dash, x, y, 4.0, 8.0, color);
                 }
-                let mut heading = Text::<64>::new();
-                let _ = write!(heading, "Hitbox #{number}");
-                if view.slot_collision(shape.key.slot) {
-                    write_trace_source(&mut heading, shape.key.kind, shape.key.slot);
-                }
-                self.label(p::IDX_BUFF_OVERLAY_LABEL + 7, heading.units(), -700.0, -405.0, 440.0, green);
             }
         }
         for i in shown..TRACE_HITS {
@@ -1644,26 +1670,12 @@ impl Panes {
                 self.hide(index);
             }
         }
-        if !focus {
+        if focus.is_none() {
             self.hide(IDX_GREEN);
             self.hide(p::IDX_BUFF_OVERLAY_LABEL + 2);
             for i in 24..28 { self.hide(IDX_TILE_STRIPE + i); }
-            let heading = p::IDX_BUFF_OVERLAY_LABEL + 7;
-            if view.selection.editing() {
-                let mut label = Text::<64>::new();
-                match view.selected_edit() {
-                    Some((total, Some((index, entry)))) => {
-                        let _ = write!(label, "Selected {index}/{total} · Hitbox #{}", entry.number);
-                        write_trace_source(&mut label, entry.key.kind, entry.key.slot);
-                    }
-                    Some((_, None)) => { let _ = label.write_str("No selected hitboxes"); }
-                    None => { let _ = label.write_str("Updating selection"); }
-                }
-                self.label(heading, label.units(), -650.0, -405.0, 545.0, green);
-            } else {
-                self.hide(heading);
-            }
         }
+        focus
     }
 
     pub(crate) unsafe fn draw_scenario_marks(&self, marks: &[(u16, u16, u8)], count: u8, move_slots: usize) {
