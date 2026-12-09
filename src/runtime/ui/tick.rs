@@ -36,8 +36,7 @@ struct Resolved {
     crop: Crop,
     trace_mode: u8,
     course_panes: CoursePanes,
-    // Menu-pane ownership in one regular pass. In particular, an on-screen wizard pointer
-    // may cross the edge late, but only a foreground pass may show its stripes.
+    // (Pass, zone editor, foreground may draw borders, walk actually drew a border).
     late_menu: (u32, bool, bool, bool),
 }
 
@@ -352,7 +351,7 @@ impl LateMenu {
         let Resolved { panes, trace_mode, course_panes, crop, late_menu: (_, editing, border_admitted, walk_border), .. } = &mut *self.0;
         let Some(panes) = panes.as_ref() else { return };
         // A wizard can reproject its border, but only if this walk actually drew it.
-        let border = border.filter(|_| editor.is_some() || *walk_border);
+        let border = crate::model::late_hud::late_border(border, *walk_border, editor.is_some());
         let project = crate::runtime::features::hitbox::late_projector(camera);
         if *editing && *trace_mode == 0 {
             if let Some(rects) = rects { panes.crop_draw(rects); }

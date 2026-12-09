@@ -532,7 +532,8 @@ fn edge_wizard_notice_keeps_the_pages_the_sealed_rows_read() {
 #[test]
 fn edge_wizard_points_only_where_the_notice_shows_the_cpu() {
     let runtime = src("src/runtime/features/edge_juggle.rs");
-    assert!(item(&runtime, "pub fn look(").contains("sampled_marks(active)"));
+    assert!(item(&runtime, "pub fn look(").contains("ENGINE.try_lock().and_then(|e| sampled_marks(&e))"));
+    assert!(runtime.contains("publish_setup(origin, || sampled_marks(&engine).map(super::hitbox::SampledSetup::Edge))"));
     assert!(item(&runtime, "fn sampled_marks(").contains("wizard.marks()"));
     let hitbox = src("src/runtime/features/hitbox.rs");
     let draw = item(&hitbox, "fn draw_orbs_at(");
@@ -1268,9 +1269,9 @@ fn the_drill_picker_holds_the_cpu_at_the_picked_point() {
     let runtime = src("src/runtime/features/edge_juggle.rs");
     let frame = item(&runtime, "pub unsafe fn frame(");
     let picker = frame.split_once("if let Some(wizard) = &mut run.wizard {").expect("the picker branch").1;
-    let (picker, started) = picker
-        .split_once("post_notice(capture, run, best_time(bests, key), best_time(streaks, key));\n        return;\n    }\n")
-        .expect("the picker reports and returns");
+    let (picker, after_notice) = picker.split_once("post_notice(capture, run, best_time(bests, key), best_time(streaks, key));\n        super::hitbox::publish_setup")
+        .expect("the picker reports its result before publishing it");
+    let (_, started) = after_notice.split_once("SampledSetup::Edge));\n        return;\n    }\n").expect("the picker returns after publishing");
     assert!(picker.contains("run.cpu_view = hold_preview(preview, held_cpu, body, wizard.setup.cpu, &pair_live, &sleep);"));
     // A started drill wakes the CPU for the placement that follows.
     assert!(started.trim_start().starts_with("if pair_live() && preview.take().is_some() && held_cpu.take() == Some(body) {"));

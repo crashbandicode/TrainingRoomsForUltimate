@@ -132,7 +132,7 @@ impl<C> Gate<C> {
 pub struct SampleRequest(core::sync::atomic::AtomicU32);
 
 impl SampleRequest {
-    pub const EMPTY: Self = Self(core::sync::atomic::AtomicU32::new(0));
+    pub const fn empty() -> Self { Self(core::sync::atomic::AtomicU32::new(0)) }
 
     pub fn set(&self, seq: u32) { self.0.store(seq, core::sync::atomic::Ordering::Release); }
 
@@ -143,6 +143,12 @@ impl SampleRequest {
         if self.0.load(Ordering::Relaxed) == 0 { return 0; }
         self.0.swap(0, Ordering::AcqRel)
     }
+}
+
+/// A wizard may move or lose its pointer under reprojection, never acquire one. The BTT editor
+/// reprojects its own saved cursor and path as before.
+pub fn late_border<T>(projected: Option<T>, walked: bool, btt_editor: bool) -> Option<T> {
+    projected.filter(|_| walked || btt_editor)
 }
 
 /// The screens which own the walk's world pictures. A late projection must respect the same ownership.
@@ -296,7 +302,7 @@ mod tests {
 
     #[test]
     fn abandoned_begin_cannot_subscribe_future_samples() {
-        let request = SampleRequest::EMPTY;
+        let request = SampleRequest::empty();
         request.set(12);
         assert_eq!(request.take(), 12);
         assert_eq!(request.take(), 0, "no more calls from Deluxe");

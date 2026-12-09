@@ -38,7 +38,7 @@ static OPEN_LAYOUT: AtomicUsize = AtomicUsize::new(0);
 static OPEN_SEQ: AtomicU32 = AtomicU32::new(0);
 static NEXT_SEQ: AtomicU32 = AtomicU32::new(0);
 /// The relocated fighter sample between an accepted begin and its late/cancel.
-static SAMPLING: m::SampleRequest = m::SampleRequest::EMPTY;
+static SAMPLING: m::SampleRequest = m::SampleRequest::empty();
 
 pub(crate) fn take_sample() -> u32 { SAMPLING.take() }
 pub(crate) fn requested_sample() -> u32 { SAMPLING.requested() }

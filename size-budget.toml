@@ -3666,3 +3666,11 @@ ceiling = 245647
 date = "2026-12-09"
 reason = "Measured p23/lesslag-modes at adf824c96: redraw the five practice setup pictures with the frame's camera and fighter sample. Fixed zone, path and trace pictures, pass ownership and shared menu geometry add 246 normalized implementation lines."
 approved_by = "tr-primary-4, BRIEF-lesslag-modes 2026-12-09 §4: size budget at the measured count."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 245694
+date = "2026-12-09"
+reason = "Review of lesslag-modes: the walk owns wizard borders, fighter holds publish their pictures, and each accepted pass requests one sample. 245683 measured at 598255674, plus 11 normalized implementation lines for the border policy and sample constructor."
+approved_by = "tr-primary-4, BRIEF-lesslag-modes §4 and 2026-12-09 15:41:32Z review ruling: exact measured ceiling."

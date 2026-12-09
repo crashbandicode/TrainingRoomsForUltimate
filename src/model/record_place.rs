@@ -2365,6 +2365,12 @@ mod tests {
         let (before, _) = renderer.split_once("        if let Some(at) = marks.pointer {").unwrap();
         let guard = before.rsplit_once("\n    if ").unwrap().1.lines().next().unwrap();
         assert_eq!(guard, "any {", "a pointer with no drawable marks bypasses the walk's guard");
+        // A new sample or camera can put a point off screen even if it wasn't there on the walk.
+        use crate::model::late_hud::late_border;
+        assert_eq!(late_border(marks.pointer, false, false), None);
+        assert_eq!(late_border(spot.pointer, true, false), spot.pointer);
+        assert_eq!(late_border(None::<[f32; 2]>, true, false), None);
+        assert_eq!(late_border(spot.pointer, false, true), spot.pointer);
     }
 
     #[test]
