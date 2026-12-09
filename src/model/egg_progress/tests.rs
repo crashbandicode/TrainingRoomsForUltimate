@@ -152,6 +152,57 @@ fn adaptive_edits_round_trip_and_bad_input_preserves_bytes() {
     assert_eq!(Book::decode(&serde_json::to_vec(&raw).unwrap()).unwrap_err(), FileIssue::Invalid);
     assert_eq!(Book::decode(&vec![b' '; MAX_JSON_BYTES + 1]).unwrap_err(), FileIssue::TooLarge);
     assert_eq!(Book::decode(b"{broken").unwrap_err(), FileIssue::Invalid);
+    struct Never;
+    impl std::io::Read for Never {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> { panic!("oversized file read") }
+    }
+    assert_eq!(Book::read(Never, MAX_JSON_BYTES as u64 + 1).unwrap_err(), FileIssue::TooLarge);
+    assert_eq!(Book::read(std::io::repeat(b' '), 0).unwrap_err(), FileIssue::TooLarge);
+}
+
+#[test]
+fn csv_and_adaptive_use_the_same_latched_winners_and_expiries() {
+    use crate::model::scene::{session::PracticeClock, Scene};
+    let clock = PracticeClock::new();
+    clock.sample(clock.observe(), Some(Scene::Lobby), true, true);
+    let owner = clock.current().unwrap();
+    let start = sessions::Start { owner, fighter: 6, rule: Rule::Selected, accuracy: true, date: 100, settings: 1 };
+    let mut batch = Batch::prepare().unwrap();
+    let choices = [CourseSelection { key: key(1, 0), number: 12 }, CourseSelection { key: key(2, 0), number: 34 }];
+    let captions = ["fair".to_owned(), "late, bair".to_owned()];
+    for (which, cell, frames, wrong, expired) in [(HitIndex::Choice(1), 6, 10, 1, false), (HitIndex::Unassigned, 2, 60, 0, true)] {
+        batch.record(TargetRow::new(cell, which, Sample { frames, wrong, expired }));
+    }
+    batch.omit_unverified_break();
+    let ended = sessions::Ended { start, batch };
+    let export = export::Export { session: 77, end: &ended, choices: &choices, captions: &captions };
+    let mut bytes = Vec::new(); header(&mut bytes).unwrap(); export.append(&mut bytes).unwrap();
+    let mut b = Book::default(); export.observe(&mut b).unwrap();
+    assert_eq!(scan(bytes.as_slice(), |row| {
+        assert_eq!((row.session, row.omitted), (77, 1));
+        let c = b.map(row.series)[row.cell as usize];
+        assert_eq!(c.speed.unwrap().score, f64::from(row.sample.frames));
+        if row.target == 1 { assert_eq!((row.number, row.name, c.accuracy.unwrap().score), (Some(34), "late, bair", 0.5)); }
+        else { assert_eq!(row.series.hitbox, Hitbox::Unassigned); assert!(c.accuracy.is_none()); }
+        Ok(())
+    }).unwrap(), 77);
+    let mut r = CoursePrecision { selections: choices.to_vec(), options: Default::default() };
+    let mut legal = [false; CELLS]; legal[2] = true; legal[6] = true;
+    let mut raw: serde_json::Value = serde_json::from_slice(&b.encode().unwrap()).unwrap();
+    // Give each selected identity the opposite forced cell; an expiry group is not a choice.
+    let mut g = raw["groups"].as_array().unwrap().iter().find(|g| g["series"]["hitbox"].get("trace").is_some()).unwrap().clone();
+    let g2 = raw["groups"].as_array_mut().unwrap().iter_mut().find(|g| g["series"]["hitbox"].get("trace").is_some()).unwrap();
+    g2["cells"] = serde_json::json!({"low_right":{"weight":0}, "high_left":{"weight":1}});
+    g["series"]["hitbox"] = serde_json::json!(Hitbox::trace(choices[0].key));
+    g["cells"] = serde_json::json!({"low_right":{"weight":1}, "high_left":{"weight":0}});
+    raw["groups"].as_array_mut().unwrap().push(g);
+    let mut quiz = raw["groups"].as_array().unwrap().last().unwrap().clone(); quiz["series"]["rule"] = "quiz".into();
+    raw["groups"].as_array_mut().unwrap().push(quiz);
+    let b = Book::decode(&serde_json::to_vec(&raw).unwrap()).unwrap();
+    let d = b.lottery(6, &r, None, View::Speed, legal).unwrap(); assert_eq!((d.shares[2], d.shares[6]), (0.5, 0.5));
+    r.options.random = true;
+    assert!(b.lottery(6, &r, None, View::Speed, legal).is_none());
+    assert_eq!(b.lottery(6, &r, Some(0), View::Speed, legal).unwrap().shares[2], 1.0);
 }
 
 #[test]
@@ -301,6 +352,16 @@ fn progress_browses_archived_keys_renames_and_only_tracked_accuracy() {
     assert_eq!(renamed.caption, "late bair");
     assert_eq!(renamed.chart.recent.len(), 2);
     assert_eq!(renamed.map.unwrap()[4].unwrap().score, 19.0);
+    let bars = crate::model::panes::Area { x: 0., y: 100., w: 600., h: 100. };
+    let map = crate::model::panes::Area { y: -100., ..bars };
+    let drawing = super::plot::Plot::new(&renamed, "P1", bars, map);
+    assert_eq!(drawing.summary.string_lossy(), "Best 10.0f   Latest 10.0f   First 2: 16.0f");
+    assert_eq!(drawing.cells[4].unwrap().label.string_lossy(), "19.0f");
+    assert!(drawing.bars[0].unwrap().h > drawing.bars[1].unwrap().h);
+    assert!(drawing.bars[0].unwrap().x < drawing.bars[1].unwrap().x);
+    assert!(drawing.bars[2..].iter().all(Option::is_none));
+    let empty = super::plot::Plot::new(&page(Filter::enter(8, Rule::Quiz)), "Other fighter", bars, map);
+    assert!(empty.bars.iter().all(Option::is_none) && empty.cells.iter().all(Option::is_none));
     assert_eq!(go(&renamed, Button::R), Action::Read(f));
     assert_eq!(go(&renamed, Button::X), Action::Read(Filter { view: View::Accuracy, ..two }));
 }

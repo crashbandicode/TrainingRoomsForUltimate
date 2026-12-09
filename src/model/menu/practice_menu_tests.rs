@@ -1048,7 +1048,7 @@ fn sub_screen_keys_match_the_page() {
     let mut m = opened(Game::Eggs);
     // Up from Start wraps to the last row; Down comes back.
     m.press(Button::Up);
-    assert_eq!(m.help_row().map(|r| r.title), Some("Run settings"));
+    assert_eq!(m.help_row().map(|r| r.title), Some("Progress"));
     m.press(Button::Down);
     m.press(Button::Down);
     m.press(Button::Down);

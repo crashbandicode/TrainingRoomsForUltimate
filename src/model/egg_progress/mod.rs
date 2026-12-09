@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 
 pub mod adaptive;
 pub mod browse;
+pub mod export;
 pub mod history;
+pub mod plot;
 pub mod save;
 pub mod sessions;
 
@@ -103,6 +105,8 @@ impl TargetRow {
     }
 
     pub fn sample(self) -> Sample { Sample { frames: self.frames, wrong: self.wrong, expired: self.expired } }
+
+    pub fn choice_index(self) -> Option<usize> { (self.choice < u32::MAX - 1).then_some(self.choice as usize) }
 
     pub fn hitbox(self, choices: &[CourseSelection]) -> Option<(Hitbox, Option<u32>)> {
         if self.choice == u32::MAX { Some((Hitbox::Any, None)) }

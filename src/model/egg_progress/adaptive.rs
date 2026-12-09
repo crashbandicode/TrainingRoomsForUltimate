@@ -1,7 +1,7 @@
 //! Worker-side editable scores and the fixed eleven-cell lottery used by both the map and spawner.
-use super::{Sample, Series, View, CELLS, CELL_NAMES, MAX_JSON_BYTES};
+use super::{CoursePrecision, Hitbox, Rule, Sample, Series, View, CELLS, CELL_NAMES, MAX_JSON_BYTES};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, io::{self, Write}};
+use std::{collections::BTreeMap, io::{self, Read, Write}};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -70,9 +70,17 @@ impl Default for Book {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FileIssue { TooLarge, Invalid }
+pub enum FileIssue { TooLarge, Invalid, Unreadable }
 
 impl Book {
+    pub fn read(reader: impl Read, declared: u64) -> Result<Self, FileIssue> {
+        if declared > MAX_JSON_BYTES as u64 { return Err(FileIssue::TooLarge); }
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(declared as usize).map_err(|_| FileIssue::Unreadable)?;
+        reader.take(MAX_JSON_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|_| FileIssue::Unreadable)?;
+        Self::decode(&bytes)
+    }
+
     /// Worker checks length before reserving, then reads at most the limit plus one byte. A failure
     /// is distinct from a new book: continue on even shares and do not replace the user's file.
     pub fn decode(bytes: &[u8]) -> Result<Self, FileIssue> {
@@ -107,6 +115,19 @@ impl Book {
     pub fn map(&self, series: Series) -> [CellStats; CELLS] {
         let cells = self.index(series).ok().map(|i| &self.groups[i].cells);
         CELL_NAMES.map(|name| cells.and_then(|m| m.get(name)).copied().unwrap_or_default())
+    }
+
+    /// Only reads the Start snapshot. The game can apply the exact legal-cell mask discovered
+    /// for this flight without allocating or updating the history it is sampling.
+    pub fn lottery(&self, fighter: i32, rules: &CoursePrecision, requested: Option<usize>, view: View, legal: [bool; CELLS]) -> Option<Distribution> {
+        let rule = Rule::effective(rules);
+        let for_key = |hitbox| distribution(&self.map(Series { fighter, rule, hitbox }), &self.limits, view, legal);
+        let choices = rules.required_hits();
+        Some(match rule {
+            Rule::Any => for_key(Hitbox::Any),
+            Rule::Quiz => for_key(Hitbox::trace(choices.get(requested?)?.key)),
+            Rule::Selected => selected_mix(choices.iter().map(|c| for_key(Hitbox::trace(c.key)))),
+        })
     }
     pub fn record(&mut self, series: Series, cell: u8, sample: Sample, accuracy: bool) {
         let name = CELL_NAMES[cell as usize];

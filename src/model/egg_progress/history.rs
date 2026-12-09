@@ -39,7 +39,14 @@ fn median(values: &mut [f64]) -> Option<f64> {
 pub struct Chart {
     pub recent: VecDeque<(u64, f64)>, pub first: Vec<f64>, pub best: Option<f64>,
 }
-impl Chart { pub fn baseline(&self) -> Option<f64> { median(&mut self.first.clone()) } }
+impl Chart {
+    pub fn baseline(&self) -> Option<f64> {
+        let mut first = [0.0; 5];
+        let n = self.first.len().min(first.len());
+        first[..n].copy_from_slice(&self.first[..n]);
+        median(&mut first[..n])
+    }
+}
 
 pub struct Trend { filter: Filter, id: Option<u64>, values: Vec<f64>, chart: Chart }
 
