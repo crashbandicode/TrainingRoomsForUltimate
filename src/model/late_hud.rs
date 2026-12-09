@@ -301,6 +301,27 @@ mod tests {
     }
 
     #[test]
+    fn consecutive_begins_publish_each_hold_then_expire() {
+        let request = SampleRequest::empty();
+        let mut gate = Gate::NEW;
+        gate.begin(70, || None);
+        let mut published = Vec::new();
+        for seq in 1..=6 {
+            let frame = 70 + u64::from(seq);
+            gate.plan(seq);
+            let early = seq % 2 == 0;
+            if early && request.requested() != 0 { published.push(frame); }
+            assert_eq!(gate.begin(frame, || Some(())), Count::Accepted);
+            request.set(seq);
+            if !early && request.requested() != 0 { published.push(frame); }
+            request.take(); // phase 8; even without late/cancel the caller must expire
+        }
+        assert_eq!(published, [71, 72, 73, 74, 75, 76], "a hold can precede its frame's Draw job");
+        request.take(); // one frame without begin
+        assert_eq!(request.requested(), 0);
+    }
+
+    #[test]
     fn abandoned_begin_cannot_subscribe_future_samples() {
         let request = SampleRequest::empty();
         request.set(12);
