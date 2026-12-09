@@ -13,20 +13,33 @@ pub struct QuizDeal {
     order: Vec<usize>,
     remaining: usize,
     current: Option<usize>,
+    serial: Option<u32>,
 }
 
 impl QuizDeal {
-    pub const EMPTY: Self = Self { policy: QuizDraw::Any, order: Vec::new(), remaining: 0, current: None };
+    pub const EMPTY: Self = Self { policy: QuizDraw::Any, order: Vec::new(), remaining: 0, current: None, serial: None };
 
     /// Only the worker creates storage. Retry makes the entire permutation available again.
     pub fn prepare(policy: QuizDraw, count: usize) -> Self {
         let order = if policy == QuizDraw::Bag { (0..count).collect() } else { Vec::new() };
-        Self { policy, remaining: order.len(), order, current: None }
+        Self { policy, remaining: order.len(), order, current: None, serial: None }
     }
 
-    pub fn restart(&mut self) { self.current = None; self.remaining = self.order.len(); }
+    pub fn restart(&mut self) { self.current = None; self.serial = None; self.remaining = self.order.len(); }
 
     pub fn current(&self) -> Option<usize> { self.current }
+
+    /// Called before choosing coordinates, and again when the live scoring slot is installed.
+    /// Geometry retries and installation share one deal. The old scoring slot remains readable
+    /// through replacement, so the old target's wrong count is never taken from the new slot.
+    pub fn for_birth(&mut self, serial: u32, rules: &CoursePrecision, broken: bool, rng: &mut Rng) -> Option<usize> {
+        if !rules.options.random || rules.required_hits().is_empty() { return None; }
+        if self.serial != Some(serial) {
+            self.next(rules.required_hits().len(), broken, rng);
+            self.serial = Some(serial);
+        }
+        self.current
+    }
 
     fn next(&mut self, count: usize, broken: bool, rng: &mut Rng) -> usize {
         if self.policy == QuizDraw::Keep && !broken {
@@ -252,9 +265,7 @@ impl Attempt {
     pub fn assign_egg(&mut self, serial: u32, rules: &CoursePrecision, deal: &mut QuizDeal, rng: &mut Rng) {
         let broken = self.broken & 1 != 0;
         self.ensure_target(0, serial, || {
-            let choices = rules.required_hits();
-            if !rules.options.random || choices.is_empty() { return None; }
-            let picked = choices[deal.next(choices.len(), broken, rng)];
+            let picked = rules.required_hits()[deal.for_birth(serial, rules, broken, rng)?];
             Some(NumberedRule { key: picked.key, number: picked.number })
         });
     }

@@ -3,6 +3,7 @@ use super::{hitbox_choice::{CoursePrecision, CourseSelection}, trace_hit::TraceK
 use serde::{Deserialize, Serialize};
 
 pub mod adaptive;
+pub mod browse;
 pub mod history;
 pub mod save;
 pub mod sessions;

@@ -379,6 +379,7 @@ struct BestKey {
     choices: u64,
     fighter: u8,
     mode: u8,
+    adaptive: bool,
 }
 
 /// The run: armed by a menu close with the row on, until Off or the end of practice.
@@ -402,6 +403,7 @@ pub struct Run {
     motion: Option<Motion>,
     event: TargetEvent,
     track_progress: bool,
+    adaptive: bool,
     spawn_cell: Option<u8>,
     completed: Option<ProgressTarget>,
     /// Eggs broken this run.
@@ -461,6 +463,7 @@ impl Run {
         motion: None,
         event: TargetEvent::None,
         track_progress: false,
+        adaptive: false,
         spawn_cell: None,
         completed: None,
         score: 0,
@@ -534,7 +537,9 @@ impl Run {
     }
 
     /// Latched at explicit Start after `plan` resets the run.
-    pub fn track_progress(&mut self, enabled: bool) { self.track_progress = enabled; }
+    pub fn track_progress(&mut self, enabled: bool) { self.track_progress = enabled; self.adaptive &= enabled; }
+
+    pub fn set_adaptive(&mut self, enabled: bool) { self.adaptive = self.track_progress && enabled; }
 
     pub fn take_completed(&mut self) -> Option<ProgressTarget> { self.completed.take() }
 
@@ -795,10 +800,10 @@ impl Run {
     /// does not call this.
     pub fn reset(&mut self, seed: u32) {
         if self.rows[0] != OFF {
-            let settings = (self.areas, self.paths, self.expiry, self.best_group, self.track_progress);
+            let settings = (self.areas, self.paths, self.expiry, self.best_group, self.track_progress, self.adaptive);
             self.start(self.rows, seed);
             self.still = 0;
-            (self.areas, self.paths, self.expiry, self.best_group, self.track_progress) = settings;
+            (self.areas, self.paths, self.expiry, self.best_group, self.track_progress, self.adaptive) = settings;
         }
     }
 
@@ -1229,11 +1234,11 @@ impl Run {
                 }
                 let (k, m) = (kind as usize & 127, usize::from(self.rows[0] - TIMED));
                 let value = if m == 0 { self.score } else { !self.frames };
-                self.best[128][m] = if self.best_group == 0 {
+                self.best[128][m] = if self.best_group == 0 && !self.adaptive {
                     self.best[k][m] = self.best[k][m].max(value);
                     self.best[k][m]
                 } else {
-                    let key = BestKey { choices: self.best_group, fighter: k as u8, mode: m as u8 };
+                    let key = BestKey { choices: self.best_group, fighter: k as u8, mode: m as u8, adaptive: self.adaptive };
                     super::practice_games::record_max(&mut self.filtered_best, key, value)
                 };
                 self.empty_target();
@@ -1374,6 +1379,25 @@ mod standing_notice_tests {
 
     const TRAINING: Facts = Facts { native_training: true, lobby_active: false, waiting_room: false, busy: false };
     const VIEW: View = View([14.0; 2], [0.0, -300.0], [-HALF_WIDTH, HALF_WIDTH], None);
+
+    #[test]
+    fn adaptive_best_is_separate() {
+        let mut run = Run::IDLE;
+        for group in [0, 27] {
+            for (adaptive, score, want) in [(false, 14, 14), (true, 2, 2), (true, 5, 5), (false, 3, 14)] {
+                run.start([TIMED, ANY, NORMAL, DISC, IN_VIEW], 7);
+                run.set_best_group(group);
+                run.track_progress(true);
+                run.set_adaptive(adaptive);
+                run.reset(8);
+                for _ in 0..=SETTLE { run.see(true, || Some(VIEW)); }
+                run.score = score;
+                run.frames = 1;
+                assert_eq!(run.step(true, 0.0, &[], false, 6), Some(END_FRAMES));
+                assert_eq!(run.practice_fields().best, Some(want));
+            }
+        }
+    }
 
     #[test]
     fn expired_time_is_finished_and_reset_restarts_the_round() {

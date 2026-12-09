@@ -26,7 +26,7 @@ impl FromStr for Hitbox {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Filter { pub fighter: i32, pub rule: Rule, pub hitbox: Option<Hitbox>, pub view: View }
 
 fn median(values: &mut [f64]) -> Option<f64> {

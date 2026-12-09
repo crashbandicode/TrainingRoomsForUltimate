@@ -125,8 +125,13 @@ fn quiz_draws_and_expiry() {
         let mut kept = None;
         let mut completed = Vec::new();
         for serial in 0..48 {
+            let requested = deal.for_birth(serial, &rules, kept.is_none(), &mut rng).unwrap();
+            let after_deal = rng.clone();
+            // Failed placement can retry the same serial before the CPU or disc exists.
+            assert_eq!(deal.for_birth(serial, &rules, false, &mut rng), Some(requested));
             attempt.assign_egg(serial, &rules, &mut deal, &mut rng);
             let asked = attempt.requirement(0).unwrap();
+            assert_eq!((asked.key, &rng), (rules.selections[requested].key, &after_deal));
             let state = rng.clone();
             attempt.assign_egg(serial, &rules, &mut deal, &mut rng);
             assert_eq!(rng, state, "two contacts on one egg must not draw twice");

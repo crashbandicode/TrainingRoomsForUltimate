@@ -267,3 +267,40 @@ fn trend_separates_rules_views_and_sessions() {
     let accuracy = accuracy.finish();
     assert_eq!((accuracy.recent.len(), accuracy.recent[0], accuracy.best), (13, (2, 1.0), Some(1.0)));
 }
+
+#[test]
+fn progress_browses_archived_keys_renames_and_only_tracked_accuracy() {
+    use super::browse::{Action, Page};
+    use crate::model::menu::input::Button;
+    let f = Filter::enter(6, Rule::Selected);
+    let a = Hitbox::trace(key(1, 0));
+    let b = Hitbox::trace(key(2, 0));
+    let mut bytes = Vec::new();
+    let mut book = Book::default();
+    header(&mut bytes).unwrap();
+    for (i, (hitbox, name, frames, accuracy)) in [(a, "up air", 18, false), (b, "old bair", 22, true), (b, "late bair", 10, true)].into_iter().enumerate() {
+        let series = Series { fighter: 6, rule: f.rule, hitbox };
+        let sample = Sample { frames, wrong: 1, expired: false };
+        book.record(series, 4, sample, accuracy);
+        CsvRow { series, sample, accuracy, session: i as u64 + 1, target: 1, date: 100, number: Some(12), cell: 4, name,
+            truncated: false, omitted: 0 }.write(&mut bytes).unwrap();
+    }
+    let page = |query| Page::read(bytes.as_slice(), Some(&book), query).unwrap();
+    let all = page(f);
+    let go = |page: &Page, input| page.press(input, &[6,8]);
+    assert_eq!(go(&all, Button::Down), Action::Read(Filter::enter(8, Rule::Selected)));
+    assert_eq!(go(&all, Button::Y), Action::Read(Filter::enter(6, Rule::Quiz)));
+    assert_eq!(go(&all, Button::B), Action::Back);
+    let one = Filter { hitbox: Some(a), ..f };
+    let two = Filter { hitbox: Some(b), ..f };
+    assert_eq!(go(&all, Button::L), Action::Read(two));
+    assert_eq!(go(&all, Button::R), Action::Read(one));
+    assert_eq!(go(&page(one), Button::X), Action::Stay);
+    assert_eq!(go(&page(one), Button::R), Action::Read(two));
+    let renamed = page(two);
+    assert_eq!(renamed.caption, "late bair");
+    assert_eq!(renamed.chart.recent.len(), 2);
+    assert_eq!(renamed.map.unwrap()[4].unwrap().score, 19.0);
+    assert_eq!(go(&renamed, Button::R), Action::Read(f));
+    assert_eq!(go(&renamed, Button::X), Action::Read(Filter { view: View::Accuracy, ..two }));
+}
