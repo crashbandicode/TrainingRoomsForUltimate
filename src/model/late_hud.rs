@@ -113,10 +113,10 @@ impl<C> Gate<C> {
         if self.begun.is_some() { Count::Accepted } else { Count::Stale }
     }
 
-    /// Finish `frame`: its plan when it was begun for this frame.
+    /// The walk sequence accepted by `begin`.
     pub fn begun_seq(&self) -> Option<u32> { self.begun.as_ref().map(|(_, seq, _)| *seq) }
 
-    /// Consume only the named frame's plan and camera.
+    /// Finish `frame`: consume only its own plan and camera.
     pub fn late(&mut self, frame: u64) -> Option<(u32, C)> {
         self.begun.take_if(|(owner, _, _)| *owner == frame).map(|(_, seq, camera)| (seq, camera))
     }
@@ -124,6 +124,24 @@ impl<C> Gate<C> {
     /// Drop `frame` without a redraw.
     pub fn cancel(&mut self, frame: u64) {
         let _ = self.late(frame);
+    }
+}
+
+/// One accepted pass buys one phase-8 sample, not a subscription. The following UI walk
+/// expires an unused request even if no phase-8 callback or caller finish ran.
+pub struct SampleRequest(core::sync::atomic::AtomicU32);
+
+impl SampleRequest {
+    pub const EMPTY: Self = Self(core::sync::atomic::AtomicU32::new(0));
+
+    pub fn set(&self, seq: u32) { self.0.store(seq, core::sync::atomic::Ordering::Release); }
+
+    pub fn requested(&self) -> u32 { self.0.load(core::sync::atomic::Ordering::Acquire) }
+
+    pub fn take(&self) -> u32 {
+        use core::sync::atomic::Ordering;
+        if self.0.load(Ordering::Relaxed) == 0 { return 0; }
+        self.0.swap(0, Ordering::AcqRel)
     }
 }
 
@@ -274,6 +292,19 @@ mod tests {
         gate.plan(7);
         assert_eq!(gate.begin(11, || None), Count::Stale);
         assert_eq!(gate.late(11), None);
+    }
+
+    #[test]
+    fn abandoned_begin_cannot_subscribe_future_samples() {
+        let request = SampleRequest::EMPTY;
+        request.set(12);
+        assert_eq!(request.take(), 12);
+        assert_eq!(request.take(), 0, "no more calls from Deluxe");
+        request.set(13);
+        request.set(0); // next regular walk; previous frame never reached the sampling point
+        assert_eq!(request.take(), 0);
+        request.set(14);
+        assert_eq!(request.take(), 14);
     }
 
     #[test]

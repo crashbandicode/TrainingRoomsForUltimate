@@ -459,6 +459,7 @@ pub(super) unsafe fn hold_result(block: &Block, visit: HoldVisit, lifting: bool)
     let first = session.held.is_none();
     session.held = root.map(|root| (frame as usize, root));
     session.refused = !lifting && !matches!(block.ask(), Ask::None) && session.held.is_none();
+    super::hitbox::publish_setup(visit.actor.origin, || sampled_ink(session).map(super::hitbox::SampledSetup::Trace));
     if let (Some((cursor, root)), Some(take)) = (session.held, session.take.as_ref()) {
         let mut bounds = PreviewBounds::new(root);
         for (_, _, pill) in take.hitboxes(cursor) {
@@ -672,10 +673,9 @@ impl Ink {
     }
 }
 
-/// Called with a relocated sample requested by the walk. No Arc or editable session leaves this read.
-pub(super) fn sampled_ink() -> Option<Ink> {
-    let stored = SESSION.try_lock()?;
-    let s = stored.as_ref().filter(|s| status() == (s.epoch | REVIEW))?;
+/// Picture of the hold just acknowledged by P1. No second acquisition of SESSION.
+fn sampled_ink(s: &Session) -> Option<Ink> {
+    if status() != (s.epoch | REVIEW) { return None; }
     let take = s.take.as_ref()?;
     let cursor = s.cursor.frame;
     let root = s.held.filter(|(frame, _)| *frame == cursor).map(|(_, root)| root);

@@ -38,9 +38,10 @@ static OPEN_LAYOUT: AtomicUsize = AtomicUsize::new(0);
 static OPEN_SEQ: AtomicU32 = AtomicU32::new(0);
 static NEXT_SEQ: AtomicU32 = AtomicU32::new(0);
 /// The relocated fighter sample between an accepted begin and its late/cancel.
-static SAMPLING: AtomicU32 = AtomicU32::new(0);
+static SAMPLING: m::SampleRequest = m::SampleRequest::EMPTY;
 
-pub(crate) fn sampling_seq() -> u32 { SAMPLING.load(Ordering::Acquire) }
+pub(crate) fn take_sample() -> u32 { SAMPLING.take() }
+pub(crate) fn requested_sample() -> u32 { SAMPLING.requested() }
 
 struct State {
     gate: Gate<Camera>,
@@ -78,6 +79,9 @@ pub(crate) unsafe fn open_pass(holder: *const u8, layout: *mut Layout) -> Option
     if !ARMED.load(Ordering::Relaxed) {
         return None;
     }
+    // The UI walk joins before the Draw job's begin. This is the next frame, even if
+    // the previous one never sampled or finished and Deluxe is now in Vanilla.
+    SAMPLING.set(0);
     let name = registry::layout_name(layout)?;
     if name != b"info_training" && name != b"info_waiting" {
         return None;
@@ -155,7 +159,7 @@ unsafe fn camera() -> Option<Camera> {
 /// Deluxe's Draw job, before the Training pass is drawn. Outside practice (an online match, the menus) it disarms and
 /// returns before anything else.
 unsafe extern "C" fn begin(frame: u64) -> u32 {
-    SAMPLING.store(0, Ordering::Release);
+    SAMPLING.set(0);
     if scene::current().is_none() {
         ARMED.store(false, Ordering::Relaxed);
         return 0;
@@ -170,7 +174,7 @@ unsafe extern "C" fn begin(frame: u64) -> u32 {
     };
     ARMED.store(true, Ordering::Relaxed);
     let result = state.gate.begin(frame, || camera());
-    if result == Count::Accepted { SAMPLING.store(state.gate.begun_seq().unwrap_or(0), Ordering::Release); }
+    if result == Count::Accepted { SAMPLING.set(state.gate.begun_seq().unwrap_or(0)); }
     count(result);
     u32::from(result == Count::Accepted)
 }
@@ -178,7 +182,7 @@ unsafe extern "C" fn begin(frame: u64) -> u32 {
 /// Deluxe's main thread after the relocated fighter work, before it recalculates, draws and closes the Training pass:
 /// the holder it redrew, or 0.
 unsafe extern "C" fn late(frame: u64) -> usize {
-    SAMPLING.store(0, Ordering::Release);
+    SAMPLING.set(0);
     let begun = match STATE.try_lock() {
         None => Err(Decline::Busy),
         Some(mut state) => state.gate.late(frame).map(|(seq, camera)| (seq, state.holder, state.layout, camera)).ok_or(Decline::Stale),
@@ -197,7 +201,7 @@ unsafe extern "C" fn late(frame: u64) -> usize {
 
 /// The begun frame is drawn without `late`.
 unsafe extern "C" fn cancel(frame: u64) {
-    SAMPLING.store(0, Ordering::Release);
+    SAMPLING.set(0);
     if let Some(mut state) = STATE.try_lock() {
         state.gate.cancel(frame);
     }

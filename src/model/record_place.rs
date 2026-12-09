@@ -2322,7 +2322,8 @@ mod tests {
         let frame = place.split("pub unsafe fn frame(").nth(1).unwrap().split("pub fn look(").next().unwrap();
         assert!(frame.contains("placement::hold_at(&mut holds[who.index()]"));
         let look = place.split("pub fn look(").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(look.contains("sampled_marks(active)"));
+        assert!(look.contains("ENGINE.try_lock().and_then(|e| sampled_marks(&e))"));
+        assert!(frame.contains("|| sampled_marks(&engine).map(super::hitbox::SampledSetup::Record)"));
         let sampled = place.split("fn sampled_marks(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(sampled.contains("[holds[0].is_some(), holds[1].is_some()]") && sampled.contains("wizard.marks(held)"));
     }

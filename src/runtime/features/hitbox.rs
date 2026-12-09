@@ -1344,32 +1344,25 @@ struct OverlaySample {
     pictures: PracticePictures,
     anchors: [Option<WorldAnchor>; hitbox::FIGHTER_SETS],
     quiz_head: Option<(scene::Session, u32, FighterLife, [f32; 3])>,
-    setup: SampledSetup,
+    setup_seq: u32,
 }
 
 /// Only read for an accepted late frame. The walk never consumes a relocated pose.
 #[derive(Clone, Copy)]
-enum SampledSetup {
-    None,
-    Record(u32, Marks),
-    Edge(u32, Marks),
-    Trace(u32, super::target_trace::Ink),
+pub(super) enum SampledSetup {
+    Record(Marks),
+    Edge(Marks),
+    Trace(super::target_trace::Ink),
 }
 
-impl SampledSetup {
-    fn capture(origin: Option<scene::Session>) -> Self {
-        let seq = crate::runtime::late_hud::sampling_seq();
-        if seq == 0 || origin.is_none() { return Self::None; }
-        if super::record_place::wizard_active() {
-            return super::record_place::sampled_marks(true).map_or(Self::None, |marks| Self::Record(seq, marks));
-        }
-        if super::edge_juggle::wizard_active() {
-            return super::edge_juggle::sampled_marks(true).map_or(Self::None, |marks| Self::Edge(seq, marks));
-        }
-        if super::target_trace::visible() {
-            return super::target_trace::sampled_ink().map_or(Self::None, |ink| Self::Trace(seq, ink));
-        }
-        Self::None
+// Writers already own their fighter/hold state. No reader of the picture needs a gameplay lock.
+static SETUP: Mutex<Option<(scene::Session, u32, SampledSetup)>> = Mutex::new(None);
+
+pub(super) fn publish_setup(origin: scene::Session, picture: impl FnOnce() -> Option<SampledSetup>) {
+    let seq = crate::runtime::late_hud::requested_sample();
+    if seq != 0 {
+        let picture = picture();
+        if let Some(mut slot) = SETUP.try_lock() { *slot = picture.map(|p| (origin, seq, p)); }
     }
 }
 
@@ -1801,17 +1794,22 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
         n_targets = orbs::target_hurt_orbs(&own[..3], &mut targets);
         n_targets += orbs::target_hurt_orbs(&marks, &mut targets[n_targets..]);
     }
-    let sampled = late.as_ref().zip(board.as_ref()).map(|(l, b)| (l.plan.seq, &b.setup));
-    let ink = if trace && late.is_some() {
-        match sampled {
-            Some((seq, SampledSetup::Trace(mark, ink))) if seq == *mark => Some(ink),
-            _ => return Err(Decline::NoSample),
-        }
+    let slot = if let Some(l) = late.as_ref().filter(|_| trace || record_wizard || edge_wizard) {
+        if !board.as_ref().is_some_and(|b| b.setup_seq == l.plan.seq) { return Err(Decline::NoSample); }
+        let slot = SETUP.try_lock().ok_or(Decline::Busy)?;
+        if !slot.as_ref().is_some_and(|(session, seq, _)| Some(*session) == origin && *seq == l.plan.seq) { return Err(Decline::NoSample); }
+        Some(slot)
     } else { None };
-    let mut marks = if let Some((seq, pose)) = sampled.filter(|_| record_wizard || edge_wizard) {
+    let sampled = slot.as_deref().and_then(Option::as_ref).map(|(_, _, pose)| pose);
+    let ink = match sampled {
+        Some(SampledSetup::Trace(ink)) if trace => Some(ink),
+        Some(_) if trace => return Err(Decline::NoSample),
+        _ => None,
+    };
+    let mut marks = if let Some(pose) = sampled.filter(|_| record_wizard || edge_wizard) {
         match pose {
-            SampledSetup::Record(mark, marks) if seq == *mark && record_wizard => *marks,
-            SampledSetup::Edge(mark, marks) if seq == *mark && edge_wizard => *marks,
+            SampledSetup::Record(marks) if record_wizard => *marks,
+            SampledSetup::Edge(marks) if edge_wizard => *marks,
             _ => return Err(Decline::NoSample),
         }
     } else if record_wizard {
@@ -1889,7 +1887,7 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
     let mut used = orbs::PaneUse::default();
     let mut crop = None;
     let (mut over, mut looks) = (0u32, [None; 3 + btt::LOOKS]);
-    if any || marks.pointer.is_some() && late.is_some() {
+    if any {
         let half = match &late {
             Some(late) => late.camera.half,
             None => hud_half().unwrap_or_default(),
@@ -2437,6 +2435,7 @@ unsafe fn perfect_visualizer_height(player: usize) -> Option<f32> {
 /// The one game-thread sampling point for combat geometry and the practice discs.
 /// The HUD projects the completed sample with the current camera.
 unsafe fn sample_overlay(origin: Option<scene::Session>) {
+    let seq = crate::runtime::late_hud::take_sample();
     if scene::receipt() != origin { return; }
     if !INSTALLED.load(Ordering::Acquire) {
         return;
@@ -2450,15 +2449,14 @@ unsafe fn sample_overlay(origin: Option<scene::Session>) {
     let queued = std::mem::take(&mut *fighters);
     drop(fighters);
     sample_target_trace(&queued, origin);
-    let sampled_setup = SampledSetup::capture(origin);
     let sample_id = SAMPLE.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
     let Some(mut sample) = BOARD.try_lock() else { return };
     let Some(mut store) = STORE.try_lock() else { return };
     let Some(mut articles) = ARTICLES.try_lock() else { return };
     drain_commands(&mut store, &mut articles, None);
     store.table.forget_retired(&FIGHTER_GENERATIONS);
-    let OverlaySample { board, scene: sampled_scene, pictures, anchors, quiz_head, setup } = &mut *sample;
-    *setup = sampled_setup;
+    let OverlaySample { board, scene: sampled_scene, pictures, anchors, quiz_head, setup_seq } = &mut *sample;
+    *setup_seq = seq;
     board.begin_frame(sample_id);
     *sampled_scene = scene::current();
     let active = sampled_scene.is_some();

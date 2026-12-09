@@ -38,7 +38,7 @@ struct Resolved {
     course_panes: CoursePanes,
     // Menu-pane ownership in one regular pass. In particular, an on-screen wizard pointer
     // may cross the edge late, but only a foreground pass may show its stripes.
-    late_menu: (u32, bool, bool),
+    late_menu: (u32, bool, bool, bool),
 }
 
 // SAFETY: the pointers are only used on the UI job thread inside the tick.
@@ -55,7 +55,7 @@ static RESOLVED: Mutex<Resolved> = Mutex::new(Resolved {
     crop: Crop::new(),
     trace_mode: 0,
     course_panes: CoursePanes::EMPTY,
-    late_menu: (0, false, false),
+    late_menu: (0, false, false, false),
 });
 
 /// Set by the registration tick: the layout object is new, so its panes must be resolved again.
@@ -259,7 +259,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     let border_admitted = foreground && !visible && !CLOSING.load(Ordering::Acquire) && !editing && !trace && !capture;
     let border = border.filter(|_| border_admitted);
     if let Some(seq) = crate::runtime::late_hud::pass_seq(layout as usize) {
-        r.late_menu = (seq, editing, border_admitted);
+        r.late_menu = (seq, editing, border_admitted, border.is_some());
     }
     let mode = if course { 3 } else if border.is_some() { 4 } else if trace { 2 } else { u8::from(capture) };
     if *trace_mode != mode {
@@ -349,8 +349,10 @@ pub(crate) fn late_menu(seq: u32, layout: usize) -> Result<LateMenu, Decline> {
 impl LateMenu {
     pub(crate) unsafe fn paint(&mut self, border: Option<[f32; 2]>, rects: Option<&[Option<crate::model::egg_zone::CropRect>; crate::model::egg_zone::CROP_RECTS]>,
         trace: Option<&crate::runtime::features::target_trace::Ink>, editor: Option<(&super::view::TargetHud, Option<&super::view::PathHud>)>, camera: &Camera) {
-        let Resolved { panes, trace_mode, course_panes, crop, late_menu: (_, editing, border_admitted), .. } = &mut *self.0;
+        let Resolved { panes, trace_mode, course_panes, crop, late_menu: (_, editing, border_admitted, walk_border), .. } = &mut *self.0;
         let Some(panes) = panes.as_ref() else { return };
+        // A wizard can reproject its border, but only if this walk actually drew it.
+        let border = border.filter(|_| editor.is_some() || *walk_border);
         let project = crate::runtime::features::hitbox::late_projector(camera);
         if *editing && *trace_mode == 0 {
             if let Some(rects) = rects { panes.crop_draw(rects); }
