@@ -161,6 +161,19 @@ fn adaptive_edits_round_trip_and_bad_input_preserves_bytes() {
 }
 
 #[test]
+fn adaptive_size_boundary_keeps_the_last_legal_byte_and_names_oversize_distinctly() {
+    let mut editable = Book::default().encode().unwrap();
+    editable.resize(MAX_JSON_BYTES, b' ');
+    assert!(Book::read(editable.as_slice(), editable.len() as u64).is_ok());
+    editable.push(b' ');
+    for declared in [MAX_JSON_BYTES, MAX_JSON_BYTES + 1] {
+        let issue = Book::read(editable.as_slice(), declared as u64).unwrap_err();
+        assert_eq!(issue.start_notice(), "Adaptive file too large; using even shares");
+    }
+    assert_ne!(Book::decode(b"{broken").unwrap_err().start_notice(), FileIssue::TooLarge.start_notice());
+}
+
+#[test]
 fn csv_and_adaptive_use_the_same_latched_winners_and_expiries() {
     use crate::model::scene::{session::PracticeClock, Scene};
     let clock = PracticeClock::new();

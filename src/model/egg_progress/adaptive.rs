@@ -72,6 +72,17 @@ impl Default for Book {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileIssue { TooLarge, Invalid, Unreadable }
 
+impl FileIssue {
+    /// Explicit Start can fall back without treating the player's file as a blank score book.
+    pub fn start_notice(self) -> &'static str {
+        match self {
+            Self::TooLarge => "Adaptive file too large; using even shares",
+            Self::Invalid => "Invalid adaptive.json; using even shares",
+            Self::Unreadable => "Cannot read adaptive.json; using even shares",
+        }
+    }
+}
+
 impl Book {
     pub fn read(reader: impl Read, declared: u64) -> Result<Self, FileIssue> {
         if declared > MAX_JSON_BYTES as u64 { return Err(FileIssue::TooLarge); }
