@@ -3674,3 +3674,10 @@ ceiling = 245688
 date = "2026-12-09"
 reason = "Measured p23/lesslag-modes at e6539001a: the walk owns wizard borders, fighter holds publish their pictures, and each accepted pass requests one sample. 41 normalized implementation lines above the previous candidate."
 approved_by = "tr-primary-4, BRIEF-lesslag-modes §4 and 2026-12-09 15:41:32Z review ruling: exact measured ceiling."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 245680
+date = "2026-12-09"
+reason = "Cut to the Yoga measurement at a41bd3ec0: renew the Less Lag setup request across adjacent simulation frames and match fighter holds to the completed board."
