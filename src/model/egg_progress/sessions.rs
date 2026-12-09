@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Start {
-    pub owner: Session, pub fighter: i32, pub rule: Rule, pub accuracy: bool, pub date: u64,
+    pub owner: Session, pub fighter: i32, pub rule: Rule, pub accuracy: bool, pub date: Option<u64>,
 }
 
 /// Immutable worker-owned metadata. The live slot and each finished batch share the exact

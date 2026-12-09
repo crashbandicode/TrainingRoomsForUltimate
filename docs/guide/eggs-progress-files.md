@@ -18,7 +18,7 @@ Import UTF-8 CSV with quoted fields: a caption can contain commas, quotes or new
 | Column | Use |
 |---|---|
 | `session`, `target` | Session number and target index; exclude metadata rows (`target=0`). |
-| `start_utc_epoch_s` | Unix seconds at explicit Start; automatic resets reuse that date. |
+| `start_utc_epoch_s` | Unix seconds at Start; blank if the clock failed. Resets reuse it. Sort by `session`. |
 | `fighter`, `rule` | Local P1 kind and effective rule: `any`, `selected` or `quiz`. |
 | `hitbox` | `any`, `unassigned` or `issuer:motion:slot:part:line:ordinal`; motion and line are hexadecimal. |
 | `trace_number`, `display_name` | Start-time metadata, not part of the grouping key. |

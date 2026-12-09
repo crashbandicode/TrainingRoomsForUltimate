@@ -78,6 +78,7 @@ impl FileIssue {
         match self {
             Self::TooLarge => "Adaptive file too large; using even shares",
             Self::Invalid => "Invalid adaptive.json; using even shares",
+            // restriction: eggs-adaptive-unreadable
             Self::Unreadable => "Cannot read adaptive.json; using even shares",
         }
     }

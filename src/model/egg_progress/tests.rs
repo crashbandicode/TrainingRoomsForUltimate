@@ -119,20 +119,31 @@ fn cell_is_the_fitted_start_of_the_flight() {
 fn csv_round_trips_labels_and_empty_accuracy() {
     use std::io::BufReader;
     let series = Series { fighter: 6, rule: Rule::Quiz, hitbox: Hitbox::trace(key(0, 0xffff)) };
-    let row = CsvRow { session: 1, target: 1, date: 1796835600, series, number: Some(23), cell: 10,
+    let row = CsvRow { session: 1, target: 1, date: Some(1796835600), series, number: Some(23), cell: 10,
         sample: Sample { frames: 52, expired: false, wrong: 3 }, accuracy: true, truncated: true, omitted: 2, name: "跳, \"late\"\r\nnext" };
-    let off = CsvRow { session: 2, accuracy: false, sample: Sample { wrong: 0, ..row.sample }, ..row };
+    let off = CsvRow { session: 2, date: None, accuracy: false, sample: Sample { wrong: 0, ..row.sample }, ..row };
     let mut bytes = Vec::new();
     header(&mut bytes).unwrap();
     row.write(&mut bytes).unwrap();
     off.write(&mut bytes).unwrap();
-    empty_session(&mut bytes, 3, row.date, 6, Rule::Any, 2).unwrap();
+    empty_session(&mut bytes, 3, None, 6, Rule::Any, 2).unwrap();
+    assert!(bytes.windows(7).any(|b| b == b"2,1,,6,") && bytes.windows(7).any(|b| b == b"3,0,,6,"));
     let mut expected = [row, off].into_iter();
     let last = scan(BufReader::with_capacity(1, bytes.as_slice()), |read| { assert_eq!(expected.next(), Some(read)); Ok(()) }).unwrap();
     assert_eq!(last, 3);
     assert!(expected.next().is_none());
     bytes.pop();
     assert!(scan(bytes.as_slice(), |_| Ok(())).is_err());
+}
+
+#[test]
+fn an_empty_start_date_keeps_the_sample_and_session_order() {
+    let mut csv = Vec::new();
+    header(&mut csv).unwrap();
+    csv.extend_from_slice(b"1,1,,6,any,any,,low_left,17,0,0,,,0,0,\"\"\r\n2,0,,6,any,,,,,,,,,0,2,\"\"\r\n");
+    let mut frames = Vec::new();
+    assert_eq!(scan(csv.as_slice(), |r| { frames.push((r.session,r.sample.frames)); Ok(()) }).unwrap(), 2);
+    assert_eq!(frames, [(1,17)]);
 }
 
 #[test]
@@ -179,7 +190,7 @@ fn csv_and_adaptive_use_the_same_latched_winners_and_expiries() {
     let clock = PracticeClock::new();
     clock.sample(clock.observe(), Some(Scene::Lobby), true, true);
     let owner = clock.current().unwrap();
-    let start = sessions::Start { owner, fighter: 6, rule: Rule::Selected, accuracy: true, date: 100 };
+    let start = sessions::Start { owner, fighter: 6, rule: Rule::Selected, accuracy: true, date: Some(100) };
     let mut batch = Batch::prepare().unwrap();
     let choices = [CourseSelection { key: key(1, 0), number: 12 }, CourseSelection { key: key(2, 0), number: 34 }];
     let captions = ["fair".to_owned(), "late, bair".to_owned()];
@@ -258,7 +269,7 @@ fn tracking_is_local_and_latched_in_both_practice_scenes() {
         let clock = PracticeClock::new();
         clock.sample(clock.observe(), Some(scene), true, true);
         let owner = clock.current().unwrap();
-        let start = Start { owner, fighter: 6, rule: Rule::Any, accuracy: true, date: 100 };
+        let start = Start { owner, fighter: 6, rule: Rule::Any, accuracy: true, date: None };
         let (mut play, mut writer) = reserve().unwrap();
         assert_eq!(play.begin(start, None, true), Begin::Off);
         assert_eq!(play.begin(start, Some(owner), false), Begin::Off);
@@ -327,7 +338,7 @@ fn writer_uses_start_labels_in_order_preserves_broken_json_and_reads_do_not_crea
     for name in ["original", "renamed"] {
         let rules = CoursePrecision { selections: vec![c], ..Default::default() };
         play.install_labels(Arc::new(sessions::Labels { rules, captions: vec![name.into()], preserve_json: false }));
-        play.begin(sessions::Start { owner, fighter: 6, date: 10, rule: Rule::Quiz, accuracy: false }, Some(owner), true);
+        play.begin(sessions::Start { owner, fighter: 6, date: Some(10), rule: Rule::Quiz, accuracy: false }, Some(owner), true);
         play.target(Some(owner), 6, Some(TargetRow::new(4, HitIndex::Choice(0), Sample { frames: 30, wrong: 0, expired: false })));
         play.end(Some(owner));
     }
@@ -379,7 +390,7 @@ fn progress_browses_archived_keys_renames_and_only_tracked_accuracy() {
         let series = Series { fighter: 6, rule: f.rule, hitbox };
         let sample = Sample { frames, wrong: 1, expired: false };
         book.record(series, 4, sample, accuracy);
-        CsvRow { series, sample, accuracy, session: i as u64 + 1, target: 1, date: 100, number: Some(12), cell: 4, name,
+        CsvRow { series, sample, accuracy, session: i as u64 + 1, target: 1, date: Some(100), number: Some(12), cell: 4, name,
             truncated: false, omitted: 0 }.write(&mut bytes).unwrap();
     }
     let page = |query| Page::read(bytes.as_slice(), Some(&book), query).unwrap();

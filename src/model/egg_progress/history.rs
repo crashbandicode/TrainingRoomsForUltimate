@@ -85,7 +85,7 @@ const COLUMNS: [&str; 16] = ["session", "target", "start_utc_epoch_s", "fighter"
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CsvRow<'a> {
-    pub session: u64, pub target: u32, pub date: u64, pub series: Series, pub number: Option<u32>, pub cell: u8,
+    pub session: u64, pub target: u32, pub date: Option<u64>, pub series: Series, pub number: Option<u32>, pub cell: u8,
     pub sample: Sample, pub accuracy: bool, pub truncated: bool, pub omitted: u64, pub name: &'a str,
 }
 
@@ -97,16 +97,23 @@ impl Rule {
 
 /// With no exportable targets a single metadata record carries the date and the actual omission
 /// count. It advances the session number but is never passed to either sample consumer.
-pub fn empty_session(w: &mut impl Write, session: u64, date: u64, fighter: i32, rule: Rule, omitted: u64) -> io::Result<()> {
-    writeln!(w, "{session},0,{date},{fighter},{},,,,,,,,,0,{omitted},\"\"\r", rule.tag())
+pub fn empty_session(w: &mut impl Write, session: u64, date: Option<u64>, fighter: i32, rule: Rule, omitted: u64) -> io::Result<()> {
+    prefix(w, session, 0, date, fighter, rule)?;
+    writeln!(w, ",,,,,,,,0,{omitted},\"\"\r")
+}
+
+fn prefix(w: &mut impl Write, session: u64, target: u32, date: Option<u64>, fighter: i32, rule: Rule) -> io::Result<()> {
+    write!(w, "{session},{target},")?;
+    if let Some(t) = date { write!(w, "{t}")?; }
+    write!(w, ",{fighter},{},", rule.tag())
 }
 
 impl CsvRow<'_> {
     pub fn write(&self, w: &mut impl Write) -> io::Result<()> {
         let s = self.series;
-        let rule = s.rule.tag();
         let cell = CELL_NAMES.get(usize::from(self.cell)).ok_or_else(invalid)?;
-        write!(w, "{},{},{},{},{},{},", self.session, self.target, self.date, s.fighter, rule, s.hitbox)?;
+        prefix(w, self.session, self.target, self.date, s.fighter, s.rule)?;
+        write!(w, "{},", s.hitbox)?;
         if let Some(n) = self.number { write!(w, "{n}")?; }
         write!(w, ",{cell},{},{},{},", self.sample.frames, u8::from(self.sample.expired), u8::from(self.accuracy))?;
         if self.accuracy { write!(w, "{},{}", u8::from(!self.sample.expired), self.sample.wrong)?; } else { w.write_all(b",")?; }
@@ -143,6 +150,7 @@ impl Fields {
         }).map_err(|_| invalid())
     }
     fn parse<T: FromStr>(&self, i: usize) -> io::Result<T> { self.text(i)?.parse().map_err(|_| invalid()) }
+    fn optional<T: FromStr>(&self, i: usize) -> io::Result<Option<T>> { (!self.bytes[i].is_empty()).then(|| self.parse(i)).transpose() }
     fn flag(&self, i: usize) -> io::Result<bool> {
         match self.text(i)? { "1" => Ok(true), "0" => Ok(false), _ => Err(invalid()) }
     }
@@ -161,8 +169,8 @@ impl Fields {
         if !series.valid() { return Err(invalid()); }
         let name = self.text(7)?;
         let cell = CELL_NAMES.iter().position(|&c| c == name).ok_or_else(invalid)? as u8;
-        Ok(CsvRow { session: self.parse(0)?, target: self.parse(1)?, date: self.parse(2)?, series,
-            number: (!self.bytes[6].is_empty()).then(|| self.parse(6)).transpose()?, cell, sample: Sample { frames: self.parse(8)?, wrong, expired },
+        Ok(CsvRow { session: self.parse(0)?, target: self.parse(1)?, date: self.optional(2)?, series,
+            number: self.optional(6)?, cell, sample: Sample { frames: self.parse(8)?, wrong, expired },
             accuracy, truncated: self.flag(13)?, omitted: self.parse(14)?, name: self.text(15)? })
     }
     fn reset(&mut self) { self.bytes.iter_mut().for_each(Vec::clear); self.label_clipped = false; }
@@ -200,7 +208,7 @@ fn scan_csv(r: &mut dyn BufRead, visit: &mut dyn FnMut(CsvRow<'_>) -> io::Result
                         if new { index = 0; last = id; }
                         metadata = fields.text(1)? == "0";
                         if metadata {
-                            let _: u64 = fields.parse(2)?;
+                            let _: Option<u64> = fields.optional(2)?;
                             let f: i32 = fields.parse(3)?;
                             let _: u64 = fields.parse(14)?;
                             if !new || f < 0 || !matches!(fields.text(4)?, "any" | "selected" | "quiz")
