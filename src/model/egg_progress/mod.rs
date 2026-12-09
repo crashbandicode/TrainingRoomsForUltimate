@@ -12,6 +12,9 @@ pub mod sessions;
 pub const MAX_TARGETS: usize = 4096;
 pub const MAX_JSON_BYTES: usize = 1024 * 1024;
 pub const CELLS: usize = 11;
+pub const TRACK: &str = "eggsercise_progress";
+pub const ADAPTIVE: &str = "eggsercise_adaptive";
+pub const ADAPT_TO: &str = "eggsercise_adapt_to";
 pub const CELL_NAMES: [&str; CELLS] = ["low_left", "low_middle", "low_right", "mid_left", "mid_middle", "mid_right",
     "high_left", "high_middle", "high_right", "off_left", "off_right"];
 
