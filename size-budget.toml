@@ -3689,3 +3689,11 @@ ceiling = 249842
 date = "2026-12-09"
 reason = "Eggs-ercise progress tracking, trend screen and Adaptive spawn (operator order 2026-12-09)"
 approved_by = "tr-primary-4, 2026-12-09 18:44:34Z"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 250440
+date = "2026-12-09"
+reason = "Eggs-ercise progress tracking, trend screen and Adaptive spawn (operator order 2026-12-09)"
+approved_by = "tr-primary-4, 2026-12-09 18:44:34Z"
