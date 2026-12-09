@@ -348,29 +348,28 @@ mod tests {
         assert_eq!(Count::Cancelled as usize + 1, COUNTS);
     }
 
-    /// The late step declines the zone, edge and record wizards and the trace view, with or without a drill; a running
-    /// drill alone is redrawn. The walk's target annotations stay off under every mode, and the target editor leaves no plan.
+    /// A practice layout can plan each setup picture. This must not turn on the walk's ordinary target
+    /// annotations under a wizard, trace review or Tech, or let an inactive layout claim a frame.
     #[test]
-    fn late_hud_modes_decline_only_what_a_plan_cannot_carry() {
-        let none = Modes::default();
-        assert_eq!(none.late(), Ok(()));
-        assert!(none.annotations() && none.redrawable(true, false));
-        assert!(!none.redrawable(false, false), "an inactive layout leaves no plan");
-        assert!(!none.redrawable(true, true), "the target editor leaves no plan");
-        let drill = Modes { drill: true, ..none };
-        assert_eq!(drill.late(), Ok(()), "a running drill, placing or in its wizard, is redrawn from the plan");
-        assert!(drill.redrawable(true, false));
-        assert!(!drill.redrawable(true, true));
-        assert!(!drill.annotations(), "no target paths or targets under the drill");
-        let declined = [
-            Modes { zone_wizard: true, ..none },
-            Modes { edge_wizard: true, ..none },
-            Modes { record_wizard: true, ..none },
-            Modes { trace: true, ..none },
+    fn late_hud_setup_modes_plan_without_changing_walk_annotations() {
+        let idle = Modes::default();
+        // (screen, modes, editor visible, walk draws ordinary target annotations)
+        let rows = [
+            ("zone", Modes { zone_wizard: true, ..idle }, false, false),
+            ("edge", Modes { edge_wizard: true, ..idle }, false, false),
+            ("record", Modes { record_wizard: true, ..idle }, false, false),
+            ("trace", Modes { trace: true, ..idle }, false, false),
+            ("target editor", idle, true, true),
+            ("ordinary practice", idle, false, true),
         ];
-        for modes in declined.into_iter().flat_map(|m| [m, Modes { drill: true, ..m }]) {
-            assert_eq!(modes.late(), Err(Decline::Mode), "{modes:?}");
-            assert!(!modes.redrawable(true, false) && !modes.annotations(), "{modes:?}");
+        for (screen, modes, editor, annotations) in rows {
+            for drill in [false, true] {
+                let modes = Modes { drill, ..modes };
+                assert_eq!(modes.annotations(), annotations && !drill, "{screen}: changed walk");
+                assert!(!modes.redrawable(false, editor), "{screen}: inactive layout");
+                assert!(modes.redrawable(true, editor), "{screen}: active layout left no plan");
+                assert_eq!(modes.late(), Ok(()), "{screen}: declined begun frame");
+            }
         }
     }
 
