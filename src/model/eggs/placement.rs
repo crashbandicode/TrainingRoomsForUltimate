@@ -134,7 +134,7 @@ mod tests {
     struct Forced { want: usize, serial: Option<u32>, legal: [bool; CELLS], actual: Option<usize> }
     impl TargetDriver for Forced {
         fn before_birth(&mut self, serial: u32, _: Option<ProgressTarget>) { self.serial = Some(serial); }
-        fn choose(&mut self, legal: [bool; CELLS], unit: f64) -> Option<usize> {
+        fn choose_birth_cell(&mut self, legal: [bool; CELLS], unit: f64) -> Option<usize> {
             assert_eq!(self.serial, Some(1), "must deal before coordinate lottery");
             self.legal = legal;
             let weights = core::array::from_fn(|i| CellStats { weight: Some(f32::from(i == self.want)), ..Default::default() });

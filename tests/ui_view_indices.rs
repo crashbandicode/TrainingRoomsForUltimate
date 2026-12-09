@@ -104,6 +104,26 @@ fn absent() -> Panes {
 }
 
 #[test]
+fn progress_filter_and_back_clear_the_shared_chart_panes() {
+    use core::fmt::Write;
+    use model::{egg_progress::plot::BARS, frame::{Frame, View}};
+    let mut p = absent();
+    let mut bar: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    let mut cell: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    let mut label: nn::ui2d::TextBox = unsafe { core::mem::zeroed() };
+    let mut text = [0u16; 28]; label.text_buf = text.as_mut_ptr(); label.text_buf_len = text.len() as u16;
+    p.all[p::IDX_TILE_STRIPE] = &mut bar.pane; p.all[p::IDX_TILE_STRIPE+BARS+4] = &mut cell.pane;
+    p.all[p::IDX_TILE_LABEL+4] = &mut label.pane;
+    let mut f = Frame::default(); f.view = View::EggProgress;
+    f.tile_n.fill(0); f.tile_n[1] = (120f32.to_bits() >> 16) as u16; f.tiles[4].write_str("12.0f").unwrap();
+    unsafe { p.draw(&f); }
+    assert_eq!((bar.pane.size_y, bar.pane.flags & 1, cell.pane.flags & 1, label.pane.flags & 1), (120., 1, 1, 1));
+    f.tiles[4].clear(); unsafe { p.draw(&f); }
+    assert_eq!((bar.pane.flags & 1, cell.pane.flags & 1, label.pane.flags & 1), (1, 0, 0));
+    f.reset(); unsafe { p.draw(&f); } assert_eq!(bar.pane.flags & 1, 0);
+}
+
+#[test]
 fn late_hud_only_resolves_a_saved_holder_still_in_the_registry() {
     let mut layout = nn::ui2d::Layout { root_pane: core::ptr::null_mut(), layout_name: c"info_training".as_ptr() };
     let layout = &raw mut layout;
@@ -931,7 +951,14 @@ fn quiz_review_rename_during_run_keeps_question_and_score() {
     quiz_choice::publish(&snapshot); assert!(quiz_choice::latch_eggs().is_none());
     target_precision::prepare();
     let mut run = target_precision::PRECISION.get().unwrap().lock();
-    quiz_choice::with_egg_run(|r| run.prepare_egg(2, 1, r.unwrap()));
+    quiz_choice::with_egg_run(|r| {
+        let rules = r.unwrap();
+        assert_eq!(run.reserve_birth(2, 1, rules), Some(0));
+        run.prepare_egg(2, 1, rules);
+        let g = run.grade(1).unwrap();
+        assert_eq!((g.serial, g.requested, g.winner, g.wrong), (1, Some(0), None, 0));
+        assert!(run.grade(2).is_none());
+    });
     // A missing CPU contact is already in flight when the name is edited.
     run.begin_native_hit(); run.native_key(&rules, (model::eggs::ANY, false), 9, 1, None);
     unsafe { run.egg_frame(0, &rules, (model::eggs::ANY, false), None, (&[], true)) };

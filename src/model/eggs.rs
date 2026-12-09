@@ -340,7 +340,7 @@ const NO_HULL: &Clearance<'_> = &|_, _, _, _| false;
 pub trait TargetDriver {
     fn disc_contact(&mut self, serial: u32, at: Point) -> Option<(bool, Option<f32>)>;
     fn before_birth(&mut self, _serial: u32, _completed: Option<ProgressTarget>) {}
-    fn choose(&mut self, legal: [bool; super::egg_progress::CELLS], unit: f64) -> Option<usize> {
+    fn choose_birth_cell(&mut self, legal: [bool; super::egg_progress::CELLS], unit: f64) -> Option<usize> {
         let n = legal.iter().filter(|&&b| b).count();
         legal.iter().enumerate().filter(|(_, ok)| **ok).nth((unit * n as f64) as usize).map(|(i, _)| i)
     }
@@ -1116,7 +1116,7 @@ impl Run {
         let legal = places.legal();
         if !legal.iter().any(|&ok| ok) { return None; }
         let unit = f64::from(self.next_random()) / (f64::from(u32::MAX) + 1.0);
-        let cell = driver.choose(legal, unit)?;
+        let cell = driver.choose_birth_cell(legal, unit)?;
         let birth = places.get(cell)?;
         if let Some(m) = birth.motion.filter(|m| m.side.is_some()) { self.install_offstage(m, birth.vx); return Some(()); }
         let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];

@@ -125,6 +125,7 @@ fn run() {
         // rc.14 Break the Targets: the saved layouts' reads and writes (tt_files).
         super::btt::service(&mut course_sweep);
         progress.service();
+        crate::runtime::ui::progress_chart::service();
         let shortcuts = SHORTCUTS.lock().take();
         if let Err(error) = pending_write::service(&mut pending_shortcuts, shortcuts, |value| write_shortcuts(*value)) {
             report_failure("button_config.ini", "Menu shortcuts", error);

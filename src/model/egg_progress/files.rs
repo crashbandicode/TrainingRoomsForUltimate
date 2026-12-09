@@ -43,8 +43,19 @@ pub fn fighters(dir: &Path, current: i32) -> io::Result<Vec<i32>> {
 }
 
 pub fn page(dir: &Path, book: Option<&Book>, f: Filter) -> io::Result<Page> {
+    page_while(dir, book, f, || true)
+}
+
+pub fn page_while(dir: &Path, book: Option<&Book>, f: Filter, live: impl Fn() -> bool) -> io::Result<Page> {
+    struct Source<F>(File, F);
+    impl<F: Fn() -> bool> io::Read for Source<F> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if !(self.1)() { return Err(io::ErrorKind::ConnectionAborted.into()); }
+            self.0.read(buf)
+        }
+    }
     store::with_file_errors(|| match input(&dir.join(csv_name(f.fighter)))? {
-        Some(file) => Page::read(BufReader::new(file), book, f), None => Page::read(io::empty(), book, f),
+        Some(file) => Page::read(BufReader::new(Source(file, live)), book, f), None => Page::read(io::empty(), book, f),
     })
 }
 

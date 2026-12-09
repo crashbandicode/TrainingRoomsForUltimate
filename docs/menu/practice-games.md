@@ -13,6 +13,7 @@ On Fighters & Stages, A opens game settings.
 | --- | --- | --- |
 | Start, Stop | | Start closes the menu; Stop leaves it open. [A target hit](../media/tut-eggs-hit.mp4) |
 | Session | **1 minute**, 10 targets, 20 targets, Free practice | Goal or time limit. |
+| Session → Track progress | **Off**, On | Save local P1’s completed targets at the end of a run. [Read a trend](../guide/eggs-ercise.md#track-one-hitbox-over-several-sessions) |
 | Breaks on | **Any attack**, Aerials, Hits of 12%+ | Filters attacks. |
 | Hitboxes ▸ |  | [Choose the move parts that count](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
 | Hit rule | **Any selected**, Quiz, Any hit | Quiz requests one selected part. Any hit keeps your choices. |
@@ -20,12 +21,15 @@ On Fighters & Stages, A opens game settings.
 | Quiz draw | **Any, repeats allowed**, No repeats, Keep until hit | Quiz only. |
 | Target flight ▸ | Target and speed | Off stage reveals Off-stage zone. |
 | Run settings ▸ | | Hit streak and CPU during a game. |
+| Progress | Up/Down fighter, L/R hitbox, X view, Y rule, B back | Last 20 matching session medians; select a hitbox for its cell map. Works with tracking off. |
 
 | Group setting | Values (default bold) | Use |
 | --- | --- | --- |
 | Target | **Disc**, CPU | CPU flies like a disc. [Hide CPU](cpu.md#hide-cpu) substitutes a disc. |
 | Target speed | **Normal**, Slow, Fast | Slow is ½×. Fast is 1½×. |
-| Spawn area | **In view**, Whole stage, Off stage | Equal chance per checked area. |
+| Spawn area | **In view**, Whole stage, Off stage | Choose where targets can appear. |
+| Spawn area → Adaptive | **Off**, On | With tracking on, practise weaker reachable cells more often. [How the bias works](../guide/eggs-ercise.md#practise-weaker-spawn-cells) |
+| Adapt to | **Speed**, Accuracy | With Adaptive on; Accuracy needs Accuracy tracking on. |
 | Off-stage zone… | Opens the zone editor | Set the stage’s off-stage bounds. |
 | Moving paths | Axe, Galaxian, Boomerang, Homing Missile, **Pop up** | Equal chance per checked path. |
 | Target expiry | **Off**, 1 to 10 seconds | Replace an unhit target after a delay. |

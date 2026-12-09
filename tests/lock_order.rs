@@ -2150,6 +2150,9 @@ fn layout_menu_reads_are_nonblocking_and_a_blocking_edit_seed_fails() {
         for (file, key) in [
             ("features/hitbox.rs", "hitbox::frame"),
             ("features/hitbox.rs", "hitbox::eggs_pass"),
+            ("features/hitbox.rs", "hitbox::eggs_cpu"),
+            ("features/hitbox.rs", "hitbox::eggs_reset"),
+            ("features/hitbox.rs", "hitbox::stop_progress"),
             ("features/btt.rs", "btt::poll"),
             ("features/btt.rs", "btt::pass"),
             ("features/btt.rs", "btt::editor_pictures"),

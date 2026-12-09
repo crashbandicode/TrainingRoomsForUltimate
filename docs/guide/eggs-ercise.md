@@ -95,3 +95,23 @@ Choose **Quiz** under **Hit rule** to show **Pin name above P1** and **Quiz draw
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/56910c269d051be34bf83932ea5bf07c52ebafed" autoplay muted loop playsinline controls></video>
 
 *Earlier pin with a renamed cue · 2026-12-07 · f6c3b870.* [Open the clip](../media/055-quiz-pin.mp4)
+
+## Track one hitbox over several sessions
+
+Open **Session**, turn on **Track progress**, and choose **Start**. Finish the goal, or choose **Stop** after the targets you want to keep. A reset discards the unfinished run and starts a fresh one; leaving practice discards the unfinished run. Only local Player 1 is tracked, in Training or Lobby Practice. Tracking is off by default.
+
+Open **Eggs-ercise → Progress** even with tracking off. Up/Down changes fighter, L/R changes historical hitbox, Y changes hit rule, X switches between Speed and recorded Accuracy, and B returns. Each bar is one session’s median, oldest to newest, for the last 20 matching sessions. **Best** covers the whole matching history. **First** shows how many of the first five sessions contributed to the baseline and their median.
+
+- **Speed:** lower is better. Frames run from appearance to contact, including for offstage hits that score only after recovery. An expired egg counts at its full lifetime.
+- **Accuracy:** higher is better. A target’s value is valid hits divided by valid plus wrong hits. No contact gives no Accuracy sample. Only sessions started with **Accuracy tracking** on contribute.
+- **Any hit**, **Selected hitbox** and **Quiz** have separate grades. Selected records the winning choice; a multi-choice expiry belongs to **Unassigned** and the Selected overview. Quiz keeps the requested choice even on expiry. With no effective requirement the run uses Any hit.
+
+Changing the move data or picking a different occurrence of its hitbox starts a new series; renaming it does not.
+
+## Practise weaker spawn cells
+
+With tracking on, open **Target flight → Spawn area** and turn on **Adaptive**. Keep your usual geographic areas checked. **Adapt to** offers Speed and, with Accuracy tracking enabled, Accuracy. The map shows the selected hitbox’s moving average for each birth cell: nine onstage and up to two offstage. A flying target belongs to the cell where it appeared. A dash means it has no sample for this view.
+
+Within the reachable area, slower or less accurate cells get more turns, as do cells with fewer than three observations. In Quiz the draw picks one hitbox before the cell; in Selected the enabled hitboxes get equal say in the lottery. Adaptive runs have their own Session best.
+
+For spreadsheet columns, hand-set weights, size limits and save notices, see [Eggs-ercise progress files](eggs-progress-files.md).

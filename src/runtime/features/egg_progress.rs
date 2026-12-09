@@ -26,7 +26,7 @@ impl Settings {
         };
         let loaded = files::load_book(&dir());
         let preserve_json = loaded.is_err();
-        if preserve_json { note(owner, "Cannot use adaptive.json: even shares; original kept"); }
+        if let Err(issue) = &loaded { note(owner, issue.start_notice()); }
         let labels = Arc::new(Labels { choices: self.definition.required_hits().to_vec(), captions: self.captions, preserve_json });
         let start = Start { owner, fighter: -1, date, accuracy: self.definition.options.counters,
             rule: Rule::effective(&self.definition), settings: NEXT.fetch_add(1, Ordering::Relaxed) };
@@ -35,7 +35,7 @@ impl Settings {
     }
 }
 
-pub(super) struct Capture { play: Play, prepared: Option<Prepared>, muted: bool }
+pub(super) struct Capture { play: Play, prepared: Option<Prepared>, muted: bool, stopped: bool }
 pub(super) type Slot = Option<Box<Capture>>;
 
 /// Menu worker. `slot` is borrowed only for the hand-off, never while reading the card.
@@ -45,27 +45,27 @@ pub(super) fn install(slot: &mut Slot, ready: Option<Prepared>) {
     if slot.is_none() {
         let Ok((play, writer)) = sessions::reserve() else { note(ready.start.owner, "No memory: this run is not tracked"); return; };
         *FILES.lock() = Some(writer);
-        *slot = Some(Box::new(Capture { play, prepared: None, muted: false }));
+        *slot = Some(Box::new(Capture { play, prepared: None, muted: false, stopped: false }));
     }
-    if let Some(p) = slot.as_mut() { p.play.install_labels(ready.labels.clone()); p.prepared = Some(ready); }
+    if let Some(p) = slot.as_mut() { p.play.install_labels(ready.labels.clone()); p.prepared = Some(ready); p.stopped = false; }
 }
 
 /// Worker only: release both allocations when a tracking-off Start or scene exit no longer needs them.
 pub(super) fn retire(slot: &mut Slot) {
-    if slot.as_ref().is_some_and(|p| !p.play.has_ends() && p.prepared.as_ref().is_none_or(|c| !scene::PRACTICE.owns(c.start.owner))) {
+    if slot.as_ref().is_some_and(|p| !p.play.has_ends() && (p.stopped || p.prepared.as_ref().is_none_or(|c| !scene::PRACTICE.owns(c.start.owner)))) {
         *slot = None; *FILES.lock() = None;
     }
 }
 
 impl Capture {
-    pub(super) fn start(&mut self, run: &mut Run, owner: Session, fighter: Option<i32>, explicit: bool) {
+    pub(super) fn begin_capture(&mut self, run: &mut Run, owner: Session, fighter: Option<i32>, explicit: bool) {
         let live = scene::PRACTICE.current().filter(|s| *s == owner);
         let Some(p) = self.prepared.as_mut() else { run.track_progress(false); return; };
         self.muted = false;
         let begin = if explicit {
             p.start.fighter = fighter.unwrap_or(-1);
             self.play.begin(p.start, live, true)
-        } else { self.play.reset(live) };
+        } else { Play::reset(&mut self.play, live) };
         run.track_progress(begin == Begin::Tracked); run.set_adaptive(p.adaptive);
         if begin == Begin::Busy { note(owner, "Progress busy: this run is not tracked"); }
     }
@@ -74,7 +74,7 @@ impl Capture {
         self.play.end(live);
         if self.play.has_ends() { ENDS.store(true, Ordering::Release); }
     }
-    pub(super) fn stopped(&mut self, live: Option<Session>) { self.end(live); self.play.discard(); }
+    pub(super) fn stopped(&mut self, live: Option<Session>) { self.end(live); self.play.discard(); self.stopped = true; }
     fn record(&mut self, event: ProgressTarget, grade: Option<Grade>, fighter: Option<i32>, local: bool) {
         let Some(s) = self.play.current() else { return; };
         let Some(fighter) = fighter.filter(|&kind| kind == s.fighter) else { return; };
@@ -84,7 +84,7 @@ impl Capture {
                 g.and_then(|g| g.requested), g.and_then(|g| g.winner));
             TargetRow::new(event.cell, hit, Sample { frames: event.frames, expired: event.expired, wrong: g.map_or(0, |g| g.wrong) })
         });
-        if self.play.target(scene::PRACTICE.current(), fighter, row) { note(s.owner, "Long run: saving the first 4096 targets"); }
+        if Play::target(&mut self.play, scene::PRACTICE.current(), fighter, row) { note(s.owner, "Long run: saving the first 4096 targets"); }
     }
 }
 
@@ -113,7 +113,7 @@ impl<F: FnMut(Option<&mut PrecisionRun>, Option<&mut EggRules>, u32, Point) -> O
             self.request = tracker.reserve_birth(self.generation, serial, rules);
         }
     }
-    fn choose(&mut self, legal: [bool; CELLS], unit: f64) -> Option<usize> {
+    fn choose_birth_cell(&mut self, legal: [bool; CELLS], unit: f64) -> Option<usize> {
         let c = self.capture.as_deref_mut()?;
         let p = c.prepared.as_ref()?;
         let d = p.book.lottery(p.start.fighter, &p.rules, self.request, p.view, legal)?;

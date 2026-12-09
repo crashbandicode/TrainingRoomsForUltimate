@@ -275,9 +275,9 @@ pub fn eggs_reset() {
 fn apply_eggs_reset(state: &mut EggState) {
     if !RESET_PENDING.swap(false, Ordering::AcqRel) { return; }
     apply_progress_stop(state);
-    state.run.reset(seed());
+    Run::reset(&mut state.run, seed());
     if let Some((p, owner)) = state.progress.as_mut().zip(scene::PRACTICE.current()).filter(|_| super::practice::is(Game::Eggs)) {
-        p.start(&mut state.run, owner, None, false);
+        p.begin_capture(&mut state.run, owner, None, false);
     }
     state.run.set_best_group(hitbox_choice::egg_best_group());
     state.cpu_streak_dirty = false;
@@ -311,7 +311,7 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     if seed.is_some() {
         if let Some(p) = progress.as_mut().filter(|_| rows[0] != eggs::OFF && scene::receipt() == Some(origin)) {
             let kind = natives::module_accessor(0).and_then(|p1| natives::fighter_kind(p1));
-            p.start(run, origin, kind, true);
+            p.begin_capture(run, origin, kind, true);
         }
         run.set_best_group(hitbox_choice::egg_best_group());
         run.set_areas(bytes[4]);
