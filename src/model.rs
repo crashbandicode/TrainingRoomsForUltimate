@@ -179,6 +179,8 @@ pub mod spots;
 pub mod legend;
 #[path = "model/eggs.rs"]
 pub mod eggs;
+#[path = "model/egg_progress/mod.rs"]
+pub mod egg_progress;
 #[path = "model/egg_paths.rs"]
 pub mod egg_paths;
 #[path = "model/spacing.rs"]
