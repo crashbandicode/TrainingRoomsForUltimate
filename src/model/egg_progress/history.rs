@@ -73,27 +73,37 @@ impl Trend {
     pub fn finish(mut self) -> Chart { self.close(); self.chart }
 }
 
-const COLUMNS: [&str; 15] = ["session", "target", "start_utc_epoch_s", "fighter", "rule", "hitbox", "trace_number", "cell",
-    "frames", "expired", "accuracy_tracked", "valid_hits", "wrong_hits", "truncated", "display_name"];
+const COLUMNS: [&str; 16] = ["session", "target", "start_utc_epoch_s", "fighter", "rule", "hitbox", "trace_number", "cell",
+    "frames", "expired", "accuracy_tracked", "valid_hits", "wrong_hits", "truncated", "omitted_nonlocal", "display_name"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CsvRow<'a> {
     pub session: u64, pub target: u32, pub date: u64, pub series: Series, pub number: Option<u32>, pub cell: u8,
-    pub sample: Sample, pub accuracy: bool, pub truncated: bool, pub name: &'a str,
+    pub sample: Sample, pub accuracy: bool, pub truncated: bool, pub omitted: u64, pub name: &'a str,
 }
 
 pub fn header(w: &mut impl Write) -> io::Result<()> { writeln!(w, "{}\r", COLUMNS.join(",")) }
 
+impl Rule {
+    fn tag(self) -> &'static str { match self { Self::Any => "any", Self::Selected => "selected", Self::Quiz => "quiz" } }
+}
+
+/// With no exportable targets a single metadata record carries the date and the actual omission
+/// count. It advances the session number but is never passed to either sample consumer.
+pub fn empty_session(w: &mut impl Write, session: u64, date: u64, fighter: i32, rule: Rule, omitted: u64) -> io::Result<()> {
+    writeln!(w, "{session},0,{date},{fighter},{},,,,,,,,,0,{omitted},\"\"\r", rule.tag())
+}
+
 impl CsvRow<'_> {
     pub fn write(&self, w: &mut impl Write) -> io::Result<()> {
         let s = self.series;
-        let rule = match s.rule { Rule::Any => "any", Rule::Selected => "selected", Rule::Quiz => "quiz" };
+        let rule = s.rule.tag();
         let cell = CELL_NAMES.get(usize::from(self.cell)).ok_or_else(invalid)?;
         write!(w, "{},{},{},{},{},{},", self.session, self.target, self.date, s.fighter, rule, s.hitbox)?;
         if let Some(n) = self.number { write!(w, "{n}")?; }
         write!(w, ",{cell},{},{},{},", self.sample.frames, u8::from(self.sample.expired), u8::from(self.accuracy))?;
         if self.accuracy { write!(w, "{},{}", u8::from(!self.sample.expired), self.sample.wrong)?; } else { w.write_all(b",")?; }
-        write!(w, ",{},\"", u8::from(self.truncated))?;
+        write!(w, ",{},{},\"", u8::from(self.truncated), self.omitted)?;
         for (i, part) in self.name.split('"').enumerate() {
             if i != 0 { w.write_all(b"\"\"")?; }
             w.write_all(part.as_bytes())?;
@@ -146,7 +156,7 @@ impl Fields {
         let cell = CELL_NAMES.iter().position(|&c| c == name).ok_or_else(invalid)? as u8;
         Ok(CsvRow { session: self.parse(0)?, target: self.parse(1)?, date: self.parse(2)?, series,
             number: (!self.bytes[6].is_empty()).then(|| self.parse(6)).transpose()?, cell, sample: Sample { frames: self.parse(8)?, wrong, expired },
-            accuracy, truncated: self.flag(13)?, name: self.text(14)? })
+            accuracy, truncated: self.flag(13)?, omitted: self.parse(14)?, name: self.text(15)? })
     }
     fn reset(&mut self) { self.bytes.iter_mut().for_each(Vec::clear); self.label_clipped = false; }
 }
@@ -156,7 +166,7 @@ impl Fields {
 pub fn scan(mut r: impl BufRead, mut visit: impl FnMut(CsvRow<'_>) -> io::Result<()>) -> io::Result<u64> {
     #[derive(Clone, Copy, PartialEq)] enum State { Start, Plain, Quoted, Closed, Cr }
     let mut fields = Fields::new();
-    let (mut state, mut col, mut first, mut last, mut index) = (State::Start, 0, true, 0, 0u32);
+    let (mut state, mut col, mut first, mut last, mut index, mut metadata) = (State::Start, 0, true, 0, 0u32, false);
     loop {
         let chunk = r.fill_buf()?;
         if chunk.is_empty() { break; }
@@ -173,12 +183,23 @@ pub fn scan(mut r: impl BufRead, mut visit: impl FnMut(CsvRow<'_>) -> io::Result
                         if !fields.bytes.iter().zip(COLUMNS).all(|(f, h)| f == h.as_bytes()) { return Err(invalid()); }
                         first = false;
                     } else {
-                        let row = fields.row()?;
-                        if row.session < last || row.session == 0 { return Err(invalid()); }
-                        if row.session != last { index = 0; last = row.session; }
-                        index += 1;
-                        if row.target != index || index as usize > MAX_TARGETS { return Err(invalid()); }
-                        visit(row)?;
+                        let id: u64 = fields.parse(0)?;
+                        if id < last || id == 0 || id == last && metadata { return Err(invalid()); }
+                        let new = id != last;
+                        if new { index = 0; last = id; }
+                        metadata = fields.text(1)? == "0";
+                        if metadata {
+                            let _: u64 = fields.parse(2)?;
+                            let f: i32 = fields.parse(3)?;
+                            let _: u64 = fields.parse(14)?;
+                            if !new || f < 0 || !matches!(fields.text(4)?, "any" | "selected" | "quiz")
+                                || fields.bytes[5..13].iter().any(|b| !b.is_empty()) || fields.flag(13)? { return Err(invalid()); }
+                        } else {
+                            let row = fields.row()?;
+                            index += 1;
+                            if row.target != index || index as usize > MAX_TARGETS { return Err(invalid()); }
+                            visit(row)?;
+                        }
                     }
                     fields.reset(); col = 0; state = State::Start;
                 }

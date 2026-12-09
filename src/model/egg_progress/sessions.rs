@@ -1,0 +1,93 @@
+//! Two reserved batches. The game owns an unfinished prefix; the writer owns every published end.
+//! A reset never touches an in-flight write, allocates a replacement, or reloads settings.
+use super::{Batch, Rule, TargetRow};
+use crate::model::{owned_ring::OwnedRing, scene::session::Session};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub owner: Session, pub fighter: i32, pub rule: Rule, pub accuracy: bool, pub date: u64,
+    /// Worker-side label/selection table from this explicit Start. Reuse it after an automatic reset.
+    pub settings: u64,
+}
+
+pub struct Ended { pub start: Start, pub batch: Batch }
+
+struct Transfer { done: OwnedRing<Ended, 2>, free: OwnedRing<Batch, 2> }
+
+pub struct Play { transfer: Arc<Transfer>, batch: Option<Batch>, latched: Option<Start>, start: Option<Start> }
+pub struct Writer { transfer: Arc<Transfer>, pending: Option<Ended> }
+
+/// Called on the worker, only while tracking is requested. `&mut` endpoints serialize each end of
+/// both mailboxes. There are exactly two batches in free/live/done/pending combined, forever.
+pub fn reserve() -> Result<(Play, Writer), std::collections::TryReserveError> {
+    let transfer = Arc::new(Transfer { done: OwnedRing::new(), free: OwnedRing::new() });
+    let a = Batch::prepare()?;
+    let b = Batch::prepare()?;
+    // Empty ring; this is the only producer until the writer receives its endpoint.
+    let _ = transfer.free.push(b);
+    Ok((Play { transfer: transfer.clone(), latched: None, start: None, batch: Some(a) }, Writer { transfer, pending: None }))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Begin { Tracked, Off, Busy }
+
+impl Play {
+    /// Explicit Start is the only place that can change the date, weights, labels or tracking mode.
+    pub fn begin(&mut self, start: Start, live: Option<Session>, enabled: bool) -> Begin {
+        self.latched = (enabled && live == Some(start.owner) && start.fighter >= 0).then_some(start);
+        self.reset(live)
+    }
+    /// Call once per automatic reset. A Busy run stays untracked until the next Start/reset.
+    pub fn reset(&mut self, live: Option<Session>) -> Begin {
+        self.start = None;
+        if let Some(batch) = self.batch.as_mut() { batch.restart(); }
+        let Some(start) = self.latched.filter(|s| live == Some(s.owner)) else { self.latched = None; return Begin::Off; };
+        if self.batch.is_none() { self.batch = self.transfer.free.pop(); }
+        if self.batch.is_none() { return Begin::Busy; }
+        self.start = Some(start);
+        Begin::Tracked
+    }
+    pub fn discard(&mut self) {
+        self.latched = None;
+        self.start = None;
+        if let Some(batch) = self.batch.as_mut() { batch.restart(); }
+    }
+    /// `None` is an Any/CPU break without a verified local issuer. Local origin and the owning
+    /// primary fighter are checked even on the defender callback and the last tick of a session.
+    pub fn target(&mut self, live: Option<Session>, fighter: i32, row: Option<TargetRow>) -> bool {
+        let Some(start) = self.start else { return false; };
+        if live != Some(start.owner) || fighter != start.fighter { return false; }
+        let Some(batch) = self.batch.as_mut() else { return false; };
+        if let Some(row) = row { batch.record(row) } else { batch.omit_unverified_break(); false }
+    }
+    /// Natural finish and explicit Stop have the same end. A duplicate finish posts nothing.
+    pub fn end(&mut self, live: Option<Session>) {
+        let Some(start) = self.start.take() else { return; };
+        if live != Some(start.owner) { self.discard(); return; }
+        if let Some(batch) = self.batch.take() {
+            // A live batch implies at most one of the two is in the queue. Always retain ownership
+            // on refusal rather than dropping an allocation in a game callback.
+            if let Err(retained) = self.transfer.done.push(Ended { start, batch }) {
+                self.batch = Some(retained.batch);
+                self.start = Some(retained.start);
+            }
+        }
+    }
+}
+
+impl Writer {
+    /// Only the file worker calls this. `false` from write retains this exact session at the head
+    /// for retry. The worker rechecks ownership immediately before each actual card operation.
+    pub fn service(&mut self, live: Option<Session>, write: impl FnOnce(&Ended) -> bool) -> bool {
+        if self.pending.is_none() { self.pending = self.transfer.done.pop(); }
+        let Some(end) = &self.pending else { return false; };
+        if live == Some(end.start.owner) && !write(end) { return false; }
+        if let Some(mut end) = self.pending.take() {
+            end.batch.restart();
+            // Capacity invariant above: at most one other batch can be in `free`.
+            let _ = self.transfer.free.push(end.batch);
+        }
+        true
+    }
+}

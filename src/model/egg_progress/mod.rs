@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub mod adaptive;
 pub mod history;
 pub mod save;
+pub mod sessions;
 
 /// tr-primary-4 ruling 2026-12-09 17:36Z. Excess targets do not displace earlier ones.
 pub const MAX_TARGETS: usize = 4096;

@@ -120,15 +120,16 @@ fn csv_round_trips_labels_and_empty_accuracy() {
     use std::io::BufReader;
     let series = Series { fighter: 6, rule: Rule::Quiz, hitbox: Hitbox::trace(key(0, 0xffff)) };
     let row = CsvRow { session: 1, target: 1, date: 1796835600, series, number: Some(23), cell: 10,
-        sample: Sample { frames: 52, expired: false, wrong: 3 }, accuracy: true, truncated: true, name: "跳, \"late\"\r\nnext" };
+        sample: Sample { frames: 52, expired: false, wrong: 3 }, accuracy: true, truncated: true, omitted: 2, name: "跳, \"late\"\r\nnext" };
     let off = CsvRow { session: 2, accuracy: false, sample: Sample { wrong: 0, ..row.sample }, ..row };
     let mut bytes = Vec::new();
     header(&mut bytes).unwrap();
     row.write(&mut bytes).unwrap();
     off.write(&mut bytes).unwrap();
+    empty_session(&mut bytes, 3, row.date, 6, Rule::Any, 2).unwrap();
     let mut expected = [row, off].into_iter();
     let last = scan(BufReader::with_capacity(1, bytes.as_slice()), |read| { assert_eq!(expected.next(), Some(read)); Ok(()) }).unwrap();
-    assert_eq!(last, 2);
+    assert_eq!(last, 3);
     assert!(expected.next().is_none());
     bytes.pop();
     assert!(scan(bytes.as_slice(), |_| Ok(())).is_err());
@@ -182,6 +183,44 @@ fn end_write_does_not_duplicate_targets() {
         assert_eq!(committed, b"original\nnew row\n");
         assert_eq!(save.commit(&mut disk, |_| panic!("duplicate append"), Some(|| Ok(()))), Ok(()));
         assert_eq!(disk.bytes, committed);
+    }
+}
+
+#[test]
+fn tracking_is_local_and_latched_in_both_practice_scenes() {
+    use crate::model::scene::{session::PracticeClock, Scene};
+    use super::sessions::{reserve, Begin, Start};
+    for scene in [Scene::Lobby, Scene::Training] {
+        let clock = PracticeClock::new();
+        clock.sample(clock.observe(), Some(scene), true, true);
+        let owner = clock.current().unwrap();
+        let start = Start { owner, fighter: 6, rule: Rule::Any, accuracy: true, date: 100, settings: 4 };
+        let (mut play, mut writer) = reserve().unwrap();
+        assert_eq!(play.begin(start, None, true), Begin::Off);
+        assert_eq!(play.begin(start, Some(owner), false), Begin::Off);
+        assert_eq!(play.begin(start, Some(owner), true), Begin::Tracked);
+        let row = TargetRow::new(4, HitIndex::Any, Sample { frames: 2, wrong: 0, expired: false });
+        play.target(Some(owner), 6, Some(row));
+        assert!(!writer.service(Some(owner), |_| panic!("written before finish")));
+        // Reset BEFORE the first finish discards the old prefix. Two quick finishes can then
+        // race a slow writer, but both survive and the third reset cannot borrow either batch.
+        assert_eq!(play.reset(Some(owner)), Begin::Tracked);
+        play.target(None, 6, Some(row)); play.target(Some(owner), 7, Some(row));
+        play.target(Some(owner), 6, None); play.end(Some(owner)); play.end(Some(owner));
+        assert_eq!(play.reset(Some(owner)), Begin::Tracked);
+        play.target(Some(owner), 6, Some(row)); play.end(Some(owner));
+        assert_eq!(play.reset(Some(owner)), Begin::Busy);
+        assert!(!writer.service(Some(owner), |e| { assert_eq!(e.batch.omitted(), 1); false }));
+        assert!(writer.service(Some(owner), |e| { assert!(e.batch.rows().is_empty()); assert_eq!(e.start, start); true }));
+        // This untracked run stays untracked after the writer returned a batch.
+        play.target(Some(owner), 6, Some(row)); play.end(Some(owner));
+        assert!(writer.service(Some(owner), |e| { assert_eq!(e.batch.rows().len(), 1); true }));
+        assert!(!writer.service(Some(owner), |_| panic!("duplicate or busy run")));
+        assert_eq!(play.reset(Some(owner)), Begin::Tracked);
+        play.end(Some(owner));
+        assert!(writer.service(None, |_| panic!("write after departure")));
+        play.discard();
+        assert_eq!(play.reset(Some(owner)), Begin::Off);
     }
 }
 
