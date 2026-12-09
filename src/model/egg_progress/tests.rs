@@ -458,7 +458,8 @@ fn progress_browses_archived_keys_renames_and_only_tracked_accuracy() {
     let one = Filter { hitbox: Some(a), ..f };
     let two = Filter { hitbox: Some(b), ..f };
     assert_eq!(go(&all, Button::L), Action::Read(two));
-    assert_eq!(go(&all, Button::R), Action::Read(one));
+    assert_eq!(all.filter, one);
+    assert_eq!(go(&all, Button::R), Action::Read(two));
     assert_eq!(go(&page(one), Button::X), Action::Stay);
     assert_eq!(go(&page(one), Button::R), Action::Read(two));
     let renamed = page(two);
@@ -476,6 +477,6 @@ fn progress_browses_archived_keys_renames_and_only_tracked_accuracy() {
     assert!((2..BARS).all(|i| Plot::bar_area(&frame,i).is_none()));
     Plot::menu(&page(Filter::enter(8, Rule::Quiz)), "Other fighter").frame(&mut frame);
     assert!((0..BARS).all(|i| Plot::bar_area(&frame,i).is_none()) && frame.tiles[..CELLS].iter().all(|c| c.is_empty()));
-    assert_eq!(go(&renamed, Button::R), Action::Read(f));
+    assert_eq!(go(&renamed, Button::R), Action::Read(one));
     assert_eq!(go(&renamed, Button::X), Action::Read(Filter { view: View::Accuracy, ..two }));
 }

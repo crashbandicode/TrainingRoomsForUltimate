@@ -64,7 +64,6 @@ impl Plot {
             Some(Hitbox::Trace(_)) if !page.caption.is_empty() => { let _ = write!(p.title, " · {}", page.caption); }
             Some(Hitbox::Trace(k)) => { let _ = write!(p.title, " · {:x} slot {}", k.motion, k.slot); }
             Some(Hitbox::Unassigned) => { let _ = p.title.write_str(" · Unassigned"); }
-            None => { let _ = p.title.write_str(" · All hitboxes"); }
             _ => {}
         }
         let latest = chart.recent.back().map(|s| s.1);
@@ -86,7 +85,7 @@ impl Plot {
                 if i >= 9 { let _ = label.write_str(if i == 9 { "Off L " } else { "Off R " }); }
                 let _ = write!(label, "{}", Value(score.map(|m| m.score), f.view));
             }
-        } else if f.hitbox.is_none() { let _ = p.axes.write_str(" · L/R: pick a hitbox for its map"); }
+        }
         p
     }
 }

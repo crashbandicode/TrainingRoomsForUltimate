@@ -12,32 +12,34 @@ impl Filter {
 
 pub struct Page {
     pub filter: Filter, pub chart: Chart, pub caption: String, pub trace_number: Option<u32>,
-    /// No single EWMA exists for the optional All-hitboxes overview. Select a key to see its map.
+    /// The map is absent when this fighter has no matching key or no readable book.
     pub map: Option<[Option<Metric>; CELLS]>,
     previous: Option<Hitbox>, next: Option<Hitbox>, accuracy_run: bool,
 }
 
 impl Page {
-    pub fn read(r: impl BufRead, book: Option<&Book>, filter: Filter) -> io::Result<Self> {
+    pub fn read(r: impl BufRead, book: Option<&Book>, mut filter: Filter) -> io::Result<Self> {
         let mut trend = Trend::new(filter);
         let (mut previous, mut next) = (None::<Hitbox>, None::<Hitbox>);
+        let (mut first, mut last) = (None::<Hitbox>, None::<Hitbox>);
         let (mut accuracy_run, mut caption, mut number) = (false, String::new(), None);
         history::scan(r, |row| {
             if (row.series.fighter, row.series.rule) != (filter.fighter, filter.rule) { return Ok(()); }
             let key = row.series.hitbox;
-            // None is the All position, between the highest and lowest saved keys.
-            if filter.hitbox.is_none_or(|k| key < k) { previous = Some(previous.map_or(key, |k| k.max(key))); }
-            if filter.hitbox.is_none_or(|k| key > k) { next = Some(next.map_or(key, |k| k.min(key))); }
-            if filter.hitbox.is_none_or(|k| k == key) {
+            let selected = *filter.hitbox.get_or_insert(key);
+            first = Some(first.map_or(key, |k| k.min(key))); last = Some(last.map_or(key, |k| k.max(key)));
+            if key < selected { previous = Some(previous.map_or(key, |k| k.max(key))); }
+            if key > selected { next = Some(next.map_or(key, |k| k.min(key))); }
+            if selected == key {
                 accuracy_run |= row.accuracy;
-                if filter.hitbox.is_some() { caption.clear(); caption.push_str(row.name); number = row.number; }
+                caption.clear(); caption.push_str(row.name); number = row.number;
                 trend.target(row.session, row.series, row.sample, row.accuracy)?;
             }
             Ok(())
         })?;
         let map = filter.hitbox.zip(book).map(|(hitbox, b)| b.map(Series { fighter: filter.fighter, rule: filter.rule, hitbox })
             .map(|cell| cell.metric(filter.view)));
-        Ok(Self { filter, chart: trend.finish(), caption, trace_number: number, map, previous, next, accuracy_run })
+        Ok(Self { filter, chart: trend.finish(), caption, trace_number: number, map, previous: previous.or(last), next: next.or(first), accuracy_run })
     }
 
     /// `fighters` is the file worker's sorted save-file fighter kinds, including the current P1.
