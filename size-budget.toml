@@ -3681,3 +3681,11 @@ basis = "rustfmt-sloc4"
 ceiling = 245680
 date = "2026-12-09"
 reason = "Cut to the Yoga measurement at a41bd3ec0: renew the Less Lag setup request across adjacent simulation frames and match fighter holds to the completed board."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 249842
+date = "2026-12-09"
+reason = "Eggs-ercise progress tracking, trend screen and Adaptive spawn (operator order 2026-12-09)"
+approved_by = "tr-primary-4, 2026-12-09 18:44:34Z"
