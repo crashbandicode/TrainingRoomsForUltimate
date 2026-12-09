@@ -2346,6 +2346,27 @@ mod tests {
     }
 
     #[test]
+    fn pointer_alone_cannot_open_the_late_wizard_border() {
+        use crate::model::chords::logical::{A, L};
+        let mut wizard = save_wizard();
+        wizard_press(&mut wizard, A);
+        wizard.step(&button(L), Some, floors);
+        let spot = wizard.marks([true; 2]).shown(false);
+        assert!(spot.looks.iter().any(Option::is_some) && spot.pointer.is_some());
+        wizard_press(&mut wizard, A);
+        assert_eq!(wizard.page, Page::State);
+        let marks = wizard.marks([true; 2]).shown(false); // native HUD off; both bodies held
+        assert_eq!(marks.pointer, Some([-80.0, -11.0]));
+        assert!(marks.looks.iter().all(Option::is_none));
+        // The Switch renderer is not linked on the host. Check the actual guard of the block
+        // that projects these marks: without visualization or Eggs, only Spot enters it.
+        let renderer = include_str!("../runtime/features/hitbox.rs");
+        let (before, _) = renderer.split_once("        if let Some(at) = marks.pointer {").unwrap();
+        let guard = before.rsplit_once("\n    if ").unwrap().1.lines().next().unwrap();
+        assert_eq!(guard, "any {", "a pointer with no drawable marks bypasses the walk's guard");
+    }
+
+    #[test]
     fn the_dotted_pointer_is_not_drawn_while_either_fighter_stands_at_its_point() {
         use crate::model::chords::logical::{A, L};
         let mut w = save_wizard();
