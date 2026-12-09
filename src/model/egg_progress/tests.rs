@@ -190,6 +190,22 @@ fn repair_sealed_end_survives_a_closed_write_window() {
 }
 
 #[test]
+fn deleted_book_starts_fresh_but_interrupted_swap_recovers_on_save() {
+    use std::fs;
+    let dir = crate::test_scratch::Scratch::new("eggs-book-reset"); let json = dir.join(files::JSON);
+    let s = Series { fighter: 6, rule: Rule::Any, hitbox: Hitbox::Any };
+    let mut b = Book::default(); b.record(s, 0, Sample { frames: 42, wrong: 0, expired: false }, false);
+    for interrupted in [false,true] {
+        if json.exists() { fs::remove_file(&json).unwrap(); }
+        fs::write(dir.join("adaptive.json.bak"), b.encode().unwrap()).unwrap();
+        if interrupted { fs::write(dir.join("adaptive.json.tmp"), b"staged").unwrap(); }
+        assert!(files::load_book(&dir).unwrap().map(s)[0].speed.is_none()); assert!(!json.exists());
+        files::Transaction::default().write(&dir, &any_end(), || true).unwrap();
+        assert_eq!(files::load_book(&dir).unwrap().map(s)[0].speed.is_some(), interrupted);
+    }
+}
+
+#[test]
 fn adaptive_edits_round_trip_and_bad_input_preserves_bytes() {
     let mut b = Book::default();
     let series = Series { fighter: 6, rule: Rule::Any, hitbox: Hitbox::Any };

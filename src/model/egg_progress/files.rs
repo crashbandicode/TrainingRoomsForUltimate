@@ -17,9 +17,7 @@ fn input(path: &Path) -> io::Result<Option<File>> {
 pub fn load_book(dir: &Path) -> Result<Book, FileIssue> {
     store::with_file_errors(|| {
         let path = dir.join(JSON);
-        let mut file = input(&path).map_err(|_| FileIssue::Unreadable)?;
-        if file.is_none() { file = input(&store::with_suffix(&path, ".bak")).map_err(|_| FileIssue::Unreadable)?; }
-        let Some(file) = file else { return Ok(Book::default()); };
+        let Some(file) = input(&path).map_err(|_| FileIssue::Unreadable)? else { return Ok(Book::default()); };
         let len = file.metadata().map_err(|_| FileIssue::Unreadable)?.len();
         Book::read(BufReader::new(file), len)
     })
@@ -111,6 +109,10 @@ impl Transaction {
             if !owns() { return Err(io::ErrorKind::Interrupted.into()); }
             // Every retry starts from the last durable book, never an already-observed in-memory copy.
             if labels.preserve_json { return Ok(()); }
+            // A tmp is the staged replacement in the dest -> bak -> dest swap. An old backup
+            // alone is not evidence of an interrupted swap: deleting the book resets scores.
+            let json = dir.join(JSON);
+            if store::with_suffix(&json, ".tmp").try_exists()? { store::restore_backup(&store::with_suffix(&json, ".bak"), &json)?; }
             let mut book = match load_book(dir) {
                 Ok(b) => b, Err(FileIssue::Unreadable) => return Err(io::Error::other("could not read adaptive.json")),
                 Err(issue) => { outcome = Outcome::Preserved(issue); return Ok(()); }
@@ -118,7 +120,7 @@ impl Transaction {
             export.observe(&mut book)?;
             let bytes = match book.encode() { Ok(b) => b, Err(issue) => { outcome = Outcome::Preserved(issue); return Ok(()); } };
             if !owns() { return Err(io::ErrorKind::Interrupted.into()); }
-            store::write_replace(&dir.join(JSON), &bytes)
+            store::write_replace(&json, &bytes)
         }))?;
         Ok(outcome)
     }
