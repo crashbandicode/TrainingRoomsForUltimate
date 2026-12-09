@@ -1546,7 +1546,7 @@ fn overlay_worker_retirement_reaches_both_hud_readers_without_a_board_write() {
     assert!(body("fn sample_overlay(").contains(".map(|world| (life, world))"));
     assert!(body("fn publish_orbs(").contains("board.publish_fighter(accessor, life,"));
     assert!(body("fn fighter_screen_anchors(").contains("FIGHTER_GENERATIONS.is_current(life)"));
-    assert!(body("fn draw_orbs(").contains("b.draw_slots(&hide, &FIGHTER_GENERATIONS)"));
+    assert!(body("fn draw_orbs_at(").contains("b.draw_slots(&hide, &FIGHTER_GENERATIONS)"));
 }
 
 /// The overlay board is all zero bytes, so it stays in `.bss`, and that pattern is never drawn: the one read path
@@ -1557,7 +1557,11 @@ fn the_overlay_board_starts_as_zero_bytes_that_no_reader_accepts() {
     assert!(src.contains("static BOARD: Mutex<OverlaySample> = Mutex::new(unsafe { core::mem::zeroed() });"));
     let body = |name: &str| src.split_once(name).unwrap().1.split_once("\n}").unwrap().0;
     assert!(body("fn read_overlay_sample(").contains("sample.board.is_frame(SAMPLE.load(Ordering::Acquire))"));
-    assert_eq!(src.matches("BOARD.try_lock()").count(), 3, "clear_board, read_overlay_sample and sample_overlay");
+    for late in ["fn late_sample(", "fn late_quiz_head("] {
+        assert!(body(late).contains("sample.board.is_frame(SAMPLE.load(Ordering::Acquire))"), "{late}");
+    }
+    assert_eq!(src.matches("BOARD.try_lock()").count(), 5,
+        "clear_board, read_overlay_sample, sample_overlay, and the Less Lag late step's late_sample and late_quiz_head");
     assert_eq!(src.matches("BOARD.lock()").count(), 0);
     // SAFETY: zero is a valid value of every field of the board.
     let zero: Board = unsafe { std::mem::zeroed() };
@@ -1565,6 +1569,35 @@ fn the_overlay_board_starts_as_zero_bytes_that_no_reader_accepts() {
     assert!(!zero.is_frame(0) && !Board::new().is_frame(0));
     let slots = zero.draw_slots(&orbs::DrawHide::VISIBLE, &generations);
     assert_eq!(zero.draw_slots_in_order(slots).count(), 0);
+}
+
+/// The Less Lag late step redraws a running Tech drill (lane lesslag-coop, 2026-12-08): the walk's plan keeps the drill
+/// marks the walk drew, beside the practice pictures, and the late step draws that copy with its camera. Only the walk's
+/// entry reads the drill.
+#[test]
+fn late_hud_plan_carries_the_drill_marks_the_walk_drew() {
+    let src = include_str!("../src/runtime/features/hitbox.rs");
+    let body = |name: &str| src.split_once(name).unwrap().1.split_once("\n}").unwrap().0;
+    assert!(src.contains("type DrillLooks = [eggs::Look; btt::LOOKS];"));
+    let plan = body("struct LateOrbs {");
+    assert!(plan.contains("pictures: PracticePictures,") && plan.contains("drill: Option<DrillLooks>,"));
+    assert!(body("struct LateDraw<'a> {").contains("drill: Option<DrillLooks>,"));
+    let walk = body("fn draw_orbs(");
+    assert!(walk.contains("DrillMarks::Read { running: super::tech::running, look: super::tech::look }"));
+    assert!(walk.contains("Pass::Walk(drill)"));
+    let late = body("fn late_orbs(");
+    assert!(late.contains("drill: plan.drill") && late.contains("Pass::Late(late)"));
+    let draw = body("fn draw_orbs_at(");
+    assert!(draw.contains("DrillMarks::Planned(late.drill)") && draw.contains("drill: drill.runs(),"));
+    assert!(draw.contains("if late.is_some() { modes.late()?; }"));
+    assert!(draw.contains("Marks { looks: drill.looks(active).unwrap_or([None; btt::LOOKS]), pointer: None }"));
+    assert!(draw.contains("let screen = |at: &[f32; 3]| match &late {"));
+    assert!(draw.contains("Some(late) => Some(late.camera.screen(*at)),"));
+    assert!(draw.contains("note_late_plan(layout as usize, modes.redrawable(active, editor_visible),"));
+    assert!(draw.contains("pictures: (eggs_orbs, targets_in_play), drill: tech.then_some(marks.looks),"));
+    for read in [late, draw] {
+        assert!(!read.contains("tech::"), "only `draw_orbs` reads the drill");
+    }
 }
 
 #[test]

@@ -209,7 +209,6 @@ impl Board {
         self.frame = Some(frame);
     }
 
-    #[cfg(feature = "diag")]
     pub fn frame_number(&self) -> Option<u32> { self.frame }
 
     /// A failed sample may leave the previous board in memory.

@@ -504,7 +504,7 @@ fn edge_wizard_marks_its_cpu_start_readably() {
     let look = item(&runtime, "pub fn look(");
     assert!(!look.contains("scale: 0.3"));
     let hitbox = src("src/runtime/features/hitbox.rs");
-    let draw = item(&hitbox, "fn draw_orbs(");
+    let draw = item(&hitbox, "fn draw_orbs_at(");
     assert!(draw.contains("orbs::off_canvas("));
     assert!(src("src/runtime/ui/view.rs").contains("hitbox_orbs::draw_edge_pointer("));
     assert!(draw.contains("if let Some(at) = marks.pointer"));
@@ -534,7 +534,7 @@ fn edge_wizard_points_only_where_the_notice_shows_the_cpu() {
     let runtime = src("src/runtime/features/edge_juggle.rs");
     assert!(item(&runtime, "pub fn look(").contains("wizard.marks()"));
     let hitbox = src("src/runtime/features/hitbox.rs");
-    let draw = item(&hitbox, "fn draw_orbs(");
+    let draw = item(&hitbox, "fn draw_orbs_at(");
     assert!(draw.contains("marks.pointer"));
     assert!(draw.contains("marks.pointer = None;"));
     assert!(!draw.contains(".filter(|_| edge_wizard)"));

@@ -599,6 +599,7 @@ fn publish_bridge_state(s: &mut Session) {
         };
         let mut extra = String::new();
         crate::model::record_place::write_shown(&crate::runtime::features::record_place::shown(), first, popup, role, &mut extra);
+        crate::runtime::late_hud::write_bridge(&mut extra);
         let (strip_scroll, strip_back_ms) = crate::runtime::bridge_state::strip_scroll(now);
         let view = crate::model::bridge_state::View {
             open: open && m.is_some(),

@@ -191,6 +191,46 @@ fn course_label_position([x, y]: [f32; 2], width: f32, occupied: &[[f32; 3]]) ->
         .unwrap_or(preferred)
 }
 
+/// The quiz caption's backing height.
+#[cfg(any(test, target_os = "switch"))]
+const CUE_HEIGHT: f32 = 36.0;
+
+/// The quiz caption's `[x, y, width]`: beside the native P1 tag `[left, bottom, right, top]` when the projected head
+/// `pin` is known, else at the pin or at the egg (`egg` runs only without a pin).
+#[cfg(any(test, target_os = "switch"))]
+fn cue_rect(pin: Option<[f32; 2]>, egg: impl FnOnce() -> Option<[f32; 2]>, tag: Option<[f32; 4]>, width: f32) -> Option<[f32; 3]> {
+    let point = pin.or_else(egg)?;
+    Some(match (pin, tag) {
+        (Some([_, head_y]), Some([left, bottom, right, top])) => {
+            let x = (left + right) * 0.5;
+            let half = CUE_HEIGHT * 0.5;
+            let y = if (bottom + top) * 0.5 >= head_y { top + half } else { bottom - half };
+            [x.clamp(-960.0 + width * 0.5, 960.0 - width * 0.5), y.clamp(-540.0 + half, 540.0 - half), width]
+        }
+        _ => course_label_position(point, width, &[]),
+    })
+}
+
+/// A quiz caption a pass drew at the projected head, kept for the Less Lag late step (`tick::late_cue`).
+#[cfg(any(test, target_os = "switch"))]
+#[derive(Clone, Copy)]
+pub(crate) struct PinnedCue {
+    pin: [f32; 2],
+    tag: Option<[f32; 4]>,
+    width: f32,
+}
+
+#[cfg(any(test, target_os = "switch"))]
+impl PinnedCue {
+    /// The caption's place for the head projected late at `pin`. The native tag was laid out with the walk's pose, so
+    /// it is taken where it stands moved by the head's move.
+    pub(crate) fn moved(&self, pin: [f32; 2]) -> Option<[f32; 3]> {
+        let [dx, dy] = [pin[0] - self.pin[0], pin[1] - self.pin[1]];
+        let tag = self.tag.map(|[left, bottom, right, top]| [left + dx, bottom + dy, right + dx, top + dy]);
+        cue_rect(Some(pin), || None, tag, self.width)
+    }
+}
+
 /// The resolved panes of the menu in the layout now showing.
 pub struct Panes {
     pub container: *mut Pane,
@@ -1246,7 +1286,7 @@ impl Panes {
     #[cfg(any(test, target_os = "switch"))]
     pub(super) unsafe fn draw_precision(&self, shown: &mut CoursePanes,
         targets: &TargetHud, path: Option<&PathHud>,
-        summary: Option<crate::model::btt_precision::Summary>, waiting: bool) {
+        summary: Option<crate::model::btt_precision::Summary>, waiting: bool) -> Option<PinnedCue> {
         use crate::model::btt::MAX;
 
         let projector = crate::runtime::features::hitbox::target_projector();
@@ -1293,29 +1333,19 @@ impl Panes {
         let mut used = 0;
         // Quiz owns one egg. A valid player anchor keeps the short label at
         // that egg; otherwise its full label takes the short one's place.
-        const CUE_HEIGHT: f32 = 36.0;
         let cue = targets.egg_cue.as_ref().and_then(|(caption, player)| {
             let (egg, _, _) = targets.label(0)?;
             let pin = player.and_then(world).filter(|[x, y]| x.abs() <= 960.0 && y.abs() <= 540.0);
-            let point = pin.or_else(|| project(egg))?;
             let width = 18.0 * caption.units().len() as f32 + 24.0;
-            let rect = match (pin, targets.egg_tag) {
-                (Some([_, head_y]), Some([left, bottom, right, top])) => {
-                    let x = (left + right) * 0.5;
-                    let half = CUE_HEIGHT * 0.5;
-                    let y = if (bottom + top) * 0.5 >= head_y { top + half } else { bottom - half };
-                    [x.clamp(-960.0 + width * 0.5, 960.0 - width * 0.5), y.clamp(-540.0 + half, 540.0 - half), width]
-                }
-                _ => course_label_position(point, width, &[]),
-            };
-            Some((caption, rect, pin.is_some()))
+            let rect = cue_rect(pin, || project(egg), targets.egg_tag, width)?;
+            Some((caption, rect, pin))
         });
-        if let Some((_, rect, true)) = cue {
+        if let Some((_, rect, Some(_))) = cue {
             occupied[0] = rect;
             used = 1;
         }
         for slot in selected.into_iter().chain((0..MAX).filter(|&slot| Some(slot) != selected)) {
-            if slot == 0 && cue.is_some_and(|(_, _, pinned)| !pinned) {
+            if slot == 0 && cue.is_some_and(|(_, _, pin)| pin.is_none()) {
                 self.hide(IDX_TILE);
                 self.hide(IDX_TILE_LABEL);
                 continue;
@@ -1361,6 +1391,14 @@ impl Panes {
         if lines == 0 && shown.lines != 0 { self.hide(p::IDX_BUFF_OVERLAY_PANEL); }
         for line in lines..shown.lines { self.hide(p::IDX_BUFF_OVERLAY_LABEL + line); }
         shown.lines = lines;
+        cue.and_then(|(_, [_, _, width], pin)| Some(PinnedCue { pin: pin?, tag: targets.egg_tag, width }))
+    }
+
+    /// Move the walk's caption and backing. Their text, size, tint and visibility are already set.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(super) unsafe fn move_cue(&self, [x, y, _]: [f32; 3]) {
+        self.at(IDX_TILE + 1, x, y);
+        self.at(IDX_CONN, x, y);
     }
 
     #[cfg(any(test, target_os = "switch"))]
@@ -1684,4 +1722,20 @@ fn course_labels_keep_the_selected_badge_and_fit_a_full_overlap_at_the_edge() {
         assert!(occupied[..i].iter().all(|&at| !label_overlaps(occupied[i], at)));
     }
     assert_eq!(occupied[0], [952.0 - width / 2.0, 510.0, width]);
+}
+
+/// The quiz caption sits above or below the native tag by the head; the late step moves the tag with the head and
+/// applies the same rule, and without a tag or a pin the caption keeps the course label's place.
+#[cfg(test)]
+#[test]
+fn quiz_caption_follows_the_head_with_the_tag_moved_by_the_same_amount() {
+    let tag = [-40.0, 100.0, 40.0, 140.0];
+    assert_eq!(cue_rect(Some([0.0, 60.0]), || None, Some(tag), 100.0), Some([0.0, 158.0, 100.0]));
+    assert_eq!(cue_rect(Some([0.0, 200.0]), || None, Some(tag), 100.0), Some([0.0, 82.0, 100.0]));
+    assert_eq!(cue_rect(Some([10.0, 20.0]), || None, None, 100.0), Some(course_label_position([10.0, 20.0], 100.0, &[])));
+    assert_eq!(cue_rect(None, || Some([5.0, 6.0]), Some(tag), 100.0), Some(course_label_position([5.0, 6.0], 100.0, &[])));
+    assert_eq!(cue_rect(None, || None, Some(tag), 100.0), None);
+    let pinned = PinnedCue { pin: [0.0, 60.0], tag: Some(tag), width: 100.0 };
+    assert_eq!(pinned.moved([0.0, 60.0]), Some([0.0, 158.0, 100.0]));
+    assert_eq!(pinned.moved([30.0, 50.0]), Some([30.0, 148.0, 100.0]));
 }

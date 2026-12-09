@@ -26,6 +26,7 @@ mod game;
 mod hub;
 mod import;
 mod install;
+mod late_hud;
 mod log_file;
 mod lobby;
 mod macros;

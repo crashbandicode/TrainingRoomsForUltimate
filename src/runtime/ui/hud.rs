@@ -65,8 +65,10 @@ pub(super) unsafe fn menu_status(layout: *mut Layout, waiting: bool, origin: Opt
     stock_visibility(&STATUS[usize::from(waiting)], origin, layout, hide, || pane);
 }
 
-pub(super) fn registered(name: &[u8]) {
-    if let Some(i) = HUD_LAYOUTS.iter().position(|n| *n == name) { ROOTS[i].registered(); }
+pub(super) unsafe fn registered(layout: *mut Layout, name: &[u8]) {
+    if let Some(i) = HUD_LAYOUTS.iter().position(|n| *n == name) {
+        ROOTS[i].reregistered(layout as usize, (*layout).root_pane as usize);
+    }
     if name == b"info_melee" { for panel in &PANELS { panel.registered(); } }
     if name == b"info_waiting" { ROOM.registered(); STATUS[1].registered(); }
     if name == b"info_training" { STATUS[0].registered(); }

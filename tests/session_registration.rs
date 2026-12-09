@@ -796,7 +796,7 @@ fn waiting_registration_can_admit_p1_without_drawing_early() {
     tick();
     assert_eq!(draws.get(), 1);
     let source = include_str!("../src/runtime/ui/tick.rs");
-    assert!(source.find("hud::registered(name)").unwrap() < source.find("prepare_before_player(").unwrap());
+    assert!(source.find("hud::registered(layout, name)").unwrap() < source.find("prepare_before_player(").unwrap());
     assert!(source.find("prepare_before_player(").unwrap() < source.find("hud::run(").unwrap());
 }
 
