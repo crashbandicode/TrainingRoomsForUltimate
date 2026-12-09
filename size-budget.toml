@@ -3670,7 +3670,7 @@ approved_by = "tr-primary-4, BRIEF-lesslag-modes 2026-12-09 §4: size budget at 
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 245694
+ceiling = 245688
 date = "2026-12-09"
-reason = "Review of lesslag-modes: the walk owns wizard borders, fighter holds publish their pictures, and each accepted pass requests one sample. 245683 measured at 598255674, plus 11 normalized implementation lines for the border policy and sample constructor."
+reason = "Measured p23/lesslag-modes at e6539001a: the walk owns wizard borders, fighter holds publish their pictures, and each accepted pass requests one sample. 41 normalized implementation lines above the previous candidate."
 approved_by = "tr-primary-4, BRIEF-lesslag-modes §4 and 2026-12-09 15:41:32Z review ruling: exact measured ceiling."
