@@ -193,6 +193,25 @@ fn repair_sealed_end_survives_a_closed_write_window() {
 }
 
 #[test]
+fn sealed_write_window_requires_consistent_practice_or_a_confirmed_local_departure() {
+    use crate::model::{lobby_flag::Scene as Words, scene::{session::PracticeClock, Scene}};
+    let training = Words { initialized: true, melee: 0x20, mode: 0x0404_0000 };
+    let lobby = Words { melee: 0x0d, mode: 0x0201_0000, ..training };
+    let local = Words { melee: 1, mode: 0x0101_0000, ..training };
+    for (owner, native, other) in [(Scene::Training,training,lobby),(Scene::Lobby,lobby,training)] {
+        let clock = PracticeClock::new(); let allowed = |w| sessions::write_admitted(clock.observe(), w, true);
+        clock.sample(clock.observe(), Some(owner), true, true);
+        assert!(allowed(native)); assert!(!allowed(other) && !allowed(local));
+        if owner == Scene::Lobby { assert!(!sessions::write_admitted(clock.observe(), native, false)); }
+        assert!(clock.observe_controller_panel(true)); assert!(!allowed(native));
+        let departure = clock.sample(clock.observe(), None, false, false).unwrap();
+        assert!(!allowed(local)); clock.finish(departure); clock.observe_controller_panel(false);
+        assert!(allowed(local)); assert!(!allowed(native));
+        for w in [Words { initialized: false, ..local }, Words { mode: 0, ..local }, Words { melee: 1, ..lobby }, Words { melee: 0x0e, mode: 0x0701_0101, ..local }] { assert!(!allowed(w)); }
+    }
+}
+
+#[test]
 fn incomplete_rows_keep_their_index_without_changing_either_grade_or_the_book() {
     let mut end = any_end(); end.start.rule = Rule::Quiz;
     let choices = [CourseSelection { number: 8, key: key(7, 0) }]; let captions = ["jab".into()];

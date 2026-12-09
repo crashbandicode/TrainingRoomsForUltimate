@@ -5,6 +5,16 @@ use crate::model::{owned_ring::OwnedRing, scene::session::Session};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Admission for an already sealed end. A live receipt must agree with the native words;
+/// without a receipt only the positively known 13.0.5 ordinary local match tuple is admitted.
+pub fn write_admitted(clock: crate::model::scene::session::Observation, words: crate::model::lobby_flag::Scene, lobby_active: bool) -> bool {
+    if !clock.settled() || !words.initialized { return false; }
+    match clock.session() {
+        Some(s) => crate::model::scene::session::eligible(true, Some(words), lobby_active) == Some(s.scene()),
+        None => (words.melee, words.mode) == (0x01, 0x0101_0000),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Start {
     pub owner: Session, pub fighter: i32, pub rule: Rule, pub accuracy: bool, pub date: Option<u64>,

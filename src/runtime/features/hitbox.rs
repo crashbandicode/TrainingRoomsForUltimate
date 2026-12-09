@@ -125,14 +125,12 @@ pub(crate) fn egg_state_loaded() {
 struct EggState {
     run: eggs::Run,
     progress: egg_progress::Slot,
-    handoff: egg_progress::Handoff,
     streak: crate::model::hit_streak::Streak,
     cpu_streak_dirty: bool,
 }
 static RUN: Mutex<EggState> = Mutex::new(EggState {
     run: eggs::Run::IDLE,
     progress: None,
-    handoff: egg_progress::Handoff::EMPTY,
     streak: crate::model::hit_streak::Streak::EMPTY,
     cpu_streak_dirty: false,
 });
@@ -208,14 +206,6 @@ pub fn eggs_start() {
     EGG_START.store(true, Ordering::Release);
 }
 
-// Worker only. Reserve before this pointer exchange; destroy outgoing allocations after return.
-pub(super) fn stage_egg_handoff(first: egg_progress::Slot, ready: Option<egg_progress::Prepared>) -> Option<egg_progress::Prepared> {
-    RUN.lock().handoff.stage(first, ready)
-}
-pub(super) fn take_idle_egg_handoff() -> Option<(egg_progress::Slot, Option<egg_progress::Prepared>)> {
-    Some(RUN.try_lock()?.handoff.reap())
-}
-
 static PROGRESS_STOP: AtomicU64 = AtomicU64::new(0);
 static RESET_PENDING: AtomicBool = AtomicBool::new(false);
 
@@ -228,7 +218,7 @@ fn apply_progress_stop(s: &mut EggState) {
     let stamp = PROGRESS_STOP.load(Ordering::Acquire);
     if stamp != 0 {
         if let Some(p) = s.progress.as_mut() { p.stopped(scene::PRACTICE.current().filter(|s| s.serial() == stamp)); }
-        egg_progress::park_capture(&mut s.progress, &mut s.handoff);
+        egg_progress::park_capture(&mut s.progress);
         let _ = PROGRESS_STOP.compare_exchange(stamp, 0, Ordering::AcqRel, Ordering::Acquire);
     }
 }
@@ -306,10 +296,7 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     apply_eggs_reset(&mut state);
     apply_progress_stop(&mut state);
     let seed = EGG_START.swap(false, Ordering::AcqRel).then(seed);
-    if seed.is_some() {
-        let EggState { progress, handoff, .. } = &mut *state;
-        egg_progress::claim_capture(progress, handoff, origin);
-    }
+    if seed.is_some() { egg_progress::claim_capture(&mut state.progress, origin); }
     let bytes = EGG_LIVE.load(Ordering::Acquire).to_le_bytes();
     let mut rows = [bytes[0], bytes[1], bytes[2], bytes[3], eggs::IN_VIEW];
     // rc.15 practice menu: the mode while Eggs-ercise is the running game, Off otherwise.

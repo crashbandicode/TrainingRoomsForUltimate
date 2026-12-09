@@ -4,7 +4,7 @@ use crate::model::{egg_progress::{self as model, adaptive::Book, files, save::Sa
 use crate::runtime::scene::{self, Session};
 use super::{hitbox_choice::EggRules, target_precision::PrecisionRun};
 use hos_lock::Mutex;
-use std::{path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, Ordering}}};
+use std::{path::{Path, PathBuf}, ptr, sync::{Arc, atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering}}};
 type Point = [f32; 2];
 
 static FILES: Mutex<Option<sessions::Writer>> = Mutex::new(None);
@@ -36,23 +36,22 @@ impl Settings {
 pub(super) struct Capture { play: Play, prepared: Option<Prepared>, muted: bool }
 pub(super) type Slot = Option<Box<Capture>>;
 
-/// The unique pair of row buffers belongs to either the game or the parked endpoint.
-/// Part of EggState: consuming a Start never asks for a second lock or defers a pass.
-pub(super) struct Handoff { parked: Slot, settings: Option<Prepared>, posted: bool }
-impl Handoff {
-    pub const EMPTY: Self = Self { parked: None, settings: None, posted: false };
-    pub(super) fn stage(&mut self, first: Slot, ready: Option<Prepared>) -> Option<Prepared> {
-        if first.is_some() { self.parked = first; }
-        self.posted = true;
-        std::mem::replace(&mut self.settings, ready)
-    }
-    pub(super) fn reap(&mut self) -> (Slot, Option<Prepared>) {
-        if self.posted && self.settings.as_ref().is_some_and(|p| scene::PRACTICE.owns(p.start.owner)) { return (None, None); }
-        let idle = self.parked.as_ref().is_some_and(|p| !p.play.has_ends());
-        (if idle { self.parked.take() } else { None }, self.settings.take())
-    }
-}
+// Workers serialize on FILES. The consumer under RUN never takes FILES. BoxHandoff returns old
+// labels and books to the worker; the single pool endpoint can be lent repeatedly across Starts.
+static SETTINGS: crate::model::box_handoff::BoxHandoff<Option<Prepared>> = crate::model::box_handoff::BoxHandoff::new();
+static POST_OWNER: AtomicU64 = AtomicU64::new(0);
+static PARKED: AtomicPtr<Capture> = AtomicPtr::new(ptr::null_mut());
 static POOL: AtomicBool = AtomicBool::new(false);
+
+fn take_parked() -> Slot {
+    let p = PARKED.swap(ptr::null_mut(), Ordering::AcqRel);
+    // SAFETY: only Box::into_raw below publishes this unique endpoint. Only the swap winner owns it.
+    (!p.is_null()).then(|| unsafe { Box::from_raw(p) })
+}
+pub(super) fn park_capture(slot: &mut Slot) {
+    // A single endpoint exists per FILES writer. Owning its Box implies PARKED is empty.
+    if let Some(p) = slot.take() { PARKED.store(Box::into_raw(p), Ordering::Release); }
+}
 
 pub(super) fn stage_capture(mut ready: Option<Prepared>) {
     let mut writer = FILES.lock();
@@ -64,26 +63,36 @@ pub(super) fn stage_capture(mut ready: Option<Prepared>) {
             POOL.store(true, Ordering::Release);
         } else { note(p.start.owner, "No memory: this run is not tracked"); ready = None; }
     }
-    drop(super::hitbox::stage_egg_handoff(first, ready));
+    park_capture(&mut first);
+    POST_OWNER.store(ready.as_ref().map_or(0, |p| p.start.owner.serial()), Ordering::Release);
+    SETTINGS.post(ready.map(|p| Box::new(Some(p))));
 }
 
-/// Do not consume the Start until the capture and its matching settings can be installed together.
-pub(super) fn claim_capture(slot: &mut Slot, h: &mut Handoff, owner: Session) {
-    if h.posted && h.settings.as_ref().is_some_and(|p| p.start.owner == owner) {
-        if slot.is_none() { *slot = h.parked.take(); }
-        if let (Some(p), Some(ready)) = (slot.as_mut(), h.settings.as_ref()) {
-            p.play.discard();
-            p.play.install_labels(ready.labels.clone());
-            std::mem::swap(&mut p.prepared, &mut h.settings);
-        }
-    } else if let Some(p) = slot.as_mut() {
-        p.play.discard(); std::mem::swap(slot, &mut h.parked);
+pub(super) fn claim_capture(slot: &mut Slot, owner: Session) {
+    // Claim the endpoint before consuming SETTINGS: while posted, its owner excludes worker reap.
+    if slot.is_none() { *slot = take_parked(); }
+    let Some(p) = slot.as_mut() else { return; };
+    p.play.discard();
+    let installed = SETTINGS.take(|next| {
+        let Some(ready) = next.as_ref().filter(|r| r.start.owner == owner) else { return false; };
+        p.play.install_labels(ready.labels.clone()); // old Prepared still owns its old label Arc
+        std::mem::swap(&mut p.prepared, next);
+        true
+    });
+    if installed != Some(true) { park_capture(slot); }
+}
+
+fn reap_parked(writer: &mut Option<sessions::Writer>) {
+    SETTINGS.reap();
+    if SETTINGS.pending() {
+        let owner = POST_OWNER.load(Ordering::Acquire);
+        if scene::PRACTICE.current().is_some_and(|s| s.serial() == owner) { return; }
+        if owner != 0 { SETTINGS.post(None); POST_OWNER.store(0, Ordering::Release); }
     }
-    h.posted = false;
-}
-
-pub(super) fn park_capture(slot: &mut Slot, h: &mut Handoff) {
-    if slot.is_some() { std::mem::swap(slot, &mut h.parked); }
+    if let Some(p) = take_parked() {
+        if p.play.has_ends() { park_capture(&mut Some(p)); }
+        else { *writer = None; POOL.store(false, Ordering::Release); }
+    }
 }
 
 impl Capture {
@@ -158,16 +167,12 @@ impl TargetDriver for Driver<'_> {
 pub(super) struct FileWorker { transaction: files::Transaction, retry: model::save::Retry, warned: bool }
 
 fn write_window() -> bool {
-    use crate::{engine::swap::swap_model::scope::{scope_of, Scope}, model::lobby_flag::{is_waiting_room, Scene as Words}, runtime::lobby::game_mode};
+    use crate::{model::lobby_flag::Scene as Words, runtime::{lobby::game_mode, published::HOT_SWAP_IN_PROGRESS}};
     let before = scene::PRACTICE.observe();
-    if !before.settled() { return false; }
-    let Some(m) = game_mode::current().filter(|m| m.initialized) else { return false; };
-    let known = is_waiting_room(Words { initialized: true, melee: m.melee, mode: m.mode }) || match (m.melee, m.mode) {
-        (0x20, 0x0404_0000) => true,
-        (0x01, 0x0101_0000) => scope_of(false, m.melee, m.mode) == Scope::Match,
-        _ => false,
-    };
-    known && game_mode::current() == Some(m) && scene::PRACTICE.observe() == before
+    if HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire) { return false; }
+    let Some(m) = game_mode::current() else { return false; };
+    sessions::write_admitted(before, Words { initialized: m.initialized, melee: m.melee, mode: m.mode }, scene::lobby_active())
+        && game_mode::current() == Some(m) && scene::PRACTICE.observe() == before && !HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire)
 }
 
 fn file_notice(text: &str) {
@@ -178,9 +183,7 @@ impl FileWorker {
     pub(super) fn service(&mut self) {
         if !POOL.load(Ordering::Acquire) { return; }
         let mut slot = FILES.lock();
-        if let Some((parked, _old)) = super::hitbox::take_idle_egg_handoff() {
-            if parked.is_some() { *slot = None; POOL.store(false, Ordering::Release); }
-        }
+        reap_parked(&mut slot);
         if REARM.swap(false, Ordering::AcqRel) && self.retry.parked { self.retry.rearm(); ENDS.store(true, Ordering::Release); }
         if self.retry.parked || !ENDS.swap(false, Ordering::AcqRel) { return; }
         let Some(w) = slot.as_mut() else { return; };
