@@ -1,24 +1,64 @@
 # Eggs-ercise progress files
 
-Look in `sd:/ultimate/TrainingRooms/progress/`. Each fighter has a CSV named with the game’s numeric fighter kind, for example `0.csv` for Mario. The number stays the same when a caption changes. `adaptive.json` holds the cell scores for all fighters. Back up both before editing. Edit between runs; the next explicit Start reads the weights again.
+Back up `sd:/ultimate/TrainingRooms/progress/` before editing between runs.
 
-### Spreadsheet rows
+![Selected hitbox captions in the Eggs-ercise menu](../media/055-eggs-jab-names.webp)
 
-The CSV is UTF-8, comma-separated, with a header; the final quoted caption can contain commas. Use a CSV reader, not a split on commas. The game appends one completed session at a time. It never rotates these files. To graph the same thing as Progress, filter on fighter, rule and hitbox, group by `session`, and take a median within each group. Keep the last 20 eligible group medians for the bars.
+*Captions help you recognize a choice; use its key to group sessions.*
 
-| Columns | Meaning |
+| File | Contents |
 |---|---|
-| `session`, `target`, `start_utc_epoch_s` | Session number within the fighter file, 1-based target number, and UTC Start time in Unix seconds. Resets can share a date. `target=0` is metadata only: exclude it from all graphs. |
-| `fighter`, `rule`, `hitbox` | Local P1 kind; `any`, `selected` or `quiz`; then `any`, `unassigned` or the stable key `issuer:motion:slot:part:line:ordinal`. Motion and line are hex. Use the entire key, including the saved qualification on legacy keys. |
-| `trace_number`, `display_name` | The number and caption from Start, for display rather than grouping. |
-| `cell`, `frames`, `expired` | Birth cell, simulation frames to contact (or full lifetime), expiry flag (`1` or `0`). `low`, `mid` and `high` rows each have `left`, `middle` and `right`; the other cells are `off_left` and `off_right`. |
-| `accuracy_tracked`, `valid_hits`, `wrong_hits` | Only use hit counts when tracking was enabled; otherwise they are blank. Divide valid by valid plus wrong for each target, skipping zero denominators. |
-| `truncated`, `omitted_nonlocal` | The same session metadata is repeated on its rows: do not sum it by target. A truncated session retains its first 4,096 targets. Unverified or nonlocal CPU breaks never become hits or expiries in the file. |
+| `<fighter>.csv` | One fighter’s history, named by numeric kind (Mario: `0.csv`); no automatic rotation. |
+| `adaptive.json` | Cell scores and overrides for every fighter; reread at explicit Start. |
 
-### Hand-set a spawn weight
+## Spreadsheet rows
 
-Find the matching `series` in `groups` by fighter, rule and hitbox. Inside its `cells`, each observed metric (`speed` or `accuracy`) holds `score` and `samples`. `score` is a moving average, not a session median. In a cell object, add `"weight": 0` to mute it, or a positive number to give it that many even-share units before normalization. Leave `weight` absent for automatic weighting. To force one cell, give it a positive weight and mute all the other reachable cells for that hitbox. All muted gives equal shares and a notice, without rewriting the edits.
+Import UTF-8 CSV with quoted fields: a caption can contain commas, quotes or newlines.
 
-`limits` contains the editable defaults: `alpha: 0.25`, `sparse_samples: 3`, `sparse_bonus: 0.25`, `min_even_share: 0.5`, `max_even_share: 3`. For N reachable cells, automatic probabilities lie between `0.5/N` and `3/N` before manual overrides. The sparse bonus is added to raw weight, not final probability. A cell must be reachable with the chosen path and stage geometry to win.
+| Column | Use |
+|---|---|
+| `session`, `target` | Session number and target index; exclude metadata rows (`target=0`). |
+| `start_utc_epoch_s` | Unix seconds at explicit Start; automatic resets reuse that date. |
+| `fighter`, `rule` | Local P1 kind and effective rule: `any`, `selected` or `quiz`. |
+| `hitbox` | `any`, `unassigned` or `issuer:motion:slot:part:line:ordinal`; motion and line are hexadecimal. |
+| `trace_number`, `display_name` | Start-time metadata, not part of the grouping key. |
+| `cell` | Birth row (`low/mid/high`) and column (`left/middle/right`), or `off_left`/`off_right`. |
+| `frames`, `expired` | Time to contact, or full lifetime when `expired=1`. |
+| `accuracy_tracked` | With counters off, hit counts are blank. |
+| `valid_hits`, `wrong_hits` | Per-target Accuracy: valid / (valid + wrong); exclude zero denominators. |
+| `truncated` | Only the first 4,096 targets fit; count this flag once per session. |
+| `omitted_nonlocal` | Unverified/nonlocal breaks omitted; repeated session total, not additional expiries. |
 
-If the JSON is malformed or exceeds 1 MiB, the run uses equal shares, the original file is preserved, and the CSV can still be saved. A full card causes the writer to undo a partial CSV append and name the file that failed. Free space and keep practice open for a retry. If two ended runs still occupy both buffers at a new reset, that new run is untracked; the game remains playable.
+## Reproduce Progress
+
+| Step | Calculation |
+|---|---|
+| Filter | Match fighter, rule and complete hitbox key. Never combine the three rules. |
+| Selected | A break credits its winner; expiry credits the sole choice, otherwise `unassigned`. |
+| Quiz | A break or expiry credits the requested hitbox. |
+| Chart | Take each eligible session’s median; show the last twenty by session number. |
+| Best / baseline | Best matching median ever / median of the first five eligible medians, with count. |
+
+## Hand-set spawn weights
+
+In `groups`, find your fighter, rule and hitbox under `series`, then edit `cells`.
+
+| Field or edit | Meaning |
+|---|---|
+| `speed`, `accuracy` | Each metric holds a moving-average `score` and its `samples` count. |
+| `limits.alpha` | New observation’s share of the average; default `0.25`. |
+| `sparse_samples`, `sparse_bonus` | Below 3 samples, add 0.25 to raw automatic weight. |
+| `min_even_share`, `max_even_share` | Automatic shares range from 0.5/N to 3/N across N reachable cells. |
+| No `weight` | Use the automatic share. |
+| `"weight": 0` | Mute this cell; if all reachable cells are muted, shares become even. |
+| `"weight": 2` | Two even-share units before normalization; manual weights override automatic bounds. |
+| Force a cell | Give it positive weight and mute the other reachable cells for this hitbox. |
+| Quiz / Selected | Quiz draws the hitbox first; Selected averages the enabled choices’ lotteries. |
+
+## If saving fails
+
+| What happened | What to do |
+|---|---|
+| Invalid JSON or over 1 MiB | Play continues with even shares and CSV saves; repair the preserved original. |
+| Card full | Free space in practice; the notice names the file and partial appends roll back. |
+| Two saves pending at reset | This run stays playable but untracked. Start again after a save completes. |

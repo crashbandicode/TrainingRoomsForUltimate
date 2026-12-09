@@ -195,11 +195,7 @@ fn seed() -> u32 {
 pub(crate) fn prepare_eggs() {
     let settings = hitbox_choice::latch_eggs();
     let ready = crate::runtime::ui::worker::menu_session().and_then(|owner| settings?.read(owner));
-    {
-        let mut state = RUN.lock(); // menu worker; no game callback waits for this lock
-        apply_progress_stop(&mut state);
-        egg_progress::install(&mut state.progress, ready);
-    }
+    egg_progress::stage_capture(ready);
     let cpu = EGG_ROWS.load(Ordering::Acquire).to_le_bytes()[3] == eggs::CPU;
     if hitbox_choice::egg_rules_needed() || cpu && !hitbox_choice::eggs_projectiles() {
         target_precision::prepare();
@@ -215,21 +211,23 @@ static RESET_PENDING: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn stop_progress(origin: scene::Session) {
     PROGRESS_STOP.store(origin.serial(), Ordering::Release);
-    if let Some(mut s) = RUN.try_lock() { apply_progress_stop(&mut s); }
+    service_progress_control();
 }
 
 fn apply_progress_stop(s: &mut EggState) {
-    let stamp = PROGRESS_STOP.swap(0, Ordering::AcqRel);
+    let stamp = PROGRESS_STOP.load(Ordering::Acquire);
     if stamp != 0 {
         if let Some(p) = s.progress.as_mut() { p.stopped(scene::PRACTICE.current().filter(|s| s.serial() == stamp)); }
+        if egg_progress::park_capture(&mut s.progress) {
+            let _ = PROGRESS_STOP.compare_exchange(stamp, 0, Ordering::AcqRel, Ordering::Acquire);
+        }
     }
 }
 
-/// Writer's late Stop (paused fighters need not tick). Reclaim worker-owned allocations off-hook.
-pub(super) fn service_progress_control() {
-    if let Some(mut s) = RUN.try_lock() {
-        apply_progress_stop(&mut s);
-        egg_progress::retire(&mut s.progress);
+/// Game input poll: also runs while fighters are paused or after a practice exit.
+pub(crate) fn service_progress_control() {
+    if PROGRESS_STOP.load(Ordering::Acquire) != 0 {
+        if let Some(mut s) = RUN.try_lock() { apply_progress_stop(&mut s); }
     }
 }
 
@@ -298,7 +296,11 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     let mut state = RUN.try_lock()?;
     apply_eggs_reset(&mut state);
     apply_progress_stop(&mut state);
-    let seed = EGG_START.swap(false, Ordering::AcqRel).then(seed);
+    let seed = if EGG_START.load(Ordering::Acquire) {
+        if PROGRESS_STOP.load(Ordering::Acquire) != 0 { return None; }
+        egg_progress::claim_capture(&mut state.progress, origin)?;
+        EGG_START.swap(false, Ordering::AcqRel).then(seed)
+    } else { None };
     let bytes = EGG_LIVE.load(Ordering::Acquire).to_le_bytes();
     let mut rows = [bytes[0], bytes[1], bytes[2], bytes[3], eggs::IN_VIEW];
     // rc.15 practice menu: the mode while Eggs-ercise is the running game, Off otherwise.
@@ -3198,6 +3200,8 @@ mod stats {
 pub(crate) fn egg_rule() -> u8 { EGG_LIVE.load(Ordering::Acquire).to_le_bytes()[1] }
 
 pub(super) fn end_eggs() {
+    PROGRESS_STOP.store(u64::MAX, Ordering::Release);
+    service_progress_control();
     EGG_START.store(false, Ordering::Release);
     EGG_ARMED.store(false, Ordering::Release);
     EGG_FINISHED.store(false, Ordering::Release);

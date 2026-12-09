@@ -85,10 +85,10 @@ impl FileIssue {
 
 impl Book {
     pub fn read(reader: impl Read, declared: u64) -> Result<Self, FileIssue> {
-        if declared > MAX_JSON_BYTES as u64 { return Err(FileIssue::TooLarge); }
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(declared as usize).map_err(|_| FileIssue::Unreadable)?;
-        reader.take(MAX_JSON_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|_| FileIssue::Unreadable)?;
+        use crate::model::store::{read_bounded_stream, StoreError};
+        let bytes = read_bounded_stream(reader, declared, MAX_JSON_BYTES as u64).map_err(|e| match e {
+            StoreError::FileTooLarge { .. } => FileIssue::TooLarge, _ => FileIssue::Unreadable,
+        })?;
         Self::decode(&bytes)
     }
 

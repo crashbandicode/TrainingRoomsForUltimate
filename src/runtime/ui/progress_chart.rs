@@ -37,7 +37,7 @@ pub(crate) fn service() {
 #[derive(Default)]
 pub(super) struct Ui { id: Option<u64>, owner: Option<Session>, p1: i32, data: Option<Box<Table>>, failed: bool }
 impl Ui {
-    fn request(&mut self, owner: Session, f: Filter) {
+    fn query_history(&mut self, owner: Session, f: Filter) {
         let id = SERIAL.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
         self.id = Some(id); self.owner = Some(owner); self.data = None; self.failed = false;
         *REPLY.lock() = None;
@@ -53,7 +53,7 @@ impl Ui {
         let Some((m, owner)) = open else { return false; };
         if self.owner.is_none() {
             self.p1 = m.env().fighter_kinds[0].map_or(0, |v| v as i32);
-            self.request(owner, Filter::enter(self.p1, Rule::effective(&m.settings().menu.egg_precision()))); return true;
+            self.query_history(owner, Filter::enter(self.p1, Rule::effective(&m.settings().menu.egg_precision()))); return true;
         }
         if let Some(id) = self.id {
             if let Some((serial, answer)) = REPLY.lock().take() {
@@ -63,9 +63,9 @@ impl Ui {
         false
     }
     pub(super) fn pending(&self) -> bool { self.id.is_some() }
-    pub(super) fn press(&mut self, b: Button) {
+    pub(super) fn history_button(&mut self, b: Button) {
         if let Some((table, owner)) = self.data.as_ref().zip(self.owner) {
-            if let Action::Read(f) = table.page.press(b, &table.fighters) { self.request(owner, f); }
+            if let Action::Read(f) = Page::press(&table.page, b, &table.fighters) { self.query_history(owner, f); }
         }
     }
     pub(super) fn paint(&self, f: &mut Frame) {

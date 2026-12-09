@@ -35,26 +35,52 @@ impl Settings {
     }
 }
 
-pub(super) struct Capture { play: Play, prepared: Option<Prepared>, muted: bool, stopped: bool }
+pub(super) struct Capture { play: Play, prepared: Option<Prepared>, muted: bool }
 pub(super) type Slot = Option<Box<Capture>>;
 
-/// Menu worker. `slot` is borrowed only for the hand-off, never while reading the card.
-pub(super) fn install(slot: &mut Slot, ready: Option<Prepared>) {
-    if let Some(p) = slot.as_mut() { p.play.discard(); p.prepared = None; }
-    let Some(ready) = ready else { retire(slot); return; };
-    if slot.is_none() {
-        let Ok((play, writer)) = sessions::reserve() else { note(ready.start.owner, "No memory: this run is not tracked"); return; };
-        *FILES.lock() = Some(writer);
-        *slot = Some(Box::new(Capture { play, prepared: None, muted: false, stopped: false }));
+/// The unique pair of row buffers belongs to either the game or the parked endpoint.
+/// The game only tries the handoff at Start/Stop. Neither side holds it across I/O.
+struct Handoff { parked: Slot, settings: Option<Prepared>, posted: bool }
+static HANDOFF: Mutex<Handoff> = Mutex::new(Handoff { parked: None, settings: None, posted: false });
+static POOL: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn stage_capture(mut ready: Option<Prepared>) {
+    let mut writer = FILES.lock();
+    let mut first = None;
+    if let Some(p) = ready.as_ref().filter(|_| writer.is_none()) {
+        if let Ok((play, w)) = sessions::reserve() {
+            *writer = Some(w); first = Some(Box::new(Capture { play, prepared: None, muted: false }));
+            POOL.store(true, Ordering::Release);
+        } else { note(p.start.owner, "No memory: this run is not tracked"); ready = None; }
     }
-    if let Some(p) = slot.as_mut() { p.play.install_labels(ready.labels.clone()); p.prepared = Some(ready); p.stopped = false; }
+    let mut h = HANDOFF.lock();
+    if first.is_some() { h.parked = first; }
+    let old = std::mem::replace(&mut h.settings, ready);
+    h.posted = true;
+    drop(h); drop(old);
 }
 
-/// Worker only: release both allocations when a tracking-off Start or scene exit no longer needs them.
-pub(super) fn retire(slot: &mut Slot) {
-    if slot.as_ref().is_some_and(|p| !p.play.has_ends() && (p.stopped || p.prepared.as_ref().is_none_or(|c| !scene::PRACTICE.owns(c.start.owner)))) {
-        *slot = None; *FILES.lock() = None;
+/// Do not consume the Start until the capture and its matching settings can be installed together.
+pub(super) fn claim_capture(slot: &mut Slot, owner: Session) -> Option<()> {
+    let mut h = HANDOFF.try_lock()?;
+    if h.posted && h.settings.as_ref().is_some_and(|p| p.start.owner == owner) {
+        if slot.is_none() { *slot = h.parked.take(); }
+        let p = slot.as_mut()?;
+        p.play.discard();
+        std::mem::swap(&mut p.prepared, &mut h.settings);
+        // h.settings still owns the previous label allocation until the worker reaps it.
+        p.play.install_labels(p.prepared.as_ref()?.labels.clone());
+    } else if let Some(p) = slot.as_mut() {
+        p.play.discard(); std::mem::swap(slot, &mut h.parked);
     }
+    h.posted = false;
+    Some(())
+}
+
+pub(super) fn park_capture(slot: &mut Slot) -> bool {
+    if slot.is_none() { return true; }
+    let Some(mut h) = HANDOFF.try_lock() else { return false; };
+    std::mem::swap(slot, &mut h.parked); true
 }
 
 impl Capture {
@@ -74,7 +100,7 @@ impl Capture {
         self.play.end(live);
         if self.play.has_ends() { ENDS.store(true, Ordering::Release); }
     }
-    pub(super) fn stopped(&mut self, live: Option<Session>) { self.end(live); self.play.discard(); self.stopped = true; }
+    pub(super) fn stopped(&mut self, live: Option<Session>) { self.end(live); self.play.discard(); }
     fn record(&mut self, event: ProgressTarget, grade: Option<Grade>, fighter: Option<i32>, local: bool) {
         let Some(s) = self.play.current() else { return; };
         let Some(fighter) = fighter.filter(|&kind| kind == s.fighter) else { return; };
@@ -126,9 +152,20 @@ impl<F: FnMut(Option<&mut PrecisionRun>, Option<&mut EggRules>, u32, Point) -> O
 pub(super) struct FileWorker { transaction: files::Transaction, warned: Option<SaveIssue> }
 impl FileWorker {
     pub(super) fn service(&mut self) {
-        super::hitbox::service_progress_control();
-        if !ENDS.swap(false, Ordering::AcqRel) { return; }
+        if !POOL.load(Ordering::Acquire) { return; }
         let mut slot = FILES.lock();
+        {
+            let mut h = HANDOFF.lock();
+            let waiting = h.posted && h.settings.as_ref().is_some_and(|p| scene::PRACTICE.owns(p.start.owner));
+            if !waiting {
+                let old = h.settings.take();
+                let idle = h.parked.as_ref().is_some_and(|p| !p.play.has_ends());
+                let parked = if idle { h.parked.take() } else { None };
+                drop(h); drop(old); drop(parked);
+                if idle { *slot = None; POOL.store(false, Ordering::Release); }
+            }
+        }
+        if !ENDS.swap(false, Ordering::AcqRel) { return; }
         let Some(w) = slot.as_mut() else { return; };
         let mut retry = false;
         let retired = w.service(scene::PRACTICE.current(), |e| {

@@ -911,7 +911,7 @@ fn press(button: Button, s: &mut Session) {
                 external::press_panel(button);
             }
         } else if matches!(m.screen(), Some(Screen::External(Editor::EggProgress))) && button != Button::B {
-            s.progress.press(button);
+            s.progress.history_button(button);
         } else if matches!(m.screen(), Some(Screen::External(Editor::MiiList(_)))) && button != Button::B {
             if let Some(list) = s.mii.as_mut() {
                 if button == Button::A {

@@ -171,6 +171,10 @@ impl Fields {
 /// Returns the last session exactly once per scan, independent of the query. An empty new file has
 /// no history. A partial append or malformed header is an error, not permission to append over it.
 pub fn scan(mut r: impl BufRead, mut visit: impl FnMut(CsvRow<'_>) -> io::Result<()>) -> io::Result<u64> {
+    scan_csv(&mut r, &mut visit)
+}
+// Browsing and finding the next session number share the same record decoder in the NRO.
+fn scan_csv(r: &mut dyn BufRead, visit: &mut dyn FnMut(CsvRow<'_>) -> io::Result<()>) -> io::Result<u64> {
     #[derive(Clone, Copy, PartialEq)] enum State { Start, Plain, Quoted, Closed, Cr }
     let mut fields = Fields::new();
     let (mut state, mut col, mut first, mut last, mut index, mut metadata) = (State::Start, 0, true, 0, 0u32, false);

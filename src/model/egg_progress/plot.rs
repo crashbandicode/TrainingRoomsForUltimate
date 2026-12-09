@@ -15,7 +15,7 @@ pub struct Cell { pub area: Area, pub label: Text<28> }
 
 pub struct Plot {
     pub bars: [Option<Area>; BARS], pub cells: [Option<Cell>; CELLS], pub title: Text<120>,
-    pub summary: Text<120>, pub axes: Text<120>,
+    pub summary: Text<160>, pub axes: Text<160>,
 }
 
 struct Value(Option<f64>, View);
@@ -41,8 +41,7 @@ impl Plot {
             f.tile_n[2*i] = bits as u16; f.tile_n[2*i+1] = (bits >> 16) as u16;
         }
         for (i, cell) in self.cells.iter().enumerate() { if let Some(c) = cell { f.tiles[i] = c.label; } }
-        let _ = f.help[0].write_str(&self.summary.string_lossy());
-        let _ = f.help[1].write_str(&self.axes.string_lossy());
+        f.help = [self.summary, self.axes];
     }
 
     pub fn bar_area(f: &crate::model::frame::Frame, i: usize) -> Option<Area> {

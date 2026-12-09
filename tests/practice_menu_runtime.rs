@@ -260,7 +260,7 @@ fn unavailable_egg_zone_scans_fallback_floors_before_spawning() {
     let pass = item(&hitbox, "unsafe fn eggs_pass(");
     let fallback = pass.find("run.disable_offstage()").unwrap();
     let floor_scan = pass.find("run.floors_wanted()").unwrap();
-    let spawn = pass.find("run.pass(").unwrap();
+    let spawn = pass.find("run.pass_driven(").unwrap();
     assert!(fallback < floor_scan && floor_scan < spawn);
 }
 
@@ -1206,7 +1206,8 @@ fn a_pending_start_never_publishes_the_previous_run() {
 
     let eggs = src("src/runtime/features/hitbox.rs");
     let pass = item(&eggs, "unsafe fn eggs_pass(");
-    assert!(pass.find("RUN.lock()").unwrap() < pass.find("EGG_START.swap(false, Ordering::AcqRel)").unwrap());
+    let claim = pass.find("egg_progress::claim_capture(&mut state.progress, origin)?").unwrap();
+    assert!(pass.find("RUN.try_lock()?").unwrap() < claim && claim < pass.find("EGG_START.swap(false, Ordering::AcqRel)").unwrap());
 
     let bridge = src("src/runtime/bridge_state.rs");
     assert!(bridge.contains("practice::adopt_sample(&mut self.fields, sample.fields);"));

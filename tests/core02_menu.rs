@@ -235,10 +235,11 @@ fn layout_row_counts_match_the_rc_freeze() {
     // BTT adds three subgroup entries and a course preview; Eggs links to the same Hitboxes subgroup.
     // v0.5.5: thirteen subgroup entries, the separate Trap level and the Eggs hit rule.
     // Eggs adds two conditional Quiz settings and its Selected names editor.
-    assert_eq!(counts(false), [34, 11, 19, 140, 14, 3]);
-    assert_eq!(counts(true), [33, 11, 19, 140, 14, 3]);
-    assert_eq!(counts(false)[..5].iter().sum::<usize>(), 218);
-    assert_eq!(counts(true)[..5].iter().sum::<usize>(), 217);
+    // Progress and Adapt to add two rows; Track progress and Adaptive extend existing popups.
+    assert_eq!(counts(false), [34, 11, 19, 142, 14, 3]);
+    assert_eq!(counts(true), [33, 11, 19, 142, 14, 3]);
+    assert_eq!(counts(false)[..5].iter().sum::<usize>(), 220);
+    assert_eq!(counts(true)[..5].iter().sum::<usize>(), 219);
     // Controls (MENU-DRAFT §2): 4 direction grids, 7 delay rows, 13 multi-selects (the 12 checklists,\n    // 3 of them slot sets, and Swap groups).
     let n = |f: &dyn Fn(&Control) -> bool| ROWS.iter().filter(|r| r.vis != model::menu::table::Vis::PilotPresent && f(&r.control)).count();
     assert_eq!(n(&|c| matches!(c, Control::DirectionGrid { .. })), 5);
@@ -261,7 +262,7 @@ fn layout_row_counts_match_the_rc_freeze() {
     // Playback delay (171 → 172); Change placement adds the Advanced row Shared start save (172 → 173).
     // Guard the Edge's two start options are two of these rows (173 → 175).
     // Record Trace and Review Trace open from Break the Targets.
-    assert_eq!(ROWS.len(), 222);
+    assert_eq!(ROWS.len(), 224);
     for editor in [Editor::SetupSave, Editor::SetupSaveHere, Editor::SetupLibrary, Editor::EditPlacement, Editor::ReplayWindow] {
         assert_eq!(ROWS.iter().filter(|r| matches!(r.control, Control::Editor(e) if e == editor)).count(), 1, "{editor:?}");
     }
