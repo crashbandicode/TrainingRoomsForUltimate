@@ -146,6 +146,49 @@ fn an_empty_start_date_keeps_the_sample_and_session_order() {
     assert_eq!(frames, [(1,17)]);
 }
 
+fn any_end() -> sessions::Ended {
+    use crate::model::scene::{session::PracticeClock, Scene};
+    let clock = PracticeClock::new(); clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    sessions::Ended { start: sessions::Start { owner: clock.current().unwrap(), fighter: 6, date: None, rule: Rule::Any, accuracy: true },
+        batch: Batch::prepare().unwrap(), labels: Some(Default::default()) }
+}
+
+#[test]
+fn repair_csv_preserves_torn_tail_and_never_reuses_backup() {
+    use std::fs;
+    let root = crate::test_scratch::Scratch::new("eggs-repair-csv");
+    let path = root.join("6.csv");
+    let mut old = Vec::new(); header(&mut old).unwrap(); empty_session(&mut old, 40, None, 6, Rule::Any, 0).unwrap();
+    old.extend_from_slice(b"41,1,,6,any,any,,low_left,60,1,0,,,0,0,\"tor");
+    fs::write(&path, &old).unwrap(); fs::write(root.join("6.csv.unreadable-1"), b"older").unwrap();
+    let end = any_end();
+    files::Transaction::default().write(&root, &end, || true).unwrap();
+    assert_eq!(fs::read(root.join("6.csv.unreadable-1")).unwrap(), b"older");
+    assert_eq!(fs::read(root.join("6.csv.unreadable-2")).unwrap(), old);
+    assert_eq!(scan(fs::read(&path).unwrap().as_slice(), |_| panic!()).unwrap(), 42);
+}
+
+#[test]
+fn repair_export_skips_bad_rows_without_losing_good_rows_or_inventing_accuracy() {
+    let mut end = any_end();
+    for c in [11, 4] { end.batch.record(TargetRow::new(c, HitIndex::Any, Sample { frames: 10, expired: false, wrong: 0 })); }
+    let export = export::Export { session: 1, end: &end, choices: &[], captions: &[] };
+    let mut out = Vec::new(); header(&mut out).unwrap(); export.append(&mut out).unwrap();
+    let mut count = 0; scan(out.as_slice(), |r| { count += 1; assert_eq!((r.target,r.cell,r.accuracy), (1,4,false)); Ok(()) }).unwrap();
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn repair_sealed_end_survives_a_closed_write_window() {
+    let s = any_end().start;
+    let (mut play, mut writer) = sessions::reserve().unwrap();
+    play.begin(s, Some(s.owner), true); play.end(Some(s.owner)); play.discard();
+    assert!(!writer.service(None, |_| panic!("online write")));
+    assert!(play.has_ends());
+    assert!(writer.service(Some(s.owner), |e| e.start == s));
+    assert!(!play.has_ends());
+}
+
 #[test]
 fn adaptive_edits_round_trip_and_bad_input_preserves_bytes() {
     let mut b = Book::default();

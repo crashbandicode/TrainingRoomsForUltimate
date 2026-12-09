@@ -26,7 +26,11 @@ fn eggs_progress_switches_do_not_change_the_goal_or_geographic_areas() {
         assert_eq!(m.get(ADAPTIVE), [0, 1]); assert_eq!(m.get("eggsercise_area"), areas);
         m.press(Down); assert_eq!(m.help_row().unwrap().title, "Adapt to");
         m.press(A); assert_eq!(visible(&m), ["Speed"]); m.press(B);
-        m.egg_rules.options.counters = true; m.press(Right);
+        m.egg_rules.options.counters = true; m.egg_rules.options.any_hit = true;
+        m.press(A); assert_eq!(visible(&m), ["Speed"]); m.press(B);
+        m.egg_rules.options.any_hit = false;
+        m.egg_rules.selections.push(crate::model::hitbox_choice::CourseSelection { key: crate::model::trace_hit::TraceKey { kind: 0, motion: 1, slot: 0, part: 0, line: 1, ordinal: 1 }, number: 0 });
+        m.press(Right);
         assert_eq!(m.get(ADAPT_TO), [0, 1]);
         m.egg_rules.options.counters = false;
         assert_eq!(m.value(row("Adapt to", table::EGG_FLIGHT)), RowValue::Choice(Some(0)));
