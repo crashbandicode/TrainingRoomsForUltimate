@@ -1,36 +1,35 @@
 //! The per-run hand-off. Only menu/INI workers own paths, JSON, label replacement and allocation.
 use crate::model::{egg_progress::{self as model, adaptive::Book, files, save::SaveIssue, sessions::{self, Begin, Labels, Play, Start}, Rule, Sample, TargetRow, View, CELLS},
-    eggs::{ProgressTarget, Run, TargetDriver}, hitbox_choice::CoursePrecision, notify::DEFAULT_COLOR, storage::ROOT};
+    eggs::{ProgressTarget, Run, TargetDriver}, notify::DEFAULT_COLOR, storage::ROOT};
 use crate::runtime::scene::{self, Session};
 use super::{hitbox_choice::EggRules, target_precision::PrecisionRun};
 use hos_lock::Mutex;
-use std::{path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}}, time::{SystemTime, UNIX_EPOCH}};
+use std::{path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 type Point = [f32; 2];
 
 static FILES: Mutex<Option<sessions::Writer>> = Mutex::new(None);
 static ENDS: AtomicBool = AtomicBool::new(false);
-static NEXT: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) fn dir() -> PathBuf { Path::new(ROOT).join(files::FOLDER) }
 fn note(owner: Session, text: &'static str) { let _ = super::notices::post_required_for(owner, "Eggs-ercise progress", text, 180, DEFAULT_COLOR); }
 
 use model::{Settings, Grade};
-pub(super) struct Prepared { start: Start, labels: Arc<Labels>, rules: CoursePrecision, view: View, adaptive: bool, book: Book }
+pub(super) struct Prepared { start: Start, labels: Arc<Labels>, view: View, adaptive: bool, book: Book }
 
 impl Settings {
     /// Explicit Start, on the menu worker. No folder or file is created by opening a run.
     pub(super) fn read(self, owner: Session) -> Option<Prepared> {
         if !scene::PRACTICE.owns(owner) { return None; }
-        let Some(date) = SystemTime::now().duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs()) else {
+        let mut now = skyline::nn::time::PosixTime::default();
+        if skyline::nn::time::StandardUserSystemClock::GetCurrentTime(&mut now) != 0 {
             note(owner, "Clock unavailable: this run is not tracked"); return None;
         };
         let loaded = files::load_book(&dir());
         let preserve_json = loaded.is_err();
         if let Err(issue) = &loaded { note(owner, issue.start_notice()); }
-        let labels = Arc::new(Labels { choices: self.definition.required_hits().to_vec(), captions: self.captions, preserve_json });
-        let start = Start { owner, fighter: -1, date, accuracy: self.definition.options.counters,
-            rule: Rule::effective(&self.definition), settings: NEXT.fetch_add(1, Ordering::Relaxed) };
-        Some(Prepared { start, labels, rules: self.definition, view: if self.accuracy_view { View::Accuracy } else { View::Speed },
+        let start = Start { owner, fighter: -1, date: now.time, accuracy: self.definition.options.counters, rule: Rule::effective(&self.definition) };
+        let labels = Arc::new(Labels { rules: self.definition, captions: self.captions, preserve_json });
+        Some(Prepared { start, labels, view: if self.accuracy_view { View::Accuracy } else { View::Speed },
             adaptive: self.adaptive, book: loaded.unwrap_or_default() })
     }
 }
@@ -106,7 +105,7 @@ impl Capture {
         let Some(fighter) = fighter.filter(|&kind| kind == s.fighter) else { return; };
         let row = (event.expired || local).then(|| {
             let g = grade.filter(|g| g.serial == event.serial);
-            let hit = model::attribution(s.rule, self.prepared.as_ref().map_or(0, |p| p.rules.required_hits().len()),
+            let hit = model::attribution(s.rule, self.prepared.as_ref().map_or(0, |p| p.labels.rules.required_hits().len()),
                 g.and_then(|g| g.requested), g.and_then(|g| g.winner));
             TargetRow::new(event.cell, hit, Sample { frames: event.frames, expired: event.expired, wrong: g.map_or(0, |g| g.wrong) })
         });
@@ -142,7 +141,7 @@ impl<F: FnMut(Option<&mut PrecisionRun>, Option<&mut EggRules>, u32, Point) -> O
     fn choose_birth_cell(&mut self, legal: [bool; CELLS], unit: f64) -> Option<usize> {
         let c = self.capture.as_deref_mut()?;
         let p = c.prepared.as_ref()?;
-        let d = p.book.lottery(p.start.fighter, &p.rules, self.request, p.view, legal)?;
+        let d = p.book.lottery(p.start.fighter, &p.labels.rules, self.request, p.view, legal)?;
         if d.all_muted && !c.muted { note(p.start.owner, "All reachable cells muted: using even shares"); c.muted = true; }
         d.draw(unit)
     }

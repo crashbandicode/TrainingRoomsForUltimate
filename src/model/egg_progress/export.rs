@@ -2,8 +2,8 @@
 use super::{adaptive::Book, history::{empty_session, CsvRow}, sessions::Ended, CourseSelection, Hitbox, Series, CELLS};
 use std::io::{self, Write};
 
-/// Borrowed only on the writer. `choices` and `captions` belong to the explicit Start identified
-/// by `end.start.settings`, not to the menu currently open. The sequence number comes from the
+/// Borrowed only on the writer. `choices` and `captions` belong to the explicit Start, not
+/// to the menu currently open. The sequence number comes from the
 /// fighter file and is retained until the whole end transaction is settled.
 pub struct Export<'a> {
     pub session: u64, pub end: &'a Ended, pub choices: &'a [CourseSelection], pub captions: &'a [String],

@@ -8,14 +8,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Start {
     pub owner: Session, pub fighter: i32, pub rule: Rule, pub accuracy: bool, pub date: u64,
-    /// Worker-side label/selection table from this explicit Start. Reuse it after an automatic reset.
-    pub settings: u64,
 }
 
 /// Immutable worker-owned metadata. The live slot and each finished batch share the exact
 /// labels from their Start, even if the player edits the menu before the writer catches up.
 #[derive(Default)]
-pub struct Labels { pub choices: Vec<super::CourseSelection>, pub captions: Vec<String>, pub preserve_json: bool }
+pub struct Labels { pub rules: super::CoursePrecision, pub captions: Vec<String>, pub preserve_json: bool }
 
 pub struct Ended { pub start: Start, pub batch: Batch, pub labels: Option<Arc<Labels>> }
 
@@ -39,8 +37,7 @@ pub fn reserve() -> Result<(Play, Writer), std::collections::TryReserveError> {
 pub enum Begin { Tracked, Off, Busy }
 
 impl Play {
-    /// Menu worker only, after sealing/discarding the preceding run. Dropping an old label
-    /// allocation thus happens here or on the file worker, never on the hook that queues the end.
+    /// At Start the old Prepared remains in the worker handoff while this reference is replaced.
     pub fn install_labels(&mut self, labels: Arc<Labels>) { self.labels = Some(labels); }
     pub fn current(&self) -> Option<Start> { self.start }
     pub fn has_ends(&self) -> bool { self.transfer.writing.load(Ordering::Acquire) != 0 }

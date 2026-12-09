@@ -4,7 +4,7 @@ Back up `sd:/ultimate/TrainingRooms/progress/` before editing between runs.
 
 ![Selected hitbox captions in the Eggs-ercise menu](../media/055-eggs-jab-names.webp)
 
-*Captions help you recognize a choice; use its key to group sessions.*
+*Read the caption; group sessions by the hitbox key.*
 
 | File | Contents |
 |---|---|

@@ -179,7 +179,7 @@ fn csv_and_adaptive_use_the_same_latched_winners_and_expiries() {
     let clock = PracticeClock::new();
     clock.sample(clock.observe(), Some(Scene::Lobby), true, true);
     let owner = clock.current().unwrap();
-    let start = sessions::Start { owner, fighter: 6, rule: Rule::Selected, accuracy: true, date: 100, settings: 1 };
+    let start = sessions::Start { owner, fighter: 6, rule: Rule::Selected, accuracy: true, date: 100 };
     let mut batch = Batch::prepare().unwrap();
     let choices = [CourseSelection { key: key(1, 0), number: 12 }, CourseSelection { key: key(2, 0), number: 34 }];
     let captions = ["fair".to_owned(), "late, bair".to_owned()];
@@ -258,7 +258,7 @@ fn tracking_is_local_and_latched_in_both_practice_scenes() {
         let clock = PracticeClock::new();
         clock.sample(clock.observe(), Some(scene), true, true);
         let owner = clock.current().unwrap();
-        let start = Start { owner, fighter: 6, rule: Rule::Any, accuracy: true, date: 100, settings: 4 };
+        let start = Start { owner, fighter: 6, rule: Rule::Any, accuracy: true, date: 100 };
         let (mut play, mut writer) = reserve().unwrap();
         assert_eq!(play.begin(start, None, true), Begin::Off);
         assert_eq!(play.begin(start, Some(owner), false), Begin::Off);
@@ -324,9 +324,10 @@ fn writer_uses_start_labels_in_order_preserves_broken_json_and_reads_do_not_crea
     let owner = clock.current().unwrap();
     let (mut play, mut writer) = sessions::reserve().unwrap();
     let c = CourseSelection { key: key(1, 0), number: 3 };
-    for (id, name) in [(1, "original"), (2, "renamed")] {
-        play.install_labels(Arc::new(sessions::Labels { choices: vec![c], captions: vec![name.into()], preserve_json: false }));
-        play.begin(sessions::Start { owner, fighter: 6, date: 10, rule: Rule::Quiz, accuracy: false, settings: id }, Some(owner), true);
+    for name in ["original", "renamed"] {
+        let rules = CoursePrecision { selections: vec![c], ..Default::default() };
+        play.install_labels(Arc::new(sessions::Labels { rules, captions: vec![name.into()], preserve_json: false }));
+        play.begin(sessions::Start { owner, fighter: 6, date: 10, rule: Rule::Quiz, accuracy: false }, Some(owner), true);
         play.target(Some(owner), 6, Some(TargetRow::new(4, HitIndex::Choice(0), Sample { frames: 30, wrong: 0, expired: false })));
         play.end(Some(owner));
     }
@@ -397,16 +398,17 @@ fn progress_browses_archived_keys_renames_and_only_tracked_accuracy() {
     assert_eq!(renamed.caption, "late bair");
     assert_eq!(renamed.chart.recent.len(), 2);
     assert_eq!(renamed.map.unwrap()[4].unwrap().score, 19.0);
-    let bars = crate::model::panes::Area { x: 0., y: 100., w: 600., h: 100. };
-    let map = crate::model::panes::Area { y: -100., ..bars };
-    let drawing = super::plot::Plot::new(&renamed, "P1", bars, map);
+    use super::plot::{Plot, BARS};
+    let drawing = Plot::menu(&renamed, "P1");
+    let mut frame = crate::model::frame::Frame::new();
+    drawing.frame(&mut frame);
     assert_eq!(drawing.summary.string_lossy(), "Best 10.0f   Latest 10.0f   First 2: 16.0f");
-    assert_eq!(drawing.cells[4].unwrap().label.string_lossy(), "19.0f");
-    assert!(drawing.bars[0].unwrap().h > drawing.bars[1].unwrap().h);
-    assert!(drawing.bars[0].unwrap().x < drawing.bars[1].unwrap().x);
-    assert!(drawing.bars[2..].iter().all(Option::is_none));
-    let empty = super::plot::Plot::new(&page(Filter::enter(8, Rule::Quiz)), "Other fighter", bars, map);
-    assert!(empty.bars.iter().all(Option::is_none) && empty.cells.iter().all(Option::is_none));
+    assert_eq!(frame.tiles[4].string_lossy(), "19.0f");
+    let [left,right] = [0,1].map(|i| Plot::bar_area(&frame,i).unwrap());
+    assert!(left.h > right.h && left.x < right.x);
+    assert!((2..BARS).all(|i| Plot::bar_area(&frame,i).is_none()));
+    Plot::menu(&page(Filter::enter(8, Rule::Quiz)), "Other fighter").frame(&mut frame);
+    assert!((0..BARS).all(|i| Plot::bar_area(&frame,i).is_none()) && frame.tiles[..CELLS].iter().all(|c| c.is_empty()));
     assert_eq!(go(&renamed, Button::R), Action::Read(f));
     assert_eq!(go(&renamed, Button::X), Action::Read(Filter { view: View::Accuracy, ..two }));
 }

@@ -84,6 +84,8 @@ pub struct Transaction { session: Option<u64>, save: Save }
 pub enum Outcome { Saved, Preserved(FileIssue) }
 
 impl Transaction {
+    /// One observable file-worker transaction boundary, including scan, append/sync and replace.
+    #[inline(never)]
     pub fn write(&mut self, dir: &Path, end: &Ended, owns: impl Fn() -> bool) -> Result<Outcome, SaveIssue> {
         store::with_file_errors(|| self.write_inner(dir, end, owns))
     }
@@ -99,7 +101,7 @@ impl Transaction {
             };
             let id = previous.checked_add(1).ok_or(SaveIssue::Csv)?; self.session = Some(id); id
         };
-        let export = Export { session, end, choices: &labels.choices, captions: &labels.captions };
+        let export = Export { session, end, choices: labels.rules.required_hits(), captions: &labels.captions };
         let mut csv = Csv { path, file: None };
         let mut outcome = Outcome::Saved;
         if !owns() { return Err(SaveIssue::Csv); }
