@@ -3650,3 +3650,11 @@ ceiling = 245380
 date = "2026-12-08"
 reason = "Measured p23/lesslag-shapes at 29dfb2e5: the Less Lag late step redraws a running Tech drill from the walk's plan (model::late_hud Modes and DrillMarks, the hitbox Pass and the plan's drill field), +82 normalized lines over 245298, no headroom. Sources: src/model/late_hud.rs, src/runtime/features/hitbox.rs."
 approved_by = "operator 2026-12-08: 'raising is fine' (relayed by tr-primary-4 with the tech-drill order, ~20:33Z)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 245401
+date = "2026-12-09"
+reason = "Measured p23/radar-loan at 3c0068fd: carry the visibility loan across matching stock HUD root registrations, +21 normalized implementation lines with no headroom. Sources: src/runtime/ui/{visibility,hud,tick}.rs."
+approved_by = "tr-primary-4, radar-loan task 2026-12-09: record the exact measured count."

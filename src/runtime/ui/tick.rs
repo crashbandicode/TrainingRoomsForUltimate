@@ -78,7 +78,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     if !state::INSTALLED.load(Ordering::Acquire) { return; }
     let Some(name) = registry::layout_name(layout) else { return };
     super::fighter_tag::observe(layout, name);
-    if registration { hud::registered(name); }
+    if registration { hud::registered(layout, name); }
     let waiting = name == INFO_WAITING;
     let practice_layout = name == INFO_TRAINING || waiting;
     if practice_layout && registration {

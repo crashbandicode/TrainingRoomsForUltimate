@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct PaneKey { layout: usize, pane: usize, registration: u32 }
 
-/// Only an originally visible pane is borrowed. A new registration invalidates even an identical address.
+/// Only an originally visible pane is borrowed. Child-pane loans expire on every registration.
 pub(super) struct PaneVisibility {
     registration: std::sync::atomic::AtomicU32,
     owed: std::sync::atomic::AtomicBool,
@@ -22,6 +22,21 @@ impl PaneVisibility {
 
     pub(super) fn registered(&self) {
         self.registration.fetch_add(1, Ordering::AcqRel);
+        self.owed.store(false, Ordering::Release);
+    }
+
+    /// The manager can reinsert a stock HUD root for its next show without rebuilding it.
+    pub(super) fn reregistered(&self, layout: usize, pane: usize) {
+        let registration = self.registration.fetch_add(1, Ordering::AcqRel);
+        if !self.owed.load(Ordering::Acquire) { return; }
+        if let Some(mut owner) = self.owner.try_lock() {
+            if let Some((_, key)) = owner.as_mut() {
+                if *key == (PaneKey { layout, pane, registration }) {
+                    key.registration = registration.wrapping_add(1);
+                    return;
+                }
+            }
+        }
         self.owed.store(false, Ordering::Release);
     }
 

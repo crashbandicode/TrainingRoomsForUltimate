@@ -430,6 +430,35 @@ fn stock_hud_returns_only_the_old_layouts_actual_visibility() {
     assert_eq!(calls.get(), 4);
 }
 
+fn reregister_hidden_root(layout: usize, pane: usize, expected: Option<bool>) {
+    use crate::model::scene::{session::PracticeClock, Scene};
+    use std::cell::Cell;
+    let clock = PracticeClock::new();
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    let loan = stock_visibility_loan::PaneVisibility::new();
+    let visible = Cell::new(true);
+    let apply = |layout, pane, hide| {
+        loan.set_stock_visibility(stock_visibility_loan::VisibilityRequest { origin: clock.current(), layout, hide },
+            || pane, |_| visible.get(), |s| clock.owns(s), |s| clock.owns(s), |_, v| visible.set(v))
+    };
+    assert_eq!(apply(7, 10, true), Some(false));
+    loan.reregistered(layout, pane);
+    assert_eq!(apply(layout, pane, false), expected);
+    assert_eq!(visible.get(), expected == Some(true));
+    assert_eq!(apply(7, 10, false), None);
+}
+
+#[test]
+fn stock_hud_reregistered_root_returns_its_visibility() {
+    reregister_hidden_root(7, 10, Some(true));
+}
+
+#[test]
+fn stock_hud_reregistered_root_rejects_a_replacement() {
+    reregister_hidden_root(7, 11, None);
+    reregister_hidden_root(8, 10, None);
+}
+
 #[test]
 fn native_tag_restore_returns_only_the_original_flag_that_is_still_held() {
     use model::cpu::hide::TagFlag;
