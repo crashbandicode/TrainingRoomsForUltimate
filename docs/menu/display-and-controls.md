@@ -16,7 +16,7 @@ Choose what you see during practice and which buttons control it.
 | Fighter windboxes | Crownerang, Blunderbuss, Palutena's Counter, Greninja's down taunt | Sky blue shows where a move pushes or pulls without causing hitstun. |
 | Wind areas | Triforce of Wisdom, Kaboom and items appear in olive. | Stage hazards such as Pac-Land's fire hydrant aren't drawn. |
 
-With Online Deluxe v0.10.10 or later on **Less Lag**, hitbox shapes and Tech practice marks follow the fighters’ camera, and the pinned quiz caption stays over Player 1.
+With Online Deluxe v0.10.10 or later on **Less Lag**, hitbox shapes and Tech practice marks follow the fighters’ camera, and the pinned quiz caption stays over Player 1. The zone, edge and record set-up screens, the trace view and the Break the Targets editor follow it too.
 
 ## Colour legend
 
