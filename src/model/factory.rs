@@ -288,6 +288,7 @@ pub static DEFS: [Def; COUNT] = [
     row!("eggsercise_progress", Single, 2, [0]),
     row!("eggsercise_adaptive", Single, 2, [0]),
     row!("eggsercise_adapt_to", Single, 2, [0]),
+    row!("eggsercise_strength", Single, 3, [1]),
     row!("eggsercise_quiz_draw", Single, 3, [0]),
     row!("eggsercise_quiz_pin", Single, 2, [0]),
     row!("spacing_grader", Single, 2, [1]),

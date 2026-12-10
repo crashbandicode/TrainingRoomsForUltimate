@@ -276,6 +276,27 @@ fn deleted_book_starts_fresh_but_interrupted_swap_recovers_on_save() {
 }
 
 #[test]
+fn strength_changes_only_the_run_ceiling() {
+    let legal = core::array::from_fn(|i| i < 9);
+    let mut map = core::array::from_fn(|i| CellStats { speed: Some(Metric { samples: 3, score: if i == 0 { 90.0 } else { 0.0 } }), ..Default::default() });
+    let limits = Limits::default();
+    let shares = |limits: Limits, map: &_| distribution(map, &limits, View::Speed, legal).shares;
+    let old = shares(limits, &map).map(f64::to_bits);
+    assert_eq!(shares(limits.for_run(Some(1)), &map).map(f64::to_bits), old);
+    for (s, upper, rest) in [(0, 2.0, 0.875), (1, 3.0, 0.75), (2, 5.0, 0.5)] {
+        assert_eq!(shares(limits.for_run(Some(s)), &map), core::array::from_fn(|i| match i { 0 => upper, 1..=8 => rest, _ => 0.0 } * (1.0/9.0)));
+    }
+    let edited = Limits { min_even_share: 0.75, max_even_share: 1.5, ..limits };
+    for (s, upper) in [(None, 1.5), (Some(0), 2.0), (Some(1), 1.5), (Some(2), 5.0)] {
+        let run = edited.for_run(s);
+        assert_eq!((run.min_even_share, run.max_even_share), (0.75, upper));
+    }
+    // Deliberate overrides normalize AFTER the automatic bounds.
+    for (i, cell) in map.iter_mut().enumerate() { cell.weight = Some(if i == 8 || i == 9 { 2.0 } else { 0.0 }); }
+    for s in 0..3 { assert_eq!(shares(edited.for_run(Some(s)), &map), core::array::from_fn(|i| f64::from(i == 8))); }
+}
+
+#[test]
 fn adaptive_edits_round_trip_and_bad_input_preserves_bytes() {
     let mut b = Book::default();
     let series = Series { fighter: 6, rule: Rule::Any, hitbox: Hitbox::Any };

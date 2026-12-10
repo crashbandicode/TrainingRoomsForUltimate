@@ -101,5 +101,6 @@ Changing the move data or picking a different occurrence of its hitbox starts a 
 |---|---|
 | Target flight → Spawn area → Adaptive | With tracking on, weaker and rarely sampled reachable cells get more turns. |
 | Adapt to | Speed, or Accuracy with counters enabled. Adaptive has its own Session best. |
+| Adaptive strength | Medium uses the limits in adaptive.json; Low and High set the upper limit to 2x and 5x for the run. |
 | Cell map | Moving average at birth; dash means no sample. Offstage adds two cells. |
 | [Progress files](eggs-progress-files.md) | Graph the CSV or edit weights between runs. |

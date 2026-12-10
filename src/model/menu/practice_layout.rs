@@ -2,7 +2,7 @@
 //! even when a field above it appears. A retired field returns to its controller.
 use super::*;
 use crate::model::tech_settings::{self, Mode};
-use crate::model::egg_progress::{TRACK, ADAPTIVE, ADAPT_TO};
+use crate::model::egg_progress::{TRACK, ADAPTIVE, ADAPT_TO, STRENGTH};
 
 impl Menu {
     /// Independent switches at the bottom of an existing chooser. A switch is never a fifth
@@ -36,7 +36,7 @@ impl Menu {
             "edge_reaction" => self.practice_cpu_pick(Drill::GuardEdge).mode() == cpu_picker::Mode::Perfect,
             "edge_zoom_window" => matches!(self.practice_cpu_pick(Drill::GuardEdge).mode(), cpu_picker::Mode::Drill(cpu_picker::DrillId::Zoom)),
             "eggsercise_zone" => self.get("eggsercise_area").get(2).is_some_and(|v| *v != 0),
-            ADAPT_TO => self.progress_on(TRACK) && self.progress_on(ADAPTIVE),
+            ADAPT_TO | STRENGTH => self.progress_on(TRACK) && self.progress_on(ADAPTIVE),
             "btt_requirement" => self.hitbox_game() != Game::Eggs,
             "eggsercise_quiz_pin" | "eggsercise_quiz_draw" => self.egg_rules.options.random,
             super::super::egg_names::KEY => self.hitbox_game() == Game::Eggs && self.egg_choice_count() != 0,
@@ -51,7 +51,7 @@ impl Menu {
         let controller = match ROWS[row].id {
             "edge_reaction" | "edge_zoom_window" => "edge_difficulty",
             "eggsercise_zone" => "eggsercise_area",
-            ADAPT_TO => "eggsercise_area",
+            ADAPT_TO | STRENGTH => "eggsercise_area",
             "eggsercise_quiz_pin" | "eggsercise_quiz_draw" => "egg_requirement",
             "tech_di_direction" => "tech_di",
             id => tech_settings::scale(id).map_or("", |s| s.mode),

@@ -17,6 +17,7 @@ pub const CELLS: usize = 11;
 pub const TRACK: &str = "eggsercise_progress";
 pub const ADAPTIVE: &str = "eggsercise_adaptive";
 pub const ADAPT_TO: &str = "eggsercise_adapt_to";
+pub const STRENGTH: &str = "eggsercise_strength";
 pub const CELL_NAMES: [&str; CELLS] = ["low_left", "low_middle", "low_right", "mid_left", "mid_middle", "mid_right",
     "high_left", "high_middle", "high_right", "off_left", "off_right"];
 
@@ -32,7 +33,7 @@ impl Rule {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View { Speed, Accuracy }
 
-pub struct Settings { pub definition: CoursePrecision, pub captions: Vec<String>, pub adaptive: bool, pub accuracy_view: bool }
+pub struct Settings { pub definition: CoursePrecision, pub captions: Vec<String>, pub adaptive: bool, pub accuracy_view: bool, pub strength: Option<usize> }
 
 #[derive(Clone, Copy)]
 pub struct Grade { pub serial: u32, pub wrong: u32, pub requested: Option<u32>, pub winner: Option<u32> }

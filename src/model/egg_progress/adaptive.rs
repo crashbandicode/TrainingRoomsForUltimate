@@ -15,6 +15,10 @@ impl Default for Limits {
 }
 
 impl Limits {
+    /// Only the Start snapshot uses this ceiling. Medium (including a missing setting) keeps edits.
+    pub fn for_run(self, strength: Option<usize>) -> Self {
+        Self { max_even_share: match strength { Some(0) => 2.0, Some(2) => 5.0, _ => self.max_even_share }, ..self }
+    }
     fn valid(&self) -> bool {
         self.alpha > 0.0 && self.alpha <= 1.0 && self.sparse_bonus.is_finite() && self.sparse_bonus >= 0.0
             && (0.0..=1.0).contains(&self.min_even_share) && self.max_even_share.is_finite() && self.max_even_share >= 1.0

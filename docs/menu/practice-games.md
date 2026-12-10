@@ -30,6 +30,7 @@ On Fighters & Stages, A opens game settings.
 | Spawn area | **In view**, Whole stage, Off stage | Select permitted areas. |
 | Spawn area → Adaptive | **Off**, On | Favour weaker [cells](../guide/eggs-ercise.md#practise-weaker-spawn-cells); needs tracking. |
 | Adapt to | **Speed**, Accuracy | Accuracy requires counters. |
+| Adaptive strength | Low, **Medium**, High | Medium uses the limits in adaptive.json; Low and High set the upper limit to 2x and 5x for the run. |
 | Off-stage zone… | Opens the zone editor | Set the stage’s off-stage bounds. |
 | Moving paths | Axe, Galaxian, Boomerang, Homing Missile, **Pop up** | Equal chance per checked path. |
 | Target expiry | **Off**, 1 to 10 seconds | Replace an unhit target after a delay. |

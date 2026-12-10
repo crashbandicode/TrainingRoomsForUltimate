@@ -28,8 +28,10 @@ impl Settings {
         if let Err(issue) = &loaded { note(owner, issue.start_notice()); }
         let start = Start { owner, fighter: -1, date, accuracy: self.definition.counts_egg_accuracy(), rule: Rule::effective(&self.definition) };
         let labels = Arc::new(Labels { rules: self.definition, captions: self.captions, preserve_json });
+        let mut book = loaded.unwrap_or_default();
+        book.limits = book.limits.for_run(self.strength);
         Some(Prepared { start, labels, view: if self.accuracy_view { View::Accuracy } else { View::Speed },
-            adaptive: self.adaptive, book: loaded.unwrap_or_default() })
+            adaptive: self.adaptive, book })
     }
 }
 

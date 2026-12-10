@@ -18,13 +18,14 @@ pub(super) struct EggRules {
     pin: bool,
     projectiles: bool,
     progress: [bool; 3],
+    strength: Option<usize>,
 }
 
 impl EggRules {
     const DEFAULT: Self = Self { definition: CoursePrecision {
         selections: Vec::new(),
         options: CourseOptions { flash: false, counters: false, random: false, any_hit: false },
-    }, projectiles: true, draw: QuizDeal::EMPTY, captions: Vec::new(), pin: false, progress: [false; 3] };
+    }, projectiles: true, draw: QuizDeal::EMPTY, captions: Vec::new(), pin: false, progress: [false; 3], strength: None };
 }
 
 static EDITING: Mutex<EggRules> = Mutex::new(EggRules::DEFAULT);
@@ -59,6 +60,7 @@ pub(crate) fn publish(snapshot: &Snapshot) {
     rules.projectiles = snapshot.get("eggsercise_projectiles").is_none_or(|row| row.get(1) == Some(&1));
     use crate::model::egg_progress::{TRACK, ADAPTIVE, ADAPT_TO};
     rules.progress = [TRACK, ADAPTIVE, ADAPT_TO].map(|name| snapshot.get(name).is_some_and(|r| r.get(1) == Some(&1)));
+    rules.strength = snapshot.get(crate::model::egg_progress::STRENGTH).and_then(|r| r.iter().position(|&v| v == 1));
 }
 
 pub(super) fn latch_eggs() -> Option<crate::model::egg_progress::Settings> {
@@ -75,6 +77,7 @@ pub(super) fn latch_eggs() -> Option<crate::model::egg_progress::Settings> {
     editing.progress[0].then(|| crate::model::egg_progress::Settings {
         definition: editing.definition.clone(), captions: editing.captions.iter().map(Text::string_lossy).collect(),
         adaptive: editing.progress[1], accuracy_view: editing.progress[2] && editing.definition.counts_egg_accuracy(),
+        strength: editing.strength,
     })
 }
 
