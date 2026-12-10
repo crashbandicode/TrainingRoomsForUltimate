@@ -456,6 +456,8 @@ pub struct Run {
     pub panel_fallbacks: u32,
     /// Draw ticks the camera has held the same `view`.
     still: u32,
+    /// Consecutive keeper ticks without a view while waiting for the first reset birth.
+    blind_ticks: u32,
     /// Whether Player 1 was in an aerial on its last pass, the CPU target's state (`cpu_pass`), and whether it was last
     /// put in the air.
     air: bool,
@@ -514,6 +516,7 @@ impl Run {
         plates: None,
         panel_fallbacks: 0,
         still: SETTLE,
+        blind_ticks: 0,
         air: false,
         cpu: 0,
         aloft: false,
@@ -811,6 +814,7 @@ impl Run {
         if active && self.running() {
             let seen = look();
             if self.still < SETTLE {
+                if seen.is_some() { self.blind_ticks = 0; }
                 self.still = if seen.is_some() && seen == self.view { self.still + 1 } else { 0 };
             }
             self.view = seen;
@@ -845,9 +849,8 @@ impl Run {
     pub fn reset(&mut self, seed: u32) {
         if self.rows[0] != OFF {
             let settings = (self.areas, self.paths, self.expiry, self.best_group, self.track_progress, self.adaptive);
-            let glide = self.view.is_some() || self.still < SETTLE;
             self.start(self.rows, seed);
-            if glide { self.still = 0; }
+            self.still = 0;
             (self.areas, self.paths, self.expiry, self.best_group, self.track_progress, self.adaptive) = settings;
         }
     }
@@ -929,11 +932,11 @@ impl Run {
 
     fn pick_onstage(&mut self, area: u8, last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver, panels: &Panels) -> Option<()> {
         if self.pending { return None; }
-        // Without a camera use the ordinary stage range/floors. A reset with an already observed
-        // camera still has its original settle gate; an unseen camera cannot hold an explicit Start.
+        // A reset waits one normal settle window for an absent camera. Only absence can use
+        // that escape; when the view returns its original draw-based glide gate applies.
         let View(s,o,range,vertical)=self.view.unwrap_or(View([1.;2],[0.,-self.ground],range(None),None));
         let whole = area == WHOLE;
-        (last.is_some() || self.still >= SETTLE || (whole && vertical.is_some())).then_some(())?;
+        (last.is_some() || self.still >= SETTLE || self.view.is_none() && self.blind_ticks >= SETTLE || whole && vertical.is_some()).then_some(())?;
         let edge = |i: usize, c: f32| (c * CANVAS_HALF[i] - o[i]) / s[i] - c * RADIUS;
         let (mut x0, mut x1, mut top, mut bottom) = if whole {
             let (top, bottom) = match vertical {
@@ -1323,6 +1326,7 @@ impl Run {
                 }
             }
         } else if self.egg.is_none() {
+            if tick && self.still < SETTLE && self.view.is_none() { self.blind_ticks = (self.blind_ticks + 1).min(SETTLE); }
             self.ground = y;
             self.spawn_driven(None, clear, driver);
         }

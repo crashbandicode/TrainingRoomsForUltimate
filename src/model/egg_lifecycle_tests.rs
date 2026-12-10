@@ -734,6 +734,8 @@ fn off_stage_galaxian(p1: [f32; 2]) -> Run {
     let clearance = |zone: &Zone, side, from, to| stage.allows_move(zone, side, from, to);
     let mut run = Run::IDLE;
     run.start([FREE, ANY, NORMAL, DISC, OFF_STAGE], 682);
+    run.plates = Some([None; 8]);
+    run.see(true, || Some(VIEW));
     run.configure(2, 0);
     run.set_zone(zone);
     run.sense(p1);
@@ -753,8 +755,8 @@ fn an_off_stage_spawn_takes_the_draws_it_took_on_main() {
     let run = off_stage_galaxian([-50.568626, -63.840355]);
     let spot = run.egg.expect("an Off stage target");
     assert_eq!(
-        (spot[0], run.rng),
-        (-85.96105, 0x79ac_3270),
+        (spot.map(f32::to_bits), run.rng, run.panel_fallbacks),
+        ([3266046991, 3261029510], 0x79ac_3270, 0),
         "the first drawn spot is clear of Player 1 and ends the draws after three: {spot:?}, rng {:#x}",
         run.rng
     );

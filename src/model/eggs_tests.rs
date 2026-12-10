@@ -958,6 +958,51 @@ fn eggs_restart_waits_for_camera() {
     assert_eq!(run.score, 1);
     assert!(run.egg_at().is_some_and(|next| next != egg), "the next target spawned on the break's pass");
 }
+
+#[test]
+fn reset_before_first_sample_waits_for_present_camera_glide() {
+    let mut run = Run::IDLE;
+    run.plates = Some([None; 8]);
+    run.start([FREE, ANY, NORMAL, DISC, IN_VIEW], 7);
+    run.reset(11);
+    run.set_floors(&[[[-80., 0.], [80., 0.]]]);
+    pass(&mut run, &[], false);
+    assert!(run.egg_at().is_none());
+    for k in 0..2 * SETTLE {
+        run.see(true, || Some(View(RESET_CENTRE.0, [k as f32, 0.], BOX, None)));
+        pass(&mut run, &[], false);
+        assert!(run.egg_at().is_none(), "moving sample {k}");
+    }
+    for _ in 0..SETTLE {
+        run.see(true, || Some(RESET_CENTRE));
+        pass(&mut run, &[], false);
+        assert!(run.egg_at().is_none());
+    }
+    run.see(true, || Some(RESET_CENTRE));
+    pass(&mut run, &[], false);
+    assert!(run.egg_at().is_some());
+    assert_eq!(run.panel_fallbacks, 0);
+}
+
+#[test]
+fn reset_with_persistent_camera_loss_births_on_tenth_game_tick() {
+    let mut run = started(FREE, ANY, 7);
+    run.plates = Some([None; 8]);
+    run.reset(11);
+    run.set_floors(&[[[-80., 0.], [80., 0.]]]);
+    run.see(true, || Some(RESET_CENTRE));
+    for _ in 0..SETTLE * 2 {
+        run.see(true, || None);
+        run.step(false, 0., &[], false, 7);
+        assert!(run.egg_at().is_none(), "a draw/paused pass is not a game tick");
+    }
+    for tick in 1..=SETTLE {
+        pass(&mut run, &[], false);
+        assert_eq!((run.egg_at().is_some(), run.panel_fallbacks), (tick == SETTLE, u32::from(tick == SETTLE)));
+    }
+    pass(&mut run, &[], false);
+    assert_eq!(run.panel_fallbacks, 1);
+}
 /// V2.1: with Hide CPU On the CPU cannot be the target: Hide CPU wins and the disc is used (SPEC V2.6 row 38).
 fn eggs_target_cpu_hidden() {
     use crate::model::settings::Snapshot;

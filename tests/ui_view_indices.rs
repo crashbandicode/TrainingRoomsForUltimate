@@ -1034,8 +1034,14 @@ fn a_still_running_egg_only_observes_the_owning_layout() {
         }));
         assert_eq!(reads, expected, "view read in {game:?}, active {active}");
     }
-    let tick = include_str!("../src/runtime/ui/tick.rs");
-    let gate = tick.find("== waiting && target_owner == TargetHudOwner::Eggs").unwrap();
-    assert!(tick[gate..].contains("drop(resolved);\n        hitbox::observe_egg_hud(session, boxes)"));
-    assert!(include_str!("../src/runtime/features/hitbox.rs").contains("state.run.see(true, || view())"));
+    let hitbox = include_str!("../src/runtime/features/hitbox.rs");
+    let Some((_, body)) = hitbox.split_once("unsafe fn draw_orbs_at(") else { panic!("missing hitbox draw owner") };
+    let Some((mut rest, _)) = body.split_once("let board = match") else { panic!("missing board draw after camera admission") };
+    for fence in ["if !INSTALLED.load(", "let Ok(scene) = overlay_layout_scene(name) else { return",
+        "if crate::runtime::scene::receipt() != origin { return", "origin.is_some_and(|s| Some(s.scene()) == scene && (s.scene() == Scene::Lobby) == (name == b\"info_waiting\"))",
+        "if late.is_none() && egg_layout { owner.eggs(|| {", "if let Some(mut state)=RUN.try_lock() { state.run.see(true, || view()); }"] {
+        let Some((_, tail)) = rest.split_once(fence) else { panic!("missing or out-of-order camera fence: {fence}") };
+        rest = tail;
+    }
+    assert!(!include_str!("../src/runtime/ui/tick.rs").contains("observe_egg_hud("));
 }

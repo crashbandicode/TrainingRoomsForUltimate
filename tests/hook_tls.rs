@@ -155,10 +155,11 @@ fn retiring_a_draw_between_texture_natives_keeps_ownership_balanced() {
 #[test]
 fn unrelated_layouts_cannot_retire_cached_practice_children_at_a_reused_address() {
     let tick = include_str!("../src/runtime/ui/tick.rs");
-    let layout = tick.find("let practice_layout = name == INFO_TRAINING || waiting;").unwrap();
-    let generation = tick.find("if practice_layout && registration {").unwrap();
-    let scope = tick.find("let _draw_scope = if practice_layout {").unwrap();
-    let draw = tick.find("origin.filter(|_| practice_layout).and_then(|_| hud::run(").unwrap();
-    let retire = tick.find("if origin.is_none() && practice_layout { hitbox::retire_layout_orbs(layout); }").unwrap();
-    assert!(layout < generation && generation < scope && scope < draw && draw < retire);
+    let mut rest = tick;
+    for fence in ["let practice_layout = name == INFO_TRAINING || waiting;", "if practice_layout && registration {",
+        "let _draw_scope = if practice_layout {", "origin.filter(|_| practice_layout).map(|_| hud::run(",
+        "if origin.is_none() && practice_layout { hitbox::retire_layout_orbs(layout); }"] {
+        let Some((_, tail)) = rest.split_once(fence) else { panic!("missing or out-of-order practice layout fence: {fence}") };
+        rest = tail;
+    }
 }

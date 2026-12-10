@@ -25,8 +25,9 @@ pub type Plates = [Option<[f32; 4]>; 8];
 use crate::model::scene::session::Session;
 /// Writers hold the layout owner; readers hold the run owner. No native pane escapes its draw.
 pub struct DrawnPlates(hos_lock::TripleBuffer<Option<(Session,Plates)>>);
+impl Default for DrawnPlates { fn default() -> Self { Self::new() } }
 impl DrawnPlates {
-    pub const EMPTY: Self=Self(hos_lock::TripleBuffer::new(None));
+    pub const fn new() -> Self { Self(hos_lock::TripleBuffer::new(None)) }
     pub fn publish(&self, sample: (Session, Plates)) { self.0.write(Some(sample)); }
     pub fn for_owner(&self, owner: Session) -> Option<Plates> { self.0.read().0.filter(|(s, _)| *s == owner).map(|(_, p)| p) }
 }
@@ -343,7 +344,7 @@ mod tests {
     #[test]
     fn first_draw_busy_walk_keeps_the_same_practice_owners_plates() {
         use crate::model::scene::{Scene,session::PracticeClock};
-        let slot=DrawnPlates::EMPTY;
+        let slot=DrawnPlates::new();
         let parents=hos_lock::Mutex::new(());
         for scene in [Scene::Training,Scene::Lobby] {
             let clock=PracticeClock::new(); clock.sample(clock.observe(),Some(scene),true,true);
