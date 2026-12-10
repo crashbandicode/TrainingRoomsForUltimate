@@ -7,7 +7,7 @@ use hos_lock::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy)]
-struct Request { owner: Session, id: u64, filter: Filter, p1: i32 }
+struct Request { owner: Session, id: u64, filter: Filter, p1: i32, tracking: bool }
 struct Table { page: Page, fighters: Vec<i32>, plot: Plot }
 type ResultSlot = Option<(u64, Result<Box<Table>, ()>)>;
 static REQUEST: Mutex<Option<Request>> = Mutex::new(None);
@@ -27,7 +27,7 @@ pub(crate) fn service() {
         let page = files::page_while(&dir, book.as_ref(), req.filter, current).ok()?;
         let fighter = crate::engine::swap::trio::TrioFighter::from_kind(req.filter.fighter as u32)
             .map_or_else(|| format!("Fighter {}", req.filter.fighter), |f| f.name().to_owned());
-        let plot = Plot::menu(&page, &fighter);
+        let plot = Plot::menu(&page, &fighter, req.tracking);
         Some(Box::new(Table { page, fighters, plot }))
     })().ok_or(());
     let mut reply = REPLY.lock();
@@ -35,13 +35,13 @@ pub(crate) fn service() {
 }
 
 #[derive(Default)]
-pub(super) struct Ui { id: Option<u64>, owner: Option<Session>, p1: i32, data: Option<Box<Table>>, failed: bool }
+pub(super) struct Ui { id: Option<u64>, owner: Option<Session>, p1: i32, tracking: bool, data: Option<Box<Table>>, failed: bool }
 impl Ui {
     fn query_history(&mut self, owner: Session, f: Filter) {
         let id = SERIAL.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
         self.id = Some(id); self.owner = Some(owner); self.data = None; self.failed = false;
         *REPLY.lock() = None;
-        *REQUEST.lock() = Some(Request { owner, id, filter: f, p1: self.p1 });
+        *REQUEST.lock() = Some(Request { owner, id, filter: f, p1: self.p1, tracking: self.tracking });
     }
     pub(super) fn sync(&mut self, menu: Option<&Menu>, owner: Option<Session>) -> bool {
         use crate::model::menu::{table::Editor, Screen};
@@ -52,6 +52,7 @@ impl Ui {
         }
         let Some((m, owner)) = open else { return false; };
         if self.owner.is_none() {
+            self.tracking = m.settings().menu.get(crate::model::egg_progress::TRACK).is_some_and(|row| row.get(1) == Some(&1));
             self.p1 = m.env().fighter_kinds[0].map_or(0, |v| v as i32);
             self.query_history(owner, Filter::enter(self.p1, Rule::effective(&m.settings().menu.egg_precision()))); return true;
         }

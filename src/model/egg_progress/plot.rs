@@ -55,7 +55,7 @@ impl Plot {
         let (x, y) = match i { 9 => (0, 1), 10 => (4, 1), _ => (1 + i % 3, i / 3) };
         Area { x: map.x + (x as f32 - 2.) * cw, y: map.y + (y as f32 - 1.) * ch, w: cw * 0.95, h: ch * 0.9 }
     }
-    pub fn menu(page: &Page, fighter_name: &str) -> Self {
+    pub fn menu(page: &Page, fighter_name: &str, tracking: bool) -> Self {
         let mut p = Self { heights: [0.; BARS], labels: [Text::new(); CELLS], title: Text::new(), summary: Text::new(), axes: Text::new() };
         let f = page.filter;
         let chart = &page.chart;
@@ -72,7 +72,11 @@ impl Plot {
             let _ = write!(p.summary, "Best {}   Latest {}   Median {} (first {})", Value(chart.best, f.view),
                 Value(Some(latest), f.view), Value(chart.baseline(), f.view), chart.first.len());
             let _ = write!(p.axes, "Sessions shown: {} · {direction}", chart.recent.len());
-        } else { let _ = write!(p.axes, "No matching {view} samples"); }
+        } else {
+            let _ = p.axes.write_str(if tracking { "No tracked sessions yet. Finish or Stop a run to save one." }
+                else { "Track progress is off. Turn it on under Session." });
+            return p;
+        }
         let ceiling = if f.view == View::Accuracy { 1. } else { chart.recent.iter().map(|s| s.1).fold(0., f64::max) };
         for (i, &(_, y)) in chart.recent.iter().enumerate() {
             // A zero sample still has a one-pixel baseline mark. A missing session has no bar.
