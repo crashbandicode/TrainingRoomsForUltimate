@@ -26,7 +26,7 @@ impl fmt::Display for Value {
 }
 
 impl Plot {
-    pub const HINT: &str = "↑/↓ Fighter    L/R Hitbox    X Speed/Accuracy    Y Hit rule    B Back";
+    pub const HINT: &str = "Up/Down Fighter    L/R Hitbox    X Speed/Accuracy    Y Hit rule    B Back";
 
     /// Transfer through the existing copyable Frame. In this view only, the two u16 words per
     /// bar encode its f32 pixel height exactly. Cell labels use their actual tile-label buffers.
@@ -68,11 +68,10 @@ impl Plot {
             Some(Hitbox::Unassigned) => { let _ = p.title.write_str(" · Unassigned"); }
             _ => {}
         }
-        let latest = chart.recent.back().map(|s| s.1);
-        let _ = write!(p.summary, "Best {}   Latest {}   First {}: {}", Value(chart.best, f.view), Value(latest, f.view),
-            chart.first.len(), Value(chart.baseline(), f.view));
-        if let Some((first, last)) = chart.recent.front().zip(chart.recent.back()) {
-            let _ = write!(p.axes, "Sessions {}–{} · {direction}", first.0, last.0);
+        if let Some(&(_, latest)) = chart.recent.back() {
+            let _ = write!(p.summary, "Best {}   Latest {}   Median {} (first {})", Value(chart.best, f.view),
+                Value(Some(latest), f.view), Value(chart.baseline(), f.view), chart.first.len());
+            let _ = write!(p.axes, "Sessions shown: {} · {direction}", chart.recent.len());
         } else { let _ = write!(p.axes, "No matching {view} samples"); }
         let ceiling = if f.view == View::Accuracy { 1. } else { chart.recent.iter().map(|s| s.1).fold(0., f64::max) };
         for (i, &(_, y)) in chart.recent.iter().enumerate() {
