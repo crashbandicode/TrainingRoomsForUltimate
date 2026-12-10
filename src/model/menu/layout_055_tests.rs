@@ -34,7 +34,12 @@ fn eggs_progress_switches_do_not_change_the_goal_or_geographic_areas() {
         assert_eq!(m.get(ADAPT_TO), [0, 1]);
         m.egg_rules.options.counters = false;
         assert_eq!(m.value(row("Adapt to", table::EGG_FLIGHT)), RowValue::Choice(Some(0)));
+        m.press(Down); assert_eq!(m.help_row().unwrap().title, "Adaptive strength");
+        assert_eq!(m.value(row("Adaptive strength", table::EGG_FLIGHT)), RowValue::Choice(Some(1)));
+        m.press(A); assert_eq!(visible(&m), ["Low", "Medium", "High"]); m.press(B);
+        m.press(Right); assert_eq!(m.get("eggsercise_strength"), [0, 0, 1]);
         m.put_one_hot(TRACK, 0); assert_eq!(m.help_row().unwrap().title, "Spawn area");
+        assert!(!m.sub_rows(table::EGG_FLIGHT).any(|r| ROWS[r].id == "eggsercise_strength"));
         assert_eq!(m.popup_count(area), 3);
         m.press(B); focus_btt_subrow(&mut m, "egg_progress_chart"); m.press(A);
         assert_eq!(m.screen(), Some(&Screen::External(Editor::EggProgress)));
