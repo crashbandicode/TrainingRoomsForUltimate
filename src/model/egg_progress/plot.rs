@@ -26,6 +26,8 @@ impl fmt::Display for Value {
 }
 
 impl Plot {
+    pub const HINT: &str = "↑/↓ Fighter    L/R Hitbox    X Speed/Accuracy    Y Hit rule    B Back";
+
     /// Transfer through the existing copyable Frame. In this view only, the two u16 words per
     /// bar encode its f32 pixel height exactly. Cell labels use their actual tile-label buffers.
     pub fn frame(&self, f: &mut crate::model::frame::Frame) {

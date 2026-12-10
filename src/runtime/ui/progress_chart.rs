@@ -73,6 +73,6 @@ impl Ui {
         if let Some(t) = &self.data { t.plot.frame(f); } else {
             let _ = f.crumb.write_str(if self.failed { "Could not read fighter history" } else { "Reading fighter history…" });
         }
-        let _ = f.hint.write_str("↑/↓ Fighter    L/R Hitbox    X Speed/Accuracy    Y Hit rule    B Back");
+        let _ = f.hint.write_str(Plot::HINT);
     }
 }

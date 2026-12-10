@@ -541,7 +541,7 @@ fn progress_browses_archived_keys_renames_and_only_tracked_accuracy() {
     let drawing = Plot::menu(&renamed, "P1");
     let mut frame = crate::model::frame::Frame::new();
     drawing.frame(&mut frame);
-    assert_eq!(drawing.summary.string_lossy(), "Best 10.0f   Latest 10.0f   First 2: 16.0f");
+    assert_eq!(drawing.summary.string_lossy(), "Best 10.0f   Latest 10.0f   Median 16.0f (first 2)");
     assert_eq!(frame.tiles[4].string_lossy(), "19.0f");
     let [left,right] = [0,1].map(|i| Plot::bar_area(&frame,i).unwrap());
     assert!(left.h > right.h && left.x < right.x);
@@ -550,4 +550,31 @@ fn progress_browses_archived_keys_renames_and_only_tracked_accuracy() {
     assert!((0..BARS).all(|i| Plot::bar_area(&frame,i).is_none()) && frame.tiles[..CELLS].iter().all(|c| c.is_empty()));
     assert_eq!(go(&renamed, Button::R), Action::Read(one));
     assert_eq!(go(&renamed, Button::X), Action::Read(Filter { view: View::Accuracy, ..two }));
+}
+
+#[test]
+fn trend_text_counts_visible_sessions_and_names_the_baseline() {
+    use super::{browse::Page, plot::Plot};
+    let series = Series { fighter: 8, rule: Rule::Selected, hitbox: Hitbox::trace(key(1, 0)) };
+    let filter = Filter { fighter: 8, rule: Rule::Selected, hitbox: Some(series.hitbox), view: View::Accuracy };
+    let mut page = Page::read(&[][..], None, filter).unwrap();
+    for (count, expected_axes, expected_summary) in [
+        (0, "No matching Accuracy samples", ""),
+        (1, "Sessions shown: 1 · higher is better", "Best 33.3%   Latest 33.3%   Median 33.3% (first 1)"),
+        (21, "Sessions shown: 20 · higher is better", "Best 33.3%   Latest 4.3%   Median 20.0% (first 5)"),
+    ] {
+        let mut history = Trend::new(filter);
+        for n in 1..=count {
+            history.target(u64::from(n) * 4, series, Sample { frames: 20, expired: false, wrong: n + 1 }, true).unwrap();
+        }
+        page.chart = history.finish();
+        let p = Plot::menu(&page, "Pikachu");
+        assert_eq!(p.axes.string_lossy(), expected_axes);
+        assert_eq!(p.summary.string_lossy(), expected_summary);
+    }
+}
+
+#[test]
+fn trend_hint_names_both_fighter_directions() {
+    assert_eq!(super::plot::Plot::HINT, "Up/Down Fighter    L/R Hitbox    X Speed/Accuracy    Y Hit rule    B Back");
 }
