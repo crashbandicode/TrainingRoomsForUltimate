@@ -223,9 +223,10 @@ impl Disc {
     /// second point is spatial, so target motion never extends its spine.
     pub fn depth(self, hit: &Hit, sphere_trail: bool) -> Option<f32> {
         if !sphere_trail { return depth(hit, self.0); }
-        let mut relative = *hit;
-        relative.1 = self.1.map_or(hit.0, |old| [hit.1[0] + (self.0[0] - old[0]), hit.1[1] + (self.0[1] - old[1]), 0.0]);
-        depth(&relative, self.0)
+        if let Some(old) = self.1.filter(|old| old.iter().chain(&self.0).chain(&hit.0[..2]).chain(&hit.1[..2]).all(|v| v.abs() <= 1e5)) {
+            return segment_depth(offset(hit.0, self.0), offset(hit.1, old), hit.2);
+        }
+        depth(&Hit(hit.0, hit.0, hit.2, hit.3), self.0)
     }
 
     pub fn deepest(self, rule: u8, aerial: bool, hits: &[Hit], trails: u32) -> Option<f32> {
@@ -246,27 +247,24 @@ pub fn breaks(rule: u8, aerial: bool, hit: &Hit, egg: [f32; 2]) -> bool {
 
 /// The hit's depth into the target disc, using the same pill-to-centre distance as `breaks`.
 pub fn depth(hit: &Hit, egg: [f32; 2]) -> Option<f32> {
-    let Hit(a, b, radius, _) = *hit;
-    let (a, b, p) = ([a[0], a[1]].map(f64::from), [b[0], b[1]].map(f64::from), egg.map(f64::from));
-    if !a.into_iter().chain(b).chain(p).all(f64::is_finite) || !radius.is_finite() || radius < 0.0 { return None; }
-    let distance = |q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
-    let mut d = distance(a).min(distance(b));
+    segment_depth(offset(hit.0, egg), offset(hit.1, egg), hit.2)
+}
+
+fn offset(sphere: [f32; 3], disc: Point) -> [f64; 2] {
+    core::array::from_fn(|i| f64::from(sphere[i]) - f64::from(disc[i]))
+}
+
+fn segment_depth(a: [f64; 2], b: [f64; 2], radius: f32) -> Option<f32> {
+    if !a.into_iter().chain(b).all(f64::is_finite) || !radius.is_finite() || radius < 0.0 { return None; }
+    let mut d = a[0].hypot(a[1]).min(b[0].hypot(b[1]));
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy);
-    if t > 0.0 && t < 1.0 {
-        // Complementary weights for an actual point on the segment. Bound the
-        // two product/sum roundings toward a miss when cancellation is large.
-        let w = 1.0 - t;
-        let gap = |i: usize| {
-            if a[i] == b[i] { return (a[i] - p[i]).abs(); }
-            let left = w * a[i];
-            let q = (1.0 - w).mul_add(b[i], left);
-            (q - p[i]).abs() + w.mul_add(a[i], -left).abs() + q.abs() * f64::EPSILON
-        };
-        d = d.min(gap(0).hypot(gap(1)));
+    let length2 = dx * dx + dy * dy;
+    let along = -(a[0] * dx + a[1] * dy);
+    if along > 0.0 && along < length2 {
+        let t = along / length2;
+        d = d.min((a[0] + t * dx).hypot(a[1] + t * dy));
     }
-    let pen = f64::from(radius) + f64::from(RADIUS) - d;
-    (pen >= 0.0).then(|| spacing::depth(pen as f32, RADIUS)).flatten()
+    spacing::depth(radius + RADIUS - d as f32, RADIUS)
 }
 
 /// The deepest hit that counts under `rule` and overlaps the target.

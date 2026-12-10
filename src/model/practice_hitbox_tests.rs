@@ -24,6 +24,16 @@ fn swept_disc_contacts() {
     // Equal velocities, seven units apart throughout. Testing against the final disc alone would hit.
     let moving = eggs::Disc([3., 0.], Some([-17., 0.]));
     assert_eq!(moving.depth(&cross, true), None);
+    // Separation -10 -> +10 relative to a disc travelling five world units.
+    let moving_cross = eggs::Hit([15.,0.,0.], [-10.,0.,0.], 2., 14.);
+    assert_eq!(eggs::Disc([5.,5.5], Some([0.,5.5])).depth(&moving_cross, true), Some(0.125));
+    assert_eq!(eggs::Disc([5.,6.02], Some([0.,6.02])).depth(&moving_cross, true), None);
+    // The sphere and the disc stay 7 -> 32 apart. Adding the disc's travel
+    // to the old endpoint in f32 used to round away the initial clearance.
+    let far = eggs::Hit([268435488.,0.,0.], [0.,0.,0.], 2., 14.);
+    assert_eq!(eggs::Disc([268435456.,0.], Some([-7.,0.])).depth(&far, true), None);
+    let too_far = eggs::Hit([12.,0.,0.], [-100001.,0.,0.], 2., 14.);
+    assert_eq!(eggs::Disc([0.;2], Some([0.;2])).depth(&too_far, true), None);
     // A capsule occupies its current spine, independent of the prior disc placement.
     let capsule = eggs::Hit([20., 0., 0.], [23., 0., 0.], 2., 14.);
     assert_eq!(eggs::Disc([0., 0.], Some([21., 0.])).depth(&capsule, false), None);
@@ -41,6 +51,9 @@ fn sweep_continuity() {
 
 #[test]
 fn long_sweep_measures_the_closest_point_not_a_rounded_residual() {
+    let diagonal = eggs::Hit([63.,71.,0.], [71.,65.,0.], 1., 14.);
+    let disc = eggs::Disc([64.,64.], Some([64.,64.]));
+    for trail in [false, true] { assert_eq!(disc.depth(&diagonal, trail), Some(0.)); }
     let h = |a: f32, b: f32| eggs::Hit([a, 0., 0.], [b, 0., 0.], 2., 14.);
     assert_eq!(eggs::depth(&h(268435456., 0.), [-7., 0.]), None);
     assert_eq!(eggs::depth(&h(f32::MAX, -f32::MAX), [0., 5.5]), Some(0.125));

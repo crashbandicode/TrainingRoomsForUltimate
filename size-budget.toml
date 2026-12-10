@@ -3746,3 +3746,11 @@ ceiling = 251314
 date = "2026-12-10"
 reason = "Native fighter sphere sweep, interval guards and empty Progress hint. Exact normalized delta vs 9bb5d75eb: +176 product, +22 counted test. Four fighter routes reuse the existing disc projection."
 approved_by = "tr-primary-4, 2026-12-10 17:30:20Z and 17:40:54Z (exact measured count; operator's reuse rule, subject to successor review PASS)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 251304
+date = "2026-12-10"
+reason = "Form relative offsets at both ends; use ordinary inclusive contact without an error allowance. Measured -10 normalized product vs d1554c7bd; +166 product and +22 counted test vs 9bb5d75eb."
+approved_by = "tr-primary-4, 2026-12-10 17:30:20Z and 18:10:02Z (exact count only, subject to delta review PASS)"
