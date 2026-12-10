@@ -9,6 +9,10 @@ On Fighters & Stages, A opens game settings.
 
 [Eggs-ercise guide](../guide/eggs-ercise.md)
 
+### Game settings
+
+Medium uses the limits in adaptive.json; Low and High set the upper limit to 2x and 5x for the run.
+
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
 | Start, Stop | | Start closes; Stop stays open. [Hit](../media/tut-eggs-hit.mp4) |
@@ -16,24 +20,24 @@ On Fighters & Stages, A opens game settings.
 | Session → Track progress | **Off**, On | Save completed targets at Finish/Stop. [Trend](../guide/eggs-ercise.md#track-one-hitbox-over-several-sessions) |
 | Breaks on | **Any attack**, Aerials, Hits of 12%+ | Filters attacks. |
 | Hitboxes ▸ |  | [Choose the move parts that count](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
-| Hit rule | **Any selected**, Quiz, Any hit | Quiz requests one part; Any preserves choices. |
-| Pin name above P1 | **Off**, On | Quiz: moves the cue above P1. |
+| Hit rule | **Any selected**, Quiz, Any hit | Quiz requests one part; Any keeps choices. |
+| Pin name above P1 | **Off**, On | Moves Quiz cue. |
 | Quiz draw | **Any, repeats allowed**, No repeats, Keep until hit | Quiz only. |
 | Target flight ▸ | Target and speed | Off stage reveals Off-stage zone. |
-| Run settings ▸ | | Hit streak and CPU during a game. |
+| Run settings ▸ | | Hit streak, CPU visibility. |
 | Progress | Up/Down fighter, L/R hitbox, X view, Y rule, B back | Last 20 session medians and cell map, even with tracking off. |
 
 | Group setting | Values (default bold) | Use |
 | --- | --- | --- |
 | Target | **Disc**, CPU | [Hide CPU](cpu.md#hide-cpu) substitutes a disc. |
 | Target speed | **Normal**, Slow, Fast | 1×, ½×, 1½×. |
-| Spawn area | **In view**, Whole stage, Off stage | Select permitted areas. |
+| Spawn area | **In view**, Whole stage, Off stage | Permitted areas. |
 | Spawn area → Adaptive | **Off**, On | Favour weaker [cells](../guide/eggs-ercise.md#practise-weaker-spawn-cells); needs tracking. |
 | Adapt to | **Speed**, Accuracy | Accuracy requires counters. |
-| Adaptive strength | Low, **Medium**, High | Medium uses the limits in adaptive.json; Low and High set the upper limit to 2x and 5x for the run. |
-| Off-stage zone… | Opens the zone editor | Set the stage’s off-stage bounds. |
+| Adaptive strength | Low, **Medium**, High | Automatic share limit. |
+| Off-stage zone… | Zone editor | Sets off-stage bounds. |
 | Moving paths | Axe, Galaxian, Boomerang, Homing Missile, **Pop up** | Equal chance per checked path. |
-| Target expiry | **Off**, 1 to 10 seconds | Replace an unhit target after a delay. |
+| Target expiry | **Off**, 1–10 seconds | Replaces unhit targets. |
 | Hit streak | **Off**, On | Streak and session best. Whiffs reset. |
 | CPU during a game | **Hide**, Show | Except CPU targets. |
 

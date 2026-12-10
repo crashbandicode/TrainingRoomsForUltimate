@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use skyline::nn::ui2d::{Pane, PaneFlag, PaneNode, Picture, TextBox};
 
 /// The most panes a walk visits (a guard against a corrupted list).
-const WALK_LIMIT: usize = 4096;
+pub(super) const WALK_LIMIT: usize = 4096;
 
 unsafe fn pane_of_node(node: *mut PaneNode) -> *mut Pane {
     (node as *mut u8).sub(offset_of!(Pane, link)) as *mut Pane

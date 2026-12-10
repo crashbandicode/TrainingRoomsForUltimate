@@ -21,29 +21,61 @@ impl Places {
 }
 
 type Band = [f32; 2];
-/// World rectangles forbidden to a birth centre, using the camera that draws the disc.
-/// Strip, combo card, notice, recording chip, counter plate, two target labels and native damage.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Panels { rects: [Rect; 8], n: usize }
+pub type Plates = [Option<[f32; 4]>; 8];
+use crate::model::scene::session::Session;
+/// Writers hold the layout owner; readers hold the run owner. No native pane escapes its draw.
+pub struct DrawnPlates(hos_lock::TripleBuffer<Option<(Session,Plates)>>);
+impl DrawnPlates {
+    pub const EMPTY: Self=Self(hos_lock::TripleBuffer::new(None));
+    pub fn publish(&self, sample: (Session, Plates)) { self.0.write(Some(sample)); }
+    pub fn for_owner(&self, owner: Session) -> Option<Plates> { self.0.read().0.filter(|(s, _)| *s == owner).map(|(_, p)| p) }
+}
+use crate::model::{hitbox_orbs as orbs, late_hud::Camera};
+/// One birth's camera and current canvas plates. World cuts accelerate the ordinary front view;
+/// only the projected swept ring decides acceptance, including with a tilted camera.
+pub(super) struct Panels<'a> { boxes: &'a Plates, camera: Option<Camera>, cuts: [Rect; 8], n: usize }
 
-impl Panels {
-    pub const EMPTY: Self = Self { rects: [[[0.; 2]; 2]; 8], n: 0 };
-    pub fn projected(view: View, boxes: [Option<[f32; 4]>; 8]) -> Self {
-        let View(s, o, ..) = view;
-        let pad = (RADIUS * s[0].max(s[1])).min(super::super::hitbox_orbs::MAX_PANE / 2.) + 4.;
-        let mut out = Self::EMPTY;
-        for [l,b,r,t] in boxes.into_iter().flatten() {
-            out.rects[out.n] = [[(l-pad-o[0])/s[0], (b-pad-o[1])/s[1]], [(r+pad-o[0])/s[0], (t+pad-o[1])/s[1]]];
+impl<'a> Panels<'a> {
+    pub const EMPTY: Self = Self { boxes: &[None;8], camera: None, cuts: [[[0.;2];2];8], n: 0 };
+    pub fn projected(camera: Camera, boxes: &'a Plates) -> Self {
+        let mut out = Self { boxes, camera: Some(camera), ..Self::EMPTY };
+        let Some((s,o))=camera.flat_axes() else { return out };
+        let pad = (RADIUS * s[0].max(s[1])).min(orbs::MAX_PANE / 2.) + 4.;
+        for &[l,b,r,t] in boxes.iter().flatten() {
+            out.cuts[out.n] = [[(l-pad-o[0])/s[0], (b-pad-o[1])/s[1]], [(r+pad-o[0])/s[0], (t+pad-o[1])/s[1]]];
             out.n += 1;
         }
         out
     }
-    pub(super) fn any(&self) -> bool { self.n != 0 }
-    pub(super) fn covers(&self, [x,y]: Point) -> bool {
-        self.rects[..self.n].iter().any(|&[[l,b],[r,t]]| l <= x && x <= r && b <= y && y <= t)
+    pub(super) fn any(&self) -> bool { self.camera.is_some() }
+    pub(super) fn covers(&self, birth: Birth, top: f32, speed: u8, body: Point) -> bool {
+        let Some(cam)=self.camera else { return false };
+        let at=birth.motion.map_or(birth.disc, |m| m.at);
+        let other=if let Some((m,mut flight))=birth.motion.and_then(|m| Some((m,m.flight?))) {
+            let delta=flight.advance(speed,[body[0]-at[0],body[1]-at[1]]);
+            core::array::from_fn(|i|(at[i]+delta[i]*m.scale).clamp(m.bounds[0][i],m.bounds[1][i]))
+        } else {
+            let (launch,g)=launch(top,at[1],speed);
+            let end=[at[0]+birth.vx*(2.*launch/g*(1.+BOUNCE)),at[1]+launch*launch/(2.*g)];
+            birth.motion.map_or(end, |m| core::array::from_fn(|i|end[i].clamp(m.bounds[0][i],m.bounds[1][i])))
+        };
+        // The entire pop-up arc lies in this world box, including its second apex and final drift.
+        // With a finite camera on one side of the eye plane, extrema of a projected rectangle
+        // are at its corners. Use the actual ring's projected edge points at all four.
+        let mut bounds=[[f32::INFINITY;2],[f32::NEG_INFINITY;2]];
+        let mut radius=0f32;
+        for x in [at[0],other[0]] { for y in [at[1],other[1]] {
+            let world=[x,y,0.]; let c=orbs::to_canvas(cam.screen(world),cam.half);
+            let edges=orbs::edge_points(world,RADIUS).map(|p|cam.screen(p));
+            if !c.into_iter().chain(edges.into_iter().flatten()).all(f32::is_finite) { return true; }
+            radius=radius.max(orbs::projected_radius(c,edges,cam.half));
+            for i in 0..2 { bounds[0][i]=bounds[0][i].min(c[i]); bounds[1][i]=bounds[1][i].max(c[i]); }
+        }}
+        let pad=radius.min(orbs::MAX_PANE/2.)+4.;
+        self.boxes.iter().flatten().any(|&[l,b,r,t]| bounds[1][0]+pad>=l && bounds[0][0]-pad<=r && bounds[1][1]+pad>=b && bounds[0][1]-pad<=t)
     }
-    /// Visit the disjoint uncovered pieces. Split only on real panel edges, so even a one-float
-    /// slit reaches the same floor/path intersection as an unobstructed cell.
+    /// Visit disjoint pieces before floor/path clipping. An angled projection has no rectangular
+    /// world cut; its candidates still go through the same projected ring test.
     pub(super) fn open(&self, rect: Rect, visit: &mut dyn FnMut(Rect)) {
         fn cut(a: Rect, panels: &[Rect], visit: &mut dyn FnMut(Rect)) {
             let Some((&p, rest)) = panels.split_first() else { visit(a); return };
@@ -55,7 +87,7 @@ impl Panels {
             if b < p[0][1] { cut([[x,b],[z,p[0][1].next_down()]], rest, visit); }
             if p[1][1] < t { cut([[x,p[1][1].next_up()],[z,t]], rest, visit); }
         }
-        cut(rect, &self.rects[..self.n], visit);
+        cut(rect, &self.cuts[..self.n], visit);
     }
 }
 fn intersect(a: Band, b: Band) -> Option<Band> {
@@ -109,7 +141,7 @@ fn within([lo, hi]: Band, t: f32) -> f32 { (lo + (hi - lo) * t).clamp(lo, hi) }
 
 pub(super) struct Onstage<'a> {
     pub spans: &'a [FloorSpan], pub grid: Rect, pub top: f32, pub last: Option<Point>, pub body: Point,
-    pub spacing: f32, pub lift: f32, pub path: Option<Path>, pub speed: f32,
+    pub spacing: f32, pub lift: f32, pub path: Option<Path>, pub speed: u8,
 }
 
 impl Onstage<'_> {
@@ -156,12 +188,14 @@ impl Onstage<'_> {
                                 m
                             });
                             let at = motion.map_or(disc, |m| m.at);
-                            if panels.covers(at) || cell_of(self.grid, at, None) != Some(i as u8) { continue; }
+                            if cell_of(self.grid, at, None) != Some(i as u8) { continue; }
                             let dist = |p: Point, q: Point| (p[0] - q[0]).hypot(p[1] - q[1]);
                             let from_last = self.last.map_or(0.0, |l| self.spacing - dist([at[0], at[1] + self.lift], l));
                             let short = from_last.max(P1_GAP - dist(at, self.body)).max(0.0);
-                            let vx = (2.0 * unit(rng) - 1.0) * DRIFT_SPEED * self.speed;
-                            places.offer(i, Birth { disc, motion, perch: motion.is_some() || disc[1] > bottom, vx }, short, next(rng));
+                            let vx = (2.0 * unit(rng) - 1.0) * DRIFT_SPEED * SPEEDS[usize::from(self.speed)];
+                            let birth = Birth { disc, motion, perch: motion.is_some() || disc[1] > bottom, vx };
+                            if panels.covers(birth,self.top,self.speed,self.body) { continue; }
+                            places.offer(i, birth, short, next(rng));
                             if short == 0.0 { break; }
                         }
                     }
@@ -178,8 +212,14 @@ mod tests {
     use super::*;
     use crate::model::{edge_juggle::perfect::Outline, egg_progress::adaptive::{CellStats, Limits, distribution}, egg_zone::Stage};
 
+    fn camera(tilt: f32) -> Camera {
+        let id=core::array::from_fn(|i|core::array::from_fn(|j|f32::from(i==j)));
+        let mut projection=id; projection[0][0]=10./960.; projection[1][1]=10./540.; projection[1][0]=tilt/960.;
+        Camera::new(id,projection,[0.;2],CANVAS_HALF)
+    }
     struct Forced { want: usize, serial: Option<u32>, legal: [bool; CELLS], actual: Option<usize> }
     impl TargetDriver for Forced {
+        fn birth_camera(&self) -> Option<Camera> { Some(camera(0.)) }
         fn before_birth(&mut self, serial: u32, _: Option<ProgressTarget>) { self.serial = Some(serial); }
         fn choose_birth_cell(&mut self, legal: [bool; CELLS], unit: f64) -> Option<usize> {
             assert_eq!(self.serial, Some(1), "must deal before coordinate lottery");
@@ -230,35 +270,84 @@ mod tests {
     #[test]
     fn birth_clearance_uses_visible_fitted_centres() {
         let view = View([10.; 2], [0.; 2], [-80.,80.], Some([-40.,90.]));
-        let spawn = |adaptive, path, panels: Panels, seed| {
+        let spawn = |adaptive, path, plates: Plates, seed, ceiling| {
             let mut run = Run::IDLE;
+            run.plates=Some(plates);
             run.start([FREE, ANY, NORMAL, DISC, WHOLE], seed);
             run.configure(path, 0); run.track_progress(true); run.set_adaptive(adaptive);
             run.set_blast([[-150.,-60.],[150.,100.]]); run.set_floors(&[[[-55.,0.],[55.,0.]]]);
-            run.see(true, || Some(view)); run.panels = panels;
+            run.see(true, || Some(View(view.0,view.1,view.2,Some([-40.,ceiling]))));
             let mut driver = Forced { want: 4, serial: None, legal: [false;CELLS], actual: None };
-            run.pass_driven(Pass { tick:false,y:0.,hits:&[],air:false,kind:6 }, &mut driver, NO_HULL);
+            let pass=Pass { tick:false,y:0.,hits:&[],air:false,kind:6 };
+            // Ordinary uses no learned lottery. Keep the forced driver's ordering assertions
+            // for Adaptive; run ordinary through its own contact driver and the same camera.
+            struct Random;
+            impl TargetDriver for Random {
+                fn birth_camera(&self)->Option<Camera> {Some(camera(0.))}
+                fn disc_contact(&mut self,_:u32,_:Point)->Option<(bool,Option<f32>)>{None}
+            }
+            if adaptive { run.pass_driven(pass,&mut driver,NO_HULL); } else { run.pass_driven(pass,&mut Random,NO_HULL); }
             (run,driver)
         };
         let mut boxes = [None;8];
         // Birth radius 40 + 4 gap. The only remaining horizontal band is 100..101 on canvas.
         boxes[0] = Some([-960.,-540.,56.,540.]); boxes[1] = Some([145.,-540.,960.,540.]);
-        let slit = Panels::projected(view, boxes);
-        let covered = Panels::projected(view, [Some([-960.,-540.,960.,540.]);8]);
+        let covered = [Some([-960.,-540.,960.,540.]);8];
         for adaptive in [false,true] { for seed in 0..24 {
-            let (mut run,driver) = spawn(adaptive,0,slit,seed);
+            let (mut run,driver) = spawn(adaptive,0,boxes,seed,8.);
             assert_eq!(run.panel_fallbacks,0);
             let at = run.egg_at().unwrap(); assert!(at[0]>10. && at[0]<10.1);
-            if adaptive { assert_eq!(driver.legal, core::array::from_fn(|i| matches!(i,1|4|7))); }
-            run.see(true, || Some(View([12.;2], [300.;2], view.2, view.3))); run.panels = covered;
+            if adaptive { assert_eq!(driver.legal, core::array::from_fn(|i| i==4)); }
+            run.see(true, || Some(View([12.;2], [300.;2], view.2, view.3))); run.plates=Some(covered);
             assert_eq!(run.egg_at(), Some(at));
             for path in [0,1,2,4,8] {
-                let (normal,_) = spawn(adaptive,path,Panels::projected(view,[None;8]),seed);
-                let (fallback,_) = spawn(adaptive,path,covered,seed);
+                let (normal,_) = spawn(adaptive,path,[None;8],seed,90.);
+                let (fallback,_) = spawn(adaptive,path,covered,seed,90.);
                 assert_eq!(fallback.egg_at(), normal.egg_at()); assert!(fallback.egg_at().is_some());
                 assert_eq!((normal.panel_fallbacks,fallback.panel_fallbacks),(0,1));
             }
         }}
+        // Independently replayed e45c21ed9 seed, centre (f32 bits), RNG after 32 floor trials.
+        for (seed,x,y,rng) in [(0,3250438278,1082130432,3319058727),(7,3250328556,1100644242,244259884),
+            (100,3248609576,1082130432,696520683),(56789,3250045349,1082130432,1465228251)] {
+            let (run,_)=spawn(false,0,[None;8],seed,90.);
+            assert_eq!((run.egg_at().unwrap().map(f32::to_bits),run.rng),([x,y],rng));
+        }
+    }
+
+    #[test]
+    fn projected_bounce_covers_the_apex_and_rest_and_uses_the_tilted_ring() {
+        let b=Birth { disc:[0.,4.],motion:None,vx:0.1,perch:false };
+        // The first ring spans x=-40..40, y=0..80. Neither the apex plate nor the
+        // far-right edge of the final landing intersects that birth ring.
+        for box_in in [[0.,245.,90.,260.],[125.,30.,135.,45.]] {
+            let boxes=[Some(box_in);8]; assert!(Panels::projected(camera(0.),&boxes).covers(b,90.,NORMAL,[0.;2]));
+        }
+        let boxes=[Some([90.,80.,100.,100.]);8];
+        assert!(Panels::projected(camera(10.),&boxes).covers(Birth {disc:[0.,10.],vx:0.,..b},10.,NORMAL,[0.;2]));
+        assert!(!Panels::projected(camera(0.),&boxes).covers(Birth {disc:[0.,10.],vx:0.,..b},10.,NORMAL,[0.;2]));
+    }
+
+    #[test]
+    fn first_draw_busy_walk_keeps_the_same_practice_owners_plates() {
+        use crate::model::scene::{Scene,session::PracticeClock};
+        let slot=DrawnPlates::EMPTY;
+        let parents=hos_lock::Mutex::new(());
+        for scene in [Scene::Training,Scene::Lobby] {
+            let clock=PracticeClock::new(); clock.sample(clock.observe(),Some(scene),true,true);
+            let owner=clock.current().unwrap(); assert!(slot.for_owner(owner).is_none());
+            let mut boxes=[None;8]; boxes[0]=Some([-960.,-540.,960.,540.]);
+            let draw=|boxes|if let Some(_layout)=parents.try_lock() { slot.publish((owner,boxes)); };
+            draw(boxes); let busy=parents.lock(); draw([None;8]);
+            let mut run=Run::IDLE; run.plates=slot.for_owner(owner);
+            run.start([FREE,ANY,NORMAL,DISC,WHOLE],9); assert_eq!(run.plates,Some(boxes));
+            run.see(true,||Some(View([10.;2],[0.;2],[-80.,80.],Some([-40.,90.]))));
+            run.track_progress(true); run.set_adaptive(true);
+            let mut driver=Forced{want:4,actual:None,legal:[false;CELLS],serial:None};
+            run.pass_driven(Pass{tick:true,y:0.,hits:&[],air:false,kind:8},&mut driver,NO_HULL);
+            assert!(run.egg_at().is_some()); assert_eq!(run.panel_fallbacks,1);
+            drop(busy); draw([None;8]); assert_eq!(slot.for_owner(owner),Some([None;8]));
+        }
     }
 
     #[test]
@@ -266,7 +355,7 @@ mod tests {
         let spans = [([-40., -30.], [[-50., 0.], [-20., 9.]]), ([30., 40.], [[20., 50.], [50., 44.]])];
         let grid = spawn_bounds(&spans, 100.);
         let mut places = Places::new();
-        Onstage { spans: &spans, grid, top: 100., last: None, body: [0.;2], spacing: MIN_GAP, lift: 0., path: None, speed: 1. }
+        Onstage { spans: &spans, grid, top: 100., last: None, body: [0.;2], spacing: MIN_GAP, lift: 0., path: None, speed: NORMAL }
             .populate(&mut places, |_| None, &mut 1, &Panels::EMPTY);
         let legal = places.legal();
         assert!(legal[0] && legal[8]);

@@ -11,7 +11,8 @@ use crate::runtime::features::btt::CourseHud;
 
 /// `layout` is the layout being ticked, `name` its name bytes (e.g. `info_training`).
 /// The foreground BTT renderer can supply annotations for the sample it draws.
-pub(crate) type HudDraw = unsafe fn(layout: *mut Layout, name: &[u8], owner: TargetHudOwner, course: Option<&mut CourseHud>, border: &mut Option<[f32; 2]>, origin: Option<scene::Session>);
+pub(crate) struct Drawn { pub border: Option<[f32;2]>, pub plates: Option<[*mut skyline::nn::ui2d::Pane;5]> }
+pub(crate) type HudDraw = unsafe fn(layout: *mut Layout, name: &[u8], owner: TargetHudOwner, course: Option<&mut CourseHud>, drawn: &mut Drawn, origin: Option<scene::Session>);
 
 const SLOTS: usize = 8;
 static DRAWS: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
@@ -26,17 +27,17 @@ pub(crate) fn register(draw: HudDraw) -> bool {
     false
 }
 
-pub(super) unsafe fn run(layout: *mut Layout, name: &[u8], owner: TargetHudOwner, mut course: Option<&mut CourseHud>, origin: Option<scene::Session>) -> Option<[f32; 2]> {
-    let mut border = None;
+pub(super) unsafe fn run(layout: *mut Layout, name: &[u8], owner: TargetHudOwner, mut course: Option<&mut CourseHud>, origin: Option<scene::Session>) -> Drawn {
+    let mut drawn = Drawn { border:None, plates:None };
     for slot in &DRAWS {
         let value = slot.load(Ordering::Acquire);
         if value != 0 && scene::receipt() == origin {
             // SAFETY: only `register` stores a non-zero value, and it stores a `HudDraw`.
             let draw: HudDraw = core::mem::transmute::<usize, HudDraw>(value);
-            draw(layout, name, owner, course.as_deref_mut(), &mut border, origin);
+            draw(layout, name, owner, course.as_deref_mut(), &mut drawn, origin);
         }
     }
-    border
+    drawn
 }
 /// The game's HUD layouts the menu hides while it shows (SPEC-core-05 §2: "The game HUD is also hidden while the
 /// plugin menu is open"): their root panes go invisible for the menu and visible again after it. The `hud` setting

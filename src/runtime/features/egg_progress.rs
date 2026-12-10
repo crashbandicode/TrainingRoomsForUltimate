@@ -148,6 +148,7 @@ impl Driver<'_> {
     }
 }
 impl TargetDriver for Driver<'_> {
+    fn birth_camera(&self) -> Option<crate::model::late_hud::Camera> { unsafe { crate::runtime::late_hud::birth_camera() } }
     fn disc_contact(&mut self, serial: u32, at: Point) -> Option<(bool, Option<f32>)> {
         (self.contact)(self.tracker.as_deref_mut(), self.rules.as_deref_mut(), serial, at)
     }

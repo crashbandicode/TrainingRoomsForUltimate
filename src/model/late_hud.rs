@@ -211,6 +211,15 @@ pub struct Camera {
 }
 
 impl Camera {
+    /// Only a truly axis-aligned fighter plane admits rectangular world-space cuts.
+    pub fn flat_axes(&self) -> Option<([f32; 2], [f32; 2])> {
+        let [x,y,_,o] = self.columns;
+        if x[1] != 0. || y[0] != 0. || x[3] != 0. || y[3] != 0. || o[3] == 0. { return None; }
+        let scale = [x[0],y[1]].map(|v| v/o[3]);
+        let canvas = super::hitbox_orbs::CANVAS_HALF;
+        let s = [scale[0]*canvas[0],scale[1]*canvas[1]];
+        (s[0]>0. && s[1]>0.).then_some((s,[o[0]/o[3]*canvas[0],o[1]/o[3]*canvas[1]]))
+    }
     /// The product in the game's order: per column, `fmul` by the first view lane, then `fmla` of the next three.
     pub fn new(view: [[f32; 4]; 4], projection: [[f32; 4]; 4], words: [f32; 2], default_half: [f32; 2]) -> Self {
         let mut p = projection;

@@ -337,6 +337,8 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     // it: Eden wa-eggs-07bae4c1-1, E11) and the waiting room's busy native UI.
     let held = egg_input_held() || super::states::is_loading();
     (plan == eggs::Plan::Read).then_some(())?;
+    run.plates=crate::runtime::ui::tick::egg_plates(origin);
+    if run.view.is_none() && Run::running(run) { run.see(true, || view()); }
     let at = actor.accessor;
     let tick = run.keeper(at) && !held;
     #[cfg(feature = "diag")]
@@ -748,6 +750,7 @@ unsafe fn eggs_cpu(
     let moved = if egg_input_held() || super::states::is_loading() {
         return Some(());
     } else {
+        run.plates=crate::runtime::ui::tick::egg_plates(origin);
         let recovery = || natives::module_accessor(0).map_or(Recovery::Unknown, |p1| egg_recovery(p1));
         if filtered_cpu_contacts() {
             let generation = EGG_GENERATION.load(Ordering::Acquire);
@@ -1706,12 +1709,12 @@ pub unsafe fn fighter_screen_anchors(name: &[u8]) -> Option<[Option<FighterScree
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; called on the UI job thread inside the tick.
-pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>, origin: Option<crate::runtime::scene::Session>) {
+pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, course: Option<&mut btt::CourseHud>, drawn: &mut crate::runtime::ui::hud::Drawn, origin: Option<crate::runtime::scene::Session>) {
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
     let drill = crate::model::late_hud::DrillMarks::Read { running: super::tech::running, look: super::tech::look };
-    let _ = draw_orbs_at(layout, name, owner, course, border, origin, Pass::Walk(drill));
+    let _ = draw_orbs_at(layout, name, owner, course, &mut drawn.border, origin, Pass::Walk(drill));
 }
 
 /// The pass `draw_orbs_at` draws: the UI walk, handed the drill's reads by `draw_orbs`, or the Less Lag late step.
@@ -1829,6 +1832,9 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
         return Err(Decline::Stale);
     }
     let _scope = HookScope::enter_hook(HookId::HitboxOrbs);
+    if late.is_none() && active { owner.eggs(|| {
+        if let Some(mut state)=RUN.try_lock() { state.run.see(true, || view()); }
+    }); }
     let board = match (&late, scene) {
         (Some(late), Some(scene)) => Some(late_sample(scene, late.plan.frame)?),
         _ => scene.and_then(read_overlay_sample),
@@ -2124,14 +2130,6 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
         stats::orbs_drawn(n as u32, over);
     }
     Ok(())
-}
-
-/// Called once, after all plates have been drawn. Publish rectangles and camera together.
-pub(crate) unsafe fn observe_egg_hud(session: scene::Session, boxes: [Option<[f32; 4]>; 8]) {
-    let Some(mut state) = RUN.try_lock() else { return };
-    if scene::receipt() != Some(session) || !state.run.running() { return; }
-    state.run.see(true, || view());
-    state.run.panels = state.run.view.map_or(eggs::Panels::EMPTY, |v| eggs::Panels::projected(v, boxes));
 }
 
 /// The camera this tick (`eggs::View`): two points of the fighters' plane projected on the canvas.

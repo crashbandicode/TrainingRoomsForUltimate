@@ -28,8 +28,8 @@ struct Resolved {
     panes: Option<Panes>,
     /// The game's own HUD status panel, hidden while the menu shows (SPEC-core-03 §2.2).
     status_r: *mut Pane,
-    /// The actual flat HUD plates. These pointers share the lifetime of `panes`.
-    egg_plates: [*mut Pane; 8],
+    /// Last complete draw. Writers (including late_cue) are serialized by RESOLVED.
+    egg_plates: Option<(scene::Session,crate::model::eggs::Plates)>,
     drawn_seq: u32,
     shown: bool,
     reset_crop: bool,
@@ -49,7 +49,7 @@ static RESOLVED: Mutex<Resolved> = Mutex::new(Resolved {
     layout: 0,
     panes: None,
     status_r: core::ptr::null_mut(),
-    egg_plates: [core::ptr::null_mut(); 8],
+    egg_plates: None,
     drawn_seq: 0,
     shown: false,
     reset_crop: false,
@@ -144,7 +144,8 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         btt::advance_path_preview();
     }
     let mut course_hud = if course_foreground { Some(btt::CourseHud::EMPTY) } else { None };
-    let border = origin.filter(|_| practice_layout).and_then(|_| hud::run(layout, name, target_owner, course_hud.as_mut(), origin));
+    let drawn = origin.filter(|_| practice_layout).map(|_| hud::run(layout, name, target_owner, course_hud.as_mut(), origin));
+    let border = drawn.as_ref().and_then(|d| d.border);
     if origin.is_none() && practice_layout { hitbox::retire_layout_orbs(layout); }
     if !crate::runtime::scene::layout_write_admitted() { return; }
     let egg_summary = course_hud.as_mut().and_then(|hud| {
@@ -325,30 +326,39 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     if chips::run(panes) {
         FRAME_SEQ.fetch_add(1, Ordering::Release);
     }
-    if let Some(session) = origin.filter(|s| (s.scene() == crate::model::scene::Scene::Lobby) == waiting && target_owner == TargetHudOwner::Eggs) {
+    if let Some((session, plates)) = origin.filter(|s| (s.scene() == crate::model::scene::Scene::Lobby) == waiting && scene::receipt() == Some(*s)).zip(drawn.and_then(|d| d.plates)) {
         let root = (*layout).root_pane;
-        let [strip, card, sequence, notice, chip, counts, number, cue] = r.egg_plates.map(|p| plate_bounds(p, root));
+        let [strip, card, sequence, notice, chip] = plates.map(|p| plate_bounds(p, root));
+        let [counts,number,cue]=[p::IDX_BUFF_OVERLAY_PANEL,p::IDX_TILE,p::IDX_TILE+1].map(|i|plate_bounds(panes.all[i],root));
         let damage = (!waiting && crate::runtime::features::notices::combo_display() && plate_origin(r.status_r, root).is_some()).then_some(DAMAGE_PANEL);
         let boxes = [strip, card.or(sequence), notice, chip, counts, number, cue, damage];
-        drop(resolved);
-        hitbox::observe_egg_hud(session, boxes);
+        r.egg_plates=Some((session,boxes));
+        EGG_PLATES.publish((session,boxes));
     }
 }
 
 /// Outer pixel edges (1097,140)–(1258,353) at 1280×720, converted to the centred HUD canvas.
 const DAMAGE_PANEL: [f32; 4] = [685.5, 10.5, 927.0, 330.0];
 
+// RESOLVED serializes producers (Calculate/late); RUN serializes readers. A busy draw
+// leaves the last complete publication in place without delaying the fighter's birth.
+static EGG_PLATES: crate::model::eggs::DrawnPlates = crate::model::eggs::DrawnPlates::EMPTY;
+pub(crate) fn egg_plates(session:scene::Session) -> Option<crate::model::eggs::Plates> {
+    EGG_PLATES.for_owner(session)
+}
+
 /// Our flat plates and their containers use translations in the same root canvas as the ring.
 /// Calculate hasn't run yet: use THIS draw's local positions and visibility, not last frame's matrix.
 unsafe fn plate_origin(mut p: *mut Pane, root: *mut Pane) -> Option<[f32; 2]> {
     let mut at = [0.; 2];
-    loop {
+    for _ in 0..pane::WALK_LIMIT {
         let this = p.as_ref()?;
         if !pane::visible(p) || this.alpha == 0 { return None; }
         if p == root { return Some(at); }
         at[0] += this.pos_x; at[1] += this.pos_y;
         p = this.parent;
     }
+    None
 }
 
 unsafe fn plate_bounds(p: *mut Pane, root: *mut Pane) -> Option<[f32; 4]> {
@@ -433,11 +443,16 @@ pub(crate) unsafe fn late_cue(seq: u32, layout: usize, camera: &Camera) -> Resul
     let pin = hitbox::late_projector(camera)(head).filter(|[x, y]| x.abs() <= 960.0 && y.abs() <= 540.0)
         .ok_or(Decline::Stale)?;
     let rect = pinned.moved(pin).ok_or(Decline::Stale)?;
-    let r = RESOLVED.try_lock().ok_or(Decline::Busy)?;
+    let mut r = RESOLVED.try_lock().ok_or(Decline::Busy)?;
     if r.layout != layout || INVALIDATE.load(Ordering::Acquire) || r.trace_mode != 3 {
         return Err(Decline::Stale);
     }
-    r.panes.as_ref().ok_or(Decline::Stale)?.move_cue(rect);
+    let panes=r.panes.as_ref().ok_or(Decline::Stale)?;
+    panes.move_cue(rect);
+    let cue=plate_bounds(panes.all[p::IDX_TILE+1],(*(layout as *mut Layout)).root_pane);
+    if let Some((owner,plates))=&mut r.egg_plates {
+        if Some(*owner)==note.origin { plates[6]=cue; EGG_PLATES.publish((*owner,*plates)); }
+    }
     Ok(())
 }
 
@@ -539,12 +554,7 @@ unsafe fn resolve(r: &mut Resolved, layout: *mut Layout, waiting: bool) {
     r.status_r = pane::find(root, b"status_R");
     let help = pane::find(root, if waiting { b"option_menu_setting" } else { b"L_staying_help" });
     let menu_root = if waiting { pane::find_child(root, b"TrModPort") } else { root };
-    let named = |parent, index| pane::find_child(parent, p::name_of(index).as_bytes());
-    let strip = named(menu_root, p::IDX_IV);
-    let bar = named(strip, p::IDX_CB);
-    r.egg_plates = [named(strip, p::IDX_IV + p::iv::at::BACKDROP), named(bar, p::IDX_CB + p::cb::at::BACKDROP),
-        named(bar, p::IDX_CB + p::cb::at::SEQ_BACKDROP), named(named(menu_root, p::IDX_NOTICE), p::IDX_NOTICE_HEADER_PLATE),
-        named(named(menu_root, p::IDX_BTT), p::IDX_BTT + 1), core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut()];
+    r.egg_plates=None;
     // Waiting readiness covers every hosted panel, including the notification
     // and frame-strip consumers (SPEC-input-06), not just the menu subtree.
     let host_complete = !waiting || [p::IDX_NOTICE, p::IDX_IV].iter()
@@ -572,7 +582,6 @@ unsafe fn resolve(r: &mut Resolved, layout: *mut Layout, waiting: bool) {
         #[cfg(feature = "diag")]
         dump_text_box(all[p::row_label_index(0)]);
         let container = all[p::IDX_MENU];
-        r.egg_plates[5..].copy_from_slice(&[all[p::IDX_BUFF_OVERLAY_PANEL], all[p::IDX_TILE], all[p::IDX_TILE+1]]);
         r.panes = Some(Panes { container, all });
     }
 }

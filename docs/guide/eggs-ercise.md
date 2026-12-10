@@ -97,12 +97,14 @@ Changing the move data or picking a different occurrence of its hitbox starts a 
 
 ## Practise weaker spawn cells
 
-New targets avoid shown HUD panels when room permits. Later camera movement does not move a live target.
+Medium uses the limits in adaptive.json; Low and High set the upper limit to 2x and 5x for the run.
 
 | Setting | Result |
 |---|---|
 | Target flight → Spawn area → Adaptive | With tracking on, weaker and rarely sampled reachable cells get more turns. |
 | Adapt to | Speed, or Accuracy with counters enabled. Adaptive has its own Session best. |
-| Adaptive strength | Medium uses the limits in adaptive.json; Low and High set the upper limit to 2x and 5x for the run. |
+| Adaptive strength | Low, Medium (default), High. |
+| Automatic placement | Targets avoid shown panels unless no clear spot is found. |
+| Moving camera | A live target can drift under a panel; its path stays unchanged. |
 | Cell map | Moving average at birth; dash means no sample. Offstage adds two cells. |
 | [Progress files](eggs-progress-files.md) | Graph the CSV or edit weights between runs. |

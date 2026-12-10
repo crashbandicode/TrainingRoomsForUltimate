@@ -297,8 +297,13 @@ type Rect = [Point; 2];
 
 #[path = "eggs/placement.rs"]
 mod placement;
-use placement::{Birth, Places};
-pub use placement::Panels;
+use placement::{Birth, Places, Panels};
+pub use placement::{DrawnPlates,Plates};
+
+fn launch(top: f32, y: f32, speed: u8) -> (f32,f32) {
+    let speed=SPEEDS[usize::from(speed.min(FAST))]; let g=GRAVITY*speed*speed;
+    ((LAUNCH*speed).min((2.*g*(top-y).max(0.)).sqrt()),g)
+}
 
 /// A finished target, retained across same-pass replacement. Offstage recovery changes the game's
 /// score later; it never changes a hit into a timed expiry or adds landing frames to the latency.
@@ -339,6 +344,7 @@ const NO_HULL: &Clearance<'_> = &|_, _, _, _| false;
 /// One scoring workspace receives contact and birth in their actual order, including same-pass
 /// replacement. `before_birth` can snapshot the old attribution before dealing the new serial.
 pub trait TargetDriver {
+    fn birth_camera(&self) -> Option<super::late_hud::Camera> { None }
     fn disc_contact(&mut self, serial: u32, at: Point) -> Option<(bool, Option<f32>)>;
     fn before_birth(&mut self, _serial: u32, _completed: Option<ProgressTarget>) {}
     fn choose_birth_cell(&mut self, legal: [bool; super::egg_progress::CELLS], unit: f64) -> Option<usize> {
@@ -446,7 +452,7 @@ pub struct Run {
     owner: (usize, u8),
     shown: Option<(u32, u32, bool)>,
     pub view: Option<View>,
-    pub panels: Panels,
+    pub plates: Option<Plates>,
     pub panel_fallbacks: u32,
     /// Draw ticks the camera has held the same `view`.
     still: u32,
@@ -505,7 +511,7 @@ impl Run {
         owner: (0, 2),
         shown: None,
         view: None,
-        panels: Panels::EMPTY,
+        plates: None,
         panel_fallbacks: 0,
         still: SETTLE,
         air: false,
@@ -825,8 +831,9 @@ impl Run {
 
     /// A fresh run (the menu closed with the row on, or a reset): score 0, a full clock and no view from the previous run.
     pub fn start(&mut self, rows: [u8; 5], seed: u32) {
-        let (rng, best, filtered) = ((self.rng ^ seed) | 1, self.best, self.filtered_best);
+        let (rng, best, filtered, plates) = ((self.rng ^ seed) | 1, self.best, self.filtered_best, self.plates);
         *self = Run::IDLE;
+        self.plates = plates;
         let frames = RUN_FRAMES * u32::from(rows[0] == TIMED);
         (self.rows, self.frames, self.rng, self.best) = (rows, frames, rng, best);
         self.filtered_best = filtered;
@@ -838,8 +845,9 @@ impl Run {
     pub fn reset(&mut self, seed: u32) {
         if self.rows[0] != OFF {
             let settings = (self.areas, self.paths, self.expiry, self.best_group, self.track_progress, self.adaptive);
+            let glide = self.view.is_some() || self.still < SETTLE;
             self.start(self.rows, seed);
-            self.still = 0;
+            if glide { self.still = 0; }
             (self.areas, self.paths, self.expiry, self.best_group, self.track_progress, self.adaptive) = settings;
         }
     }
@@ -900,18 +908,30 @@ impl Run {
             self.path = (self.paths != 0).then(|| self.pick(self.paths)).and_then(Path::from_index);
             area
         };
-        if area == OFF_STAGE {
-            let rng = self.rng;
-            for panels in [self.panels, Panels::EMPTY] {
-                self.rng = rng;
-                let born = if self.adaptive { self.adaptive_offstage(last, clear, driver, &panels) }
-                    else { self.spawn_offstage(last, clear, &panels) };
-                if born.is_some() && !panels.any() && self.panels.any() { self.panel_fallbacks += 1; }
-                if born.is_some() || !panels.any() { return born; }
-            }
-            return None;
+        let plates=self.plates;
+        let shown=plates.as_ref().filter(|p|p.iter().any(Option::is_some));
+        let camera=shown.and_then(|_|driver.birth_camera());
+        let missing=plates.is_none() || self.view.is_none() || shown.is_some() && camera.is_none();
+        let mut try_pick=|run: &mut Self, panels: &Panels| {
+            if area!=OFF_STAGE { run.pick_onstage(area,last,clear,driver,panels) }
+            else if run.adaptive { run.adaptive_offstage(last,clear,driver,panels) }
+            else { run.spawn_offstage(last,clear,panels) }
+        };
+        if let Some((cam,boxes))=camera.zip(shown).filter(|_| !missing) {
+            let rng=self.rng;
+            if try_pick(self,&Panels::projected(cam,boxes)).is_some() { return Some(()); }
+            self.rng=rng;
         }
-        let View(s, o, range, vertical) = self.view.filter(|_| !self.pending)?;
+        try_pick(self,&Panels::EMPTY)?;
+        if missing || shown.is_some() { self.panel_fallbacks+=1; }
+        Some(())
+    }
+
+    fn pick_onstage(&mut self, area: u8, last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver, panels: &Panels) -> Option<()> {
+        if self.pending { return None; }
+        // Without a camera use the ordinary stage range/floors. A reset with an already observed
+        // camera still has its original settle gate; an unseen camera cannot hold an explicit Start.
+        let View(s,o,range,vertical)=self.view.unwrap_or(View([1.;2],[0.,-self.ground],range(None),None));
         let whole = area == WHOLE;
         (last.is_some() || self.still >= SETTLE || (whole && vertical.is_some())).then_some(())?;
         let edge = |i: usize, c: f32| (c * CANVAS_HALF[i] - o[i]) / s[i] - c * RADIUS;
@@ -987,23 +1007,14 @@ impl Run {
             (0..2).all(|i| bounds[1][i] - bounds[0][i] >= [2.0 * RADIUS, 0.0][usize::from(from[i] == to[i])]).then_some(bounds)
         };
         let geometry = placement::Onstage { spans, grid: spawn_bounds(spans, top), top, last, body, spacing, lift,
-            path: self.path, speed };
+            path: self.path, speed:self.rows[2].min(FAST) };
         if self.adaptive {
-            let rng = self.rng;
-            for panels in [self.panels, Panels::EMPTY] {
-            self.rng = rng;
             let mut places = Places::new();
-            geometry.populate(&mut places, fit, &mut self.rng, &panels);
+            geometry.populate(&mut places, fit, &mut self.rng, panels);
             if self.available_areas() & (1 << OFF_STAGE) != 0 {
-                self.offstage_places(last, clear, &mut places, &panels);
+                self.offstage_places(last, clear, &mut places, panels);
             }
-            if places.legal().contains(&true) || !panels.any() {
-                let born = self.take_place(places, driver, top);
-                if born.is_some() && !panels.any() && self.panels.any() { self.panel_fallbacks += 1; }
-                return born;
-            }
-            }
-            return None;
+            return self.take_place(places,driver,top);
         }
         let mut random = || {
             self.rng = 1_013_904_223u32.wrapping_add(self.rng.wrapping_mul(1_664_525));
@@ -1044,15 +1055,15 @@ impl Run {
             })
         } else { None };
         let at = motion.map_or(disc, |m| m.at);
-        if self.panels.covers(at) {
+        let birth=Birth { disc, motion, vx, perch:perch || motion.is_some() };
+        if panels.covers(birth,top,geometry.speed,body) {
             let mut places = Places::new();
-            geometry.populate(&mut places, fit, &mut self.rng, &self.panels);
+            geometry.populate(&mut places, fit, &mut self.rng, panels);
             // Random mode does not consult learned or manual weights on a rejection.
-            if places.legal().contains(&true) { return self.take_place(places, &mut Ordinary(&mut |_,_| None), top); }
-            self.panel_fallbacks += 1;
+            return self.take_place(places, &mut Ordinary(&mut |_,_| None), top);
         }
         let cell = super::egg_progress::cell_of(geometry.grid, at, None);
-        self.install_place(Birth { disc, motion, vx, perch: perch || motion.is_some() }, cell, top);
+        self.install_place(birth, cell, top);
         Some(())
     }
 
@@ -1061,13 +1072,13 @@ impl Run {
         let first_right = self.next_random() >> 31 == 0;
         let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
         let sides = if first_right { [Side::Right, Side::Left] } else { [Side::Left, Side::Right] };
-        let motion = sides.into_iter().find_map(|s| self.offstage_candidate(zone, s, last, clear, panels))?;
         let vx = [DRIFT_SPEED, -DRIFT_SPEED][usize::from(first_right)] * speed;
+        let motion = sides.into_iter().find_map(|s| self.offstage_candidate(zone, s, last, clear, panels, Some(vx)))?;
         self.install_offstage(motion, vx);
         Some(())
     }
 
-    fn offstage_candidate(&mut self, zone: Zone, side: Side, last: Option<Point>, clear: &Clearance<'_>, panels: &Panels) -> Option<Motion> {
+    fn offstage_candidate(&mut self, zone: Zone, side: Side, last: Option<Point>, clear: &Clearance<'_>, panels: &Panels, vx: Option<f32>) -> Option<Motion> {
         let body = [self.p1[0], self.p1[1] + BODY];
         let bounds = zone.rect(side)?;
         if (0..2).any(|axis| bounds[1][axis] < bounds[0][axis]) { return None; }
@@ -1096,7 +1107,11 @@ impl Run {
                     motion.at = anchor;
                 }
                 let at = motion.at;
-                if panels.covers(at) { continue; }
+                if panels.any() {
+                    let drift = DRIFT_SPEED * SPEEDS[usize::from(self.rows[2].min(FAST))];
+                    let covered = |vx| panels.covers(Birth { disc: at, motion: Some(motion), perch: true, vx }, bounds[1][1], self.rows[2], body);
+                    if covered(vx.unwrap_or(drift)) || vx.is_none() && motion.flight.is_none() && covered(-drift) { continue; }
+                }
                 let distance = |p: Point| (at[0] - p[0]).hypot(at[1] - p[1]);
                 let short = (P1_GAP - distance(body))
                     .max(last.map_or(0.0, |p| MIN_GAP - distance(p)))
@@ -1125,10 +1140,7 @@ impl Run {
 
     fn install_offstage(&mut self, motion: Motion, vx: f32) {
         self.area = Some(OFF_STAGE);
-        let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
-        let g = GRAVITY * speed * speed;
-        let room = motion.bounds[1][1] - motion.at[1];
-        let launch = (LAUNCH * speed).min((2.0 * g * room.max(0.0)).sqrt());
+        let (launch,g)=launch(motion.bounds[1][1],motion.at[1],self.rows[2]);
         (self.egg, self.age, self.fly, self.perch) = (Some(motion.at), 0, [launch, vx, g], true);
         self.motion = Some(motion);
         if self.track_progress {
@@ -1141,7 +1153,7 @@ impl Run {
     fn offstage_places(&mut self, last: Option<Point>, clear: &Clearance<'_>, places: &mut Places, panels: &Panels) {
         let Some(zone) = self.zone else { return };
         for side in [Side::Left, Side::Right] {
-            if let Some(m) = self.offstage_candidate(zone, side, last, clear, panels) {
+            if let Some(m) = self.offstage_candidate(zone, side, last, clear, panels, None) {
                 let vx = [DRIFT_SPEED, -DRIFT_SPEED][(self.next_random() >> 31) as usize] * SPEEDS[usize::from(self.rows[2].min(FAST))];
                 places.offer(9 + side as usize, Birth { disc: m.at, motion: Some(m), perch: true, vx }, 0.0, 0);
             }
@@ -1166,9 +1178,7 @@ impl Run {
     }
 
     fn install_place(&mut self, birth: Birth, cell: Option<u8>, top: f32) {
-        let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
-        let g = GRAVITY * speed * speed;
-        let launch = (LAUNCH * speed).min((2.0 * g * (top - birth.disc[1]).max(0.0)).sqrt());
+        let (launch,g)=launch(top,birth.disc[1],self.rows[2]);
         let lift = if self.rows[3] == CPU { -RADIUS } else { 0.0 };
         self.egg = Some([birth.disc[0], birth.disc[1] + lift]);
         self.motion = birth.motion;
@@ -1656,6 +1666,7 @@ mod standing_notice_tests {
         let mut run = scored_cpu(4);
         let rows = run.rows;
         assert_eq!(run.plan(rows, Some(11), 0, || TRAINING), Plan::Read);
+        run.want_floors(); // Runtime begins discovery before the first pass; camera alone no longer holds Start.
         assert_eq!(published(&mut run), Some((u16::MAX, "Eggs 0".into())));
         assert_eq!((run.egg_at(), run.view, run.frames, run.age), (None, None, 0, 0));
         assert_eq!(published(&mut run), None, "no unchanged per-frame publication");
@@ -1688,11 +1699,13 @@ mod standing_notice_tests {
             (TWENTY, "Eggs 0/20   0:00.00", 0),
         ] {
             assert_eq!(run.plan([mode, ANY, FAST, CPU, IN_VIEW], Some(11), 0, || TRAINING), Plan::Read);
+            run.want_floors();
             assert_eq!(published(&mut run), Some((u16::MAX, expected.into())));
             assert_eq!((run.egg_at(), run.view, run.frames, run.age), (None, None, initial_clock, 0));
             assert_eq!(published(&mut run), None);
             assert_eq!(run.frames, initial_clock, "no clock before the first target");
             for _ in 0..=SETTLE { run.look(true, || Some(VIEW)); }
+            run.set_floors(&[]);
             let first = published(&mut run);
             assert!(run.egg_at().is_some());
             assert_eq!(run.frames, if mode == TIMED { RUN_FRAMES - 1 } else { 1 });

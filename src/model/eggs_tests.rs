@@ -190,11 +190,11 @@ fn eggs_count_mode() {
 fn eggs_run_start() {
     let mut blind = Run::IDLE;
     blind.plan([TIMED, AERIALS, NORMAL, DISC, IN_VIEW], Some(7), 0, || TRAINING);
-    // The standing notice publishes before the camera, while the target still waits.
+    // No draw has ever published: start on the ordinary ground and count that birth.
     assert_eq!(blind.step(true, 0.0, &[], false, 7), Some(u16::MAX));
-    assert!(target(&mut blind).is_none(), "no egg before the draw published the camera");
-    assert!(blind.look(false, || panic!("another layout's tick reads nothing"))[0].is_none());
-    assert!(blind.look(true, || Some(RESET_CENTRE))[0].is_none(), "the draw's tick takes the camera");
+    let birth=target(&mut blind).unwrap(); assert_eq!(blind.panel_fallbacks,1);
+    assert_eq!(blind.look(false, || panic!("another layout's tick reads nothing"))[0].unwrap().0,birth);
+    assert_eq!(blind.look(true, || Some(RESET_CENTRE))[0].unwrap().0,birth);
     settle(&mut blind, RESET_CENTRE);
     assert_eq!(blind.step(true, 0.0, &[], false, 7), None, "the initial minute notice is already shown");
     assert!(target(&mut blind).is_some(), "the next pass spawns the egg");

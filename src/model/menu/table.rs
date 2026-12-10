@@ -612,7 +612,7 @@ pub static ROWS: [Row; 225] = [
     r(EGG_FLIGHT, "Adapt to", "eggsercise_adapt_to", Control::Dropdown(&["Speed", "Accuracy"]),
       "Practice cells where you take longer or hit less accurately.\nAccuracy needs Accuracy tracking in Hitboxes."),
     r(EGG_FLIGHT, "Adaptive strength", "eggsercise_strength", Control::Dropdown(&["Low", "Medium", "High"]),
-      "Medium uses the limits in adaptive.json.\nLow and High cap a cell at 2x or 5x its even share."),
+      "Medium uses the limits in adaptive.json.\nLow and High cap the automatic share at 2x or 5x even."),
     r(EGG_FLIGHT, "Off-stage zone…", "eggsercise_zone", Control::Editor(Editor::EggZone),
       "Set top, bottom, inner and outer edges for this stage.\nPress A to edit. Applies to Eggs-ercise at the next Start."),
     r(EGG_FLIGHT, "Moving paths", "eggsercise_paths", Control::MultiSelect(&o::EGGS_PATHS),
