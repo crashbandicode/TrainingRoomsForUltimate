@@ -338,7 +338,6 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     let held = egg_input_held() || super::states::is_loading();
     (plan == eggs::Plan::Read).then_some(())?;
     run.plates=crate::runtime::ui::tick::egg_plates(origin);
-    if run.view.is_none() && Run::running(run) { run.see(true, || view()); }
     let at = actor.accessor;
     let tick = run.keeper(at) && !held;
     #[cfg(feature = "diag")]

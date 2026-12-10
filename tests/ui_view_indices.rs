@@ -1035,6 +1035,7 @@ fn a_still_running_egg_only_observes_the_owning_layout() {
         assert_eq!(reads, expected, "view read in {game:?}, active {active}");
     }
     let hitbox = include_str!("../src/runtime/features/hitbox.rs");
+    assert_eq!(hitbox.matches(".see(").count(), 1, "only the owning draw samples the egg view");
     let Some((_, body)) = hitbox.split_once("unsafe fn draw_orbs_at(") else { panic!("missing hitbox draw owner") };
     let Some((mut rest, _)) = body.split_once("let board = match") else { panic!("missing board draw after camera admission") };
     for fence in ["if !INSTALLED.load(", "let Ok(scene) = overlay_layout_scene(name) else { return",

@@ -190,14 +190,16 @@ fn eggs_count_mode() {
 fn eggs_run_start() {
     let mut blind = Run::IDLE;
     blind.plan([TIMED, AERIALS, NORMAL, DISC, IN_VIEW], Some(7), 0, || TRAINING);
-    // No draw has ever published: start on the ordinary ground and count that birth.
+    // The standing notice publishes before the camera, while the target still waits.
     assert_eq!(blind.step(true, 0.0, &[], false, 7), Some(u16::MAX));
-    let birth=target(&mut blind).unwrap(); assert_eq!(blind.panel_fallbacks,1);
-    assert_eq!(blind.look(false, || panic!("another layout's tick reads nothing"))[0].unwrap().0,birth);
-    assert_eq!(blind.look(true, || Some(RESET_CENTRE))[0].unwrap().0,birth);
+    assert!(target(&mut blind).is_none(), "no egg before the draw published the camera");
+    assert_eq!(blind.panel_fallbacks, 0);
+    assert!(blind.look(false, || panic!("another layout's tick reads nothing"))[0].is_none());
+    assert!(blind.look(true, || Some(RESET_CENTRE))[0].is_none());
     settle(&mut blind, RESET_CENTRE);
     assert_eq!(blind.step(true, 0.0, &[], false, 7), None, "the initial minute notice is already shown");
     assert!(target(&mut blind).is_some(), "the next pass spawns the egg");
+    assert_eq!(blind.panel_fallbacks, 1, "admitted without a panel snapshot");
     let mut run = started(TIMED, AERIALS, 7);
     assert!(target(&mut run).is_none(), "the first pass reads the ground before the egg spawns");
     assert_eq!(pass(&mut run, &[], false), Some(u16::MAX), "the standing notice is shown");
@@ -960,48 +962,24 @@ fn eggs_restart_waits_for_camera() {
 }
 
 #[test]
-fn reset_before_first_sample_waits_for_present_camera_glide() {
-    let mut run = Run::IDLE;
-    run.plates = Some([None; 8]);
-    run.start([FREE, ANY, NORMAL, DISC, IN_VIEW], 7);
-    run.reset(11);
-    run.set_floors(&[[[-80., 0.], [80., 0.]]]);
-    pass(&mut run, &[], false);
-    assert!(run.egg_at().is_none());
-    for k in 0..2 * SETTLE {
-        run.see(true, || Some(View(RESET_CENTRE.0, [k as f32, 0.], BOX, None)));
-        pass(&mut run, &[], false);
-        assert!(run.egg_at().is_none(), "moving sample {k}");
+fn reset_birth_replays_baseline_draws_and_coordinates() {
+    // e45c21ed9: (keeper tick after reset, installed centre's f32 bits).
+    for (case, tick, xy) in [(0,11,[3247232664,1082130432]), (1,23,[3256085451,1082130432]), (2,26,[1111267527,1085939116])] {
+        let mut run = Run::IDLE;
+        run.start([FREE,ANY,NORMAL,DISC,IN_VIEW], 7);
+        if case != 2 { settle(&mut run, RESET_CENTRE); }
+        run.reset(11);
+        run.set_floors(&[[[-80.,0.],[80.,0.]]]);
+        pass(&mut run, &[], false); // Fighter pass before the owning layout's first draw.
+        assert!(run.egg.is_none());
+        for t in 1..=tick {
+            let x = match case { 1 => (t-10_i32).clamp(0,3) as f32 * 200., 2 => -600., _ => 0. };
+            run.see(true, || (case != 2 || t > 15).then_some(View([20.;2],[x,0.],BOX,None)));
+            pass(&mut run, &[], false);
+            assert_eq!(run.egg.map(|p| p.map(f32::to_bits)), (t==tick).then_some(xy), "case {case}, tick {t}");
+        }
+        assert_eq!(run.rng, 4223647382);
     }
-    for _ in 0..SETTLE {
-        run.see(true, || Some(RESET_CENTRE));
-        pass(&mut run, &[], false);
-        assert!(run.egg_at().is_none());
-    }
-    run.see(true, || Some(RESET_CENTRE));
-    pass(&mut run, &[], false);
-    assert!(run.egg_at().is_some());
-    assert_eq!(run.panel_fallbacks, 0);
-}
-
-#[test]
-fn reset_with_persistent_camera_loss_births_on_tenth_game_tick() {
-    let mut run = started(FREE, ANY, 7);
-    run.plates = Some([None; 8]);
-    run.reset(11);
-    run.set_floors(&[[[-80., 0.], [80., 0.]]]);
-    run.see(true, || Some(RESET_CENTRE));
-    for _ in 0..SETTLE * 2 {
-        run.see(true, || None);
-        run.step(false, 0., &[], false, 7);
-        assert!(run.egg_at().is_none(), "a draw/paused pass is not a game tick");
-    }
-    for tick in 1..=SETTLE {
-        pass(&mut run, &[], false);
-        assert_eq!((run.egg_at().is_some(), run.panel_fallbacks), (tick == SETTLE, u32::from(tick == SETTLE)));
-    }
-    pass(&mut run, &[], false);
-    assert_eq!(run.panel_fallbacks, 1);
 }
 /// V2.1: with Hide CPU On the CPU cannot be the target: Hide CPU wins and the disc is used (SPEC V2.6 row 38).
 fn eggs_target_cpu_hidden() {

@@ -3718,7 +3718,7 @@ approved_by = "tr-primary-4, 2026-12-10 03:04:45Z and 03:08:59Z"
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 251004
+ceiling = 250990
 date = "2026-12-10"
-reason = "Eggs-ercise drawn-panel birth clearance and Adaptive strength: 420 shipping lines and 57 counted test lines"
+reason = "Eggs-ercise drawn-panel birth clearance and Adaptive strength: 406 shipping lines and 57 counted test lines"
 approved_by = "tr-primary-4, 2026-12-10 05:09:29Z (exact measured count)"

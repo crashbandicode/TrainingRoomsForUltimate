@@ -298,7 +298,8 @@ type Rect = [Point; 2];
 #[path = "eggs/placement.rs"]
 mod placement;
 use placement::{Birth, Places, Panels};
-pub use placement::{DrawnPlates,Plates};
+pub use placement::Plates;
+pub type DrawnPlates = placement::DrawnPlates;
 
 fn launch(top: f32, y: f32, speed: u8) -> (f32,f32) {
     let speed=SPEEDS[usize::from(speed.min(FAST))]; let g=GRAVITY*speed*speed;
@@ -456,8 +457,6 @@ pub struct Run {
     pub panel_fallbacks: u32,
     /// Draw ticks the camera has held the same `view`.
     still: u32,
-    /// Consecutive keeper ticks without a view while waiting for the first reset birth.
-    blind_ticks: u32,
     /// Whether Player 1 was in an aerial on its last pass, the CPU target's state (`cpu_pass`), and whether it was last
     /// put in the air.
     air: bool,
@@ -516,7 +515,6 @@ impl Run {
         plates: None,
         panel_fallbacks: 0,
         still: SETTLE,
-        blind_ticks: 0,
         air: false,
         cpu: 0,
         aloft: false,
@@ -814,7 +812,6 @@ impl Run {
         if active && self.running() {
             let seen = look();
             if self.still < SETTLE {
-                if seen.is_some() { self.blind_ticks = 0; }
                 self.still = if seen.is_some() && seen == self.view { self.still + 1 } else { 0 };
             }
             self.view = seen;
@@ -911,32 +908,31 @@ impl Run {
             self.path = (self.paths != 0).then(|| self.pick(self.paths)).and_then(Path::from_index);
             area
         };
+        let onstage = if area == OFF_STAGE { None } else {
+            let view = self.view.filter(|_| !self.pending)?;
+            (last.is_some() || self.still >= SETTLE || (area == WHOLE && view.3.is_some())).then_some(())?;
+            Some(view)
+        };
         let plates=self.plates;
         let shown=plates.as_ref().filter(|p|p.iter().any(Option::is_some));
         let camera=shown.and_then(|_|driver.birth_camera());
-        let missing=plates.is_none() || self.view.is_none() || shown.is_some() && camera.is_none();
         let mut try_pick=|run: &mut Self, panels: &Panels| {
-            if area!=OFF_STAGE { run.pick_onstage(area,last,clear,driver,panels) }
+            if let Some(view) = onstage { run.pick_onstage(view,area,last,clear,driver,panels) }
             else if run.adaptive { run.adaptive_offstage(last,clear,driver,panels) }
             else { run.spawn_offstage(last,clear,panels) }
         };
-        if let Some((cam,boxes))=camera.zip(shown).filter(|_| !missing) {
+        if let Some((cam,boxes))=camera.zip(shown) {
             let rng=self.rng;
             if try_pick(self,&Panels::projected(cam,boxes)).is_some() { return Some(()); }
             self.rng=rng;
         }
         try_pick(self,&Panels::EMPTY)?;
-        if missing || shown.is_some() { self.panel_fallbacks+=1; }
+        if plates.is_none() || shown.is_some() { self.panel_fallbacks+=1; }
         Some(())
     }
 
-    fn pick_onstage(&mut self, area: u8, last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver, panels: &Panels) -> Option<()> {
-        if self.pending { return None; }
-        // A reset waits one normal settle window for an absent camera. Only absence can use
-        // that escape; when the view returns its original draw-based glide gate applies.
-        let View(s,o,range,vertical)=self.view.unwrap_or(View([1.;2],[0.,-self.ground],range(None),None));
+    fn pick_onstage(&mut self, View(s,o,range,vertical): View, area: u8, last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver, panels: &Panels) -> Option<()> {
         let whole = area == WHOLE;
-        (last.is_some() || self.still >= SETTLE || self.view.is_none() && self.blind_ticks >= SETTLE || whole && vertical.is_some()).then_some(())?;
         let edge = |i: usize, c: f32| (c * CANVAS_HALF[i] - o[i]) / s[i] - c * RADIUS;
         let (mut x0, mut x1, mut top, mut bottom) = if whole {
             let (top, bottom) = match vertical {
@@ -1326,7 +1322,6 @@ impl Run {
                 }
             }
         } else if self.egg.is_none() {
-            if tick && self.still < SETTLE && self.view.is_none() { self.blind_ticks = (self.blind_ticks + 1).min(SETTLE); }
             self.ground = y;
             self.spawn_driven(None, clear, driver);
         }
@@ -1670,7 +1665,6 @@ mod standing_notice_tests {
         let mut run = scored_cpu(4);
         let rows = run.rows;
         assert_eq!(run.plan(rows, Some(11), 0, || TRAINING), Plan::Read);
-        run.want_floors(); // Runtime begins discovery before the first pass; camera alone no longer holds Start.
         assert_eq!(published(&mut run), Some((u16::MAX, "Eggs 0".into())));
         assert_eq!((run.egg_at(), run.view, run.frames, run.age), (None, None, 0, 0));
         assert_eq!(published(&mut run), None, "no unchanged per-frame publication");
@@ -1703,13 +1697,11 @@ mod standing_notice_tests {
             (TWENTY, "Eggs 0/20   0:00.00", 0),
         ] {
             assert_eq!(run.plan([mode, ANY, FAST, CPU, IN_VIEW], Some(11), 0, || TRAINING), Plan::Read);
-            run.want_floors();
             assert_eq!(published(&mut run), Some((u16::MAX, expected.into())));
             assert_eq!((run.egg_at(), run.view, run.frames, run.age), (None, None, initial_clock, 0));
             assert_eq!(published(&mut run), None);
             assert_eq!(run.frames, initial_clock, "no clock before the first target");
             for _ in 0..=SETTLE { run.look(true, || Some(VIEW)); }
-            run.set_floors(&[]);
             let first = published(&mut run);
             assert!(run.egg_at().is_some());
             assert_eq!(run.frames, if mode == TIMED { RUN_FRAMES - 1 } else { 1 });
