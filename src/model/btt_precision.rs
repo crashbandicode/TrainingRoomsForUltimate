@@ -417,13 +417,19 @@ struct SlotContacts {
 #[derive(Clone, Copy)]
 pub enum ContactTarget {
     Disc([f32; 2]),
+    SphereTrail(eggs::Disc),
     Defender { object: u32, slot: u8 },
 }
 
 impl ContactTarget {
+    pub fn practice(disc: eggs::Disc, trail: bool) -> Self {
+        if trail { Self::SphereTrail(disc) } else { Self::Disc(disc.0) }
+    }
+
     fn depth(self, hit: &TraceHit) -> Option<f32> {
         match self {
             Self::Disc(position) => eggs::depth(&hit.pill, position),
+            Self::SphereTrail(disc) => disc.depth(&hit.pill, true),
             // Only the verdict is used for a native receiver. Its own hit handler grades spacing.
             Self::Defender { object, slot } => (object == hit.object && slot == hit.key.slot).then_some(0.0),
         }

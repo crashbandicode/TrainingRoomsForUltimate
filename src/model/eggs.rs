@@ -214,6 +214,26 @@ pub const fn hides_cpu(practice_hide: bool, running: bool, cpu_target: bool, btt
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hit(pub [f32; 3], pub [f32; 3], pub f32, pub f32);
 
+/// Disc at scoring time and, if it already existed, its previous centre.
+#[derive(Clone, Copy, Debug)]
+pub struct Disc(pub [f32; 2], pub Option<[f32; 2]>);
+
+impl Disc {
+    /// A published sphere's second point is its previous centre. A capsule's
+    /// second point is spatial, so target motion never extends its spine.
+    pub fn depth(self, hit: &Hit, sphere_trail: bool) -> Option<f32> {
+        if !sphere_trail { return depth(hit, self.0); }
+        let mut relative = *hit;
+        relative.1 = self.1.map_or(hit.0, |old| [hit.1[0] + (self.0[0] - old[0]), hit.1[1] + (self.0[1] - old[1]), 0.0]);
+        depth(&relative, self.0)
+    }
+
+    pub fn deepest(self, rule: u8, aerial: bool, hits: &[Hit], trails: u32) -> Option<f32> {
+        hits.iter().enumerate().filter(|(_, h)| counts(rule, aerial, h.3))
+            .filter_map(|(i, h)| self.depth(h, trails & (1 << i) != 0)).reduce(f32::max)
+    }
+}
+
 /// Whether a hit of `power` counts under `rule`, `aerial` being whether the fighter is in an aerial.
 pub(crate) fn counts(rule: u8, aerial: bool, power: f32) -> bool {
     [true, aerial, power >= STRONG_DAMAGE][usize::from(rule.min(STRONG))]
@@ -255,13 +275,18 @@ where
     P: FnMut(&Sphere) -> Option<[f32; 3]>,
     D: FnMut(i32) -> f32,
 {
+    placed_pills(spheres, &mut place, |slot, hit| hit.3 = power(slot), out)
+}
+
+pub fn placed_pills(spheres: &[Sphere], mut place: impl FnMut(&Sphere) -> Option<[f32; 3]>, mut finish: impl FnMut(i32, &mut Hit), out: &mut [Hit]) -> usize {
     let first = |s: &&Sphere| s.key >> 24 == KIND_HIT && s.key & 0xff == 0;
     let mut n = 0;
     for s in spheres.iter().filter(first).take(out.len()) {
         let Some(a) = place(s) else { continue };
         let b = spheres.iter().find(|e| e.key == s.key + 1);
         let b = b.and_then(&mut place).unwrap_or(a);
-        out[n] = Hit(a, b, s.scale / SCALE, power((s.key >> 8 & 0xffff) as i32));
+        out[n] = Hit(a, b, s.scale / SCALE, 0.0);
+        finish((s.key >> 8 & 0xffff) as i32, &mut out[n]);
         n += 1;
     }
     n
@@ -1255,10 +1280,21 @@ impl Run {
     }
 
     fn bounce_at(&self) -> Option<Point> {
-        let ([x, y], [v, vx, g], t) = (self.egg?, self.fly, self.age as f32);
+        self.bounce_at_age(self.age)
+    }
+
+    /// An installed bounce has an analytic previous pose. A steered path only
+    /// retains its current centre; use that centre for both target times.
+    pub fn previous_disc(&self) -> Option<Point> {
+        let age = self.age.checked_sub(1)?;
+        self.motion.map(|motion| motion.at).or_else(|| self.bounce_at_age(age))
+    }
+
+    fn bounce_at_age(&self, age: u32) -> Option<Point> {
+        let ([x, y], [v, vx, g], t) = (self.egg?, self.fly, age as f32);
         let up = 2.0 * v / g;
         let (v, t) = [(v * BOUNCE, (t - up).min(up * BOUNCE)), (v, t)][usize::from(t <= up)];
-        let flown = (self.age as f32).min(up * (1.0 + BOUNCE));
+        let flown = (age as f32).min(up * (1.0 + BOUNCE));
         Some([x + vx * flown, y + (v * t - g * t * t / 2.0).max(0.0)])
     }
 

@@ -1326,6 +1326,12 @@ impl Btt {
         self.sampled_position(slot, true)
     }
 
+    /// Capture before the keeper commits the next pose. On attempt frame zero
+    /// there is no preceding scored target, including immediately after Retry.
+    pub fn previous_disc(&self, slot: usize) -> Option<[f32; 2]> {
+        (self.phase == Phase::Running && self.frames != 0 && slot < self.n).then(|| self.target_position(slot))
+    }
+
     fn sampled_position(&self, slot: usize, next: bool) -> [f32; 2] {
         let anchor = self.at[slot];
         if let Some(tick) = self.preview_tick() {

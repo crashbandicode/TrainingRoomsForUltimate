@@ -68,7 +68,7 @@ def main():
         "pub(crate) fn path_edit_matches(", "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
         "pub(crate) fn adopt_paths(", "fn placed_path_index(", "fn moving_slot(",
         "pub(crate) fn replace_course_rules(", "pub fn set_attempt_signatures(", "pub fn pass_indexed(",
-        "pub fn pass_indexed_with_key(", "pub fn target_position(", "fn sampled_position(", "pub fn target_key(", "pub(crate) const fn is_moving_target_key(",
+        "pub fn pass_indexed_with_key(", "pub fn target_position(", "pub fn previous_disc(", "fn sampled_position(", "pub fn target_key(", "pub(crate) const fn is_moving_target_key(",
     ))
     probe = r"""
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
@@ -100,6 +100,7 @@ struct RuleHandle(u32);
 impl RuleHandle { const ANY: Self = Self(0); }
 const MOVING_KEY_TAG: u64 = 0xff80_0000_0000_0000;
 mod btt {
+    pub(super) use super::MAX;
     pub use super::placing_navigation::PathEntry;
     #[derive(Clone, Copy, Eq, PartialEq)]
     #[repr(u8)]
@@ -293,7 +294,7 @@ STOP_TRACE_PEN_FN
 DISPATCH_FN
 
 #[derive(Clone, Copy)]
-enum Contact { Ordinary, Selected(u32, f32) }
+enum Contact { Ordinary(Option<[f32; 2]>), Selected(u32, f32) }
 #[derive(PartialEq)]
 enum Verdict { Wrong }
 struct TraceHit;
@@ -323,7 +324,7 @@ SCORE_ATTEMPT
 fn score_with_writer_held(b: &mut Btt, id: FixedPath<48>) {
     let score = |b: &mut Btt, contact: bool, slots: &mut Vec<usize>| unsafe {
         score_attempt(b, 0, true, 0, false, (&[], false), |slot, spot, _, kind| {
-            assert!(matches!(kind, Contact::Ordinary));
+            assert!(matches!(kind, Contact::Ordinary(_)));
             slots.push(slot);
             contact.then_some(spot)
         })

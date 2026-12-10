@@ -347,7 +347,7 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
             crate::runtime::diag_log::diagnostic(format_args!("[Eggs] held={held} owners={:#x}", crate::runtime::published::input_owners().bits()));
         }
     }
-    let Some((top, hits, n, aerial, kind)) = p1_read(actor) else {
+    let Some((top, hits, n, aerial, kind, trails)) = p1_read(actor, !run.cpu_target() && !hitbox_choice::egg_rules_needed()) else {
         if tick { run.observation_gap(run.target_id()); } return None;
     };
     let hits = &hits[..if held { 0 } else { n }];
@@ -423,6 +423,8 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     let pass = eggs::Pass { tick, y: top[1], hits, air: aerial, kind };
     let projectiles = hitbox_choice::eggs_projectiles();
     let tracking = progress.as_ref().is_some_and(|p| p.active());
+    let prior = run.previous_disc();
+    let disc = |serial, at| eggs::Disc(at, prior.filter(|_| serial == previous_target));
     let progress_kind = tracking.then(|| natives::module_accessor(0).and_then(|p1| natives::fighter_kind(p1))).flatten();
     let (length, depth) = if hitbox_choice::egg_rules_needed() {
         let generation = EGG_GENERATION.load(Ordering::Acquire);
@@ -449,7 +451,7 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
                 tracker.prepare_egg(generation, serial, rules);
                 // A target created inside this pass did not exist when the preceding sample was taken.
                 let articles = if serial == previous_target { (&post_sim[..count], complete) } else { (&[][..], !projectiles) };
-                tracker.egg_frame(at, &rules.definition, (rule, aerial), Some(position), articles);
+                tracker.egg_frame(at, &rules.definition, (rule, aerial), Some(disc(serial, position)), articles);
                 let contact = tracker.resolve_egg(position);
                 tracker.finish_egg_frame();
                 let (object, depth) = contact?;
@@ -469,8 +471,8 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     } else {
         let mut drive = egg_progress::Driver { tracker: None, rules: None, generation: 0,
             capture: progress.as_deref_mut(), old: None, request: None,
-            contact: &mut |_, _, _, egg| {
-                if let Some(depth) = eggs::deepest(rule, aerial, hits, egg) { return Some((true, Some(depth))); }
+            contact: &mut |_, _, serial, egg| {
+                if let Some(depth) = disc(serial, egg).deepest(rule, aerial, hits, trails) { return Some((true, Some(depth))); }
                 if held {
                     return None;
                 }
@@ -873,7 +875,7 @@ unsafe fn eggs_cpu_diag(run: &eggs::Run, before: u32, at: usize, damage: f32, st
 
 /// What a practice game reads of Player 1: its top joint, its live attack pills and their number, whether it is in an aerial
 /// and its kind.
-pub(crate) type P1 = ([f32; 3], [eggs::Hit; hitbox::SLOTS as usize], usize, bool, i32);
+pub(crate) type P1 = ([f32; 3], [eggs::Hit; hitbox::SLOTS as usize], usize, bool, i32, u32);
 
 /// Native fighter lifetime from the on-init hook, including linked bodies sharing entry 0.
 /// The optional projectile module-accessor row is unnecessary for an existing fighter's own frame.
@@ -900,15 +902,26 @@ impl CollisionFighter {
 
 /// # Safety
 /// `at` is a live fighter's accessor.
-pub(super) unsafe fn p1_read(actor: CollisionFighter) -> Option<P1> {
+pub(super) unsafe fn p1_read(actor: CollisionFighter, discs: bool) -> Option<P1> {
     use crate::model::state::read_while_current;
     let at = actor.accessor;
     let live = || actor.collision_live();
     let top = read_while_current(&live, || natives::joint_position(at, hash40("top"), &[0.0; 3]))?.unwrap_or_default();
-    let (hits, n) = object_hits_for(at, &live);
+    let (mut trails, mut i) = (0, 0);
+    let mut table = None;
+    let (hits, n) = object_hits_with(at, &live, |slot, data, hit| {
+        if discs && data != 0 && live() {
+            if let Some((rows, limit)) = *table.get_or_insert_with(|| trace_table(at)) {
+                if slot < limit && rows.checked_add(slot as usize * 0x130) == Some(data) && trace_fields::object(data) {
+                    if let Some((shape, sphere)) = published_pill(data, hit.3) { *hit = shape; trails |= u32::from(sphere) << i; }
+                }
+            }
+        }
+        i += 1;
+    });
     let aerial = read_while_current(&live, || natives::status_kind(at))? == eggs::ATTACK_AIR;
     let kind = read_while_current(&live, || natives::fighter_kind(at))?.unwrap_or(-1);
-    Some((top, hits, n, aerial, kind))
+    Some((top, hits, n, aerial, kind, trails))
 }
 
 mod collision_attacks {
@@ -937,16 +950,21 @@ unsafe fn collision_joint(at: usize, joint: u64, offset: &[f32; 3], live: &dyn F
 }
 
 pub(super) unsafe fn object_hits_for(at: usize, live: &dyn Fn() -> bool) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
+    object_hits_with(at, live, |_, _, _| {})
+}
+
+unsafe fn object_hits_with(at: usize, live: &dyn Fn() -> bool, mut placed: impl FnMut(i32, usize, &mut eggs::Hit)) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
     let (mut wants, mut len) = ([Sphere::NONE; 2 * hitbox::SLOTS as usize], 0);
     let mut reader = collision_attacks::CollisionReader { attacks: GameAttacks(at), live };
     hitbox::want_hitboxes(&mut reader, &mut wants, &mut len);
     let mut hits = [eggs::Hit::default(); hitbox::SLOTS as usize];
     let place = |s: &Sphere| collision_joint(at, s.joint, &s.pos, live);
-    let power = |slot| {
+    let finish = |slot, hit: &mut eggs::Hit| {
         let data = reader.data(slot);
-        if data == 0 { 0.0 } else { reader.read_f32(data + layout::POWER) }
+        hit.3 = if data == 0 { 0.0 } else { reader.read_f32(data + layout::POWER) };
+        placed(slot, data, hit);
     };
-    let n = eggs::pills(&wants[..len], place, power, &mut hits);
+    let n = eggs::placed_pills(&wants[..len], place, finish, &mut hits);
     (hits, if live() { n } else { 0 })
 }
 
@@ -1048,6 +1066,21 @@ unsafe fn trace_pill_for(at: usize, data: usize, live: &dyn Fn() -> bool) -> Opt
     (radius.is_finite() && radius > 0.0 && damage.is_finite()).then_some(eggs::Hit(a, b, radius, damage))
 }
 
+/// Published normal fighter collision shape (13.0.5 AttackModule phase 4).
+/// The same record supplies both endpoints and effective radius; no pointer survives this pass.
+unsafe fn published_pill(data: usize, damage: f32) -> Option<(eggs::Hit, bool)> {
+    if trace_fields::read::<u32>(data, 0x108)? != 2 { return None; }
+    let shape = trace_fields::child(data, 0x100)?;
+    let kind: u32 = trace_fields::read(shape, 0x80)?;
+    if !matches!(kind, 0 | 2) || trace_fields::read::<u8>(shape, 0x84)? == 0 { return None; }
+    let a: [f32; 2] = trace_fields::read(shape, 0x90)?;
+    let delta: [f32; 2] = trace_fields::read(shape, 0xb0)?;
+    let r: f32 = trace_fields::read(shape, 0xa0)?;
+    let b = [a[0] + delta[0], a[1] + delta[1], 0.0];
+    (r > 0.0 && r.is_finite() && a.into_iter().chain(b).all(f32::is_finite))
+        .then_some((eggs::Hit([a[0], a[1], 0.0], b, r, damage), kind == 0))
+}
+
 /// New nested weapons use the validated slot count for unrestricted courses as well.
 pub(super) unsafe fn guarded_object_hits(at: usize, current: &dyn Fn() -> bool) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
     let (mut hits, mut n) = ([eggs::Hit::default(); hitbox::SLOTS as usize], 0);
@@ -1079,10 +1112,10 @@ unsafe fn prune_trace_writes(writes: &mut Writes) {
 }
 
 unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f32)) -> bool {
-    trace_object_for(at, body, &|| true, visit)
+    trace_object_for(at, body, &|| true, &mut |hit, _| visit(hit, hit.motion_frame))
 }
 
-unsafe fn trace_object_for(at: usize, body: bool, current: &dyn Fn() -> bool, visit: &mut dyn FnMut(TraceHit, f32)) -> bool {
+unsafe fn trace_object_for(at: usize, body: bool, current: &dyn Fn() -> bool, visit: &mut dyn FnMut(TraceHit, usize)) -> bool {
     if !current() { return false; }
     let Some(source) = trace_source(at) else { return false; };
     let live = || current() && source.epoch == trace_receipt_epoch()
@@ -1127,7 +1160,7 @@ unsafe fn trace_object_for(at: usize, body: bool, current: &dyn Fn() -> bool, vi
             })
         })();
         if let Some(hit) = result {
-            visit(hit, frame);
+            visit(hit, data);
         } else {
             complete = false;
         }
@@ -1136,21 +1169,27 @@ unsafe fn trace_object_for(at: usize, body: bool, current: &dyn Fn() -> bool, vi
 }
 
 /// Current fighter geometry stays on the normal gameplay pass.
-pub(super) unsafe fn visit_btt_body_hits(owner: usize, mut visit: impl FnMut(TraceHit)) -> bool {
+pub(super) unsafe fn visit_btt_body_hits(owner: usize, disc: bool, mut visit: impl FnMut(TraceHit, bool)) -> bool {
     if !trace_needed() || natives::module_accessor(0) != Some(owner) { return false; }
-    trace_object(owner, true, &mut |hit, _| visit(hit))
+    trace_object_for(owner, true, &|| true, &mut |mut hit, data| {
+        let published = disc.then(|| published_pill(data, hit.pill.3)).flatten();
+        let (pill, trail) = published.unwrap_or((hit.pill, false));
+        hit.pill = pill;
+        visit(hit, trail);
+    })
 }
 
 unsafe fn visit_trace_slots(owner: usize, include_body: bool, current: &dyn Fn() -> bool, mut visit: impl FnMut(TraceHit, f32)) -> (bool, bool) {
     if !(trace_needed() || projectile_receipts_needed()) || !current() || natives::module_accessor(0) != Some(owner) || !current() {
         return (false, false);
     }
-    let body_complete = !include_body || trace_object_for(owner, true, current, &mut visit);
+    let mut sample = |hit: TraceHit, _| visit(hit, hit.motion_frame);
+    let body_complete = !include_body || trace_object_for(owner, true, current, &mut sample);
     if !current() { return (false, false); }
     let mut projectile_complete = true;
     let walk = super::btt_projectiles::visit_articles(owner, true, true, current, &mut |_, at, article_live| {
         if !current() { return true; }
-        projectile_complete &= trace_object_for(at, false, article_live, &mut visit);
+        projectile_complete &= trace_object_for(at, false, article_live, &mut sample);
         !current()
     });
     (body_complete, projectile_complete && walk.is_some())
