@@ -561,6 +561,9 @@ fn trend_text_counts_visible_sessions_and_names_the_baseline() {
     for (count, expected_axes, expected_summary) in [
         (0, "No matching Accuracy samples", ""),
         (1, "Sessions shown: 1 · higher is better", "Best 33.3%   Latest 33.3%   Median 33.3% (first 1)"),
+        (4, "Sessions shown: 4 · higher is better", "Best 33.3%   Latest 16.7%   Median 22.5% (first 4)"),
+        (5, "Sessions shown: 5 · higher is better", "Best 33.3%   Latest 14.3%   Median 20.0% (first 5)"),
+        (20, "Sessions shown: 20 · higher is better", "Best 33.3%   Latest 4.5%   Median 20.0% (first 5)"),
         (21, "Sessions shown: 20 · higher is better", "Best 33.3%   Latest 4.3%   Median 20.0% (first 5)"),
     ] {
         let mut history = Trend::new(filter);
