@@ -113,6 +113,11 @@ pub const DRIFT: f32 = 10.0;
 pub type Floor = [[f32; 2]; 2];
 pub const FLOORS: usize = 24;
 const ON_FLOOR_CHANCE: f32 = 0.25;
+fn floor_ticket(word: u32, count: usize) -> (usize, f32) {
+    let scaled = word * count as u32; // 24 bits times at most FLOORS (24).
+    ((scaled >> 24) as usize, (scaled & 0xff_ffff) as f32 / 16_777_216.)
+}
+fn above_floor(y: f32, on: f32) -> bool { y > on + RADIUS }
 pub const REACH: f32 = 25.0;
 /// A new target keeps this far from Player 1's body centre (`BODY` above its `top` joint): never inside P1.
 pub const P1_GAP: f32 = 16.0;
@@ -1044,15 +1049,13 @@ impl Run {
             }
             return self.take_place(places,driver,top,prefer);
         }
-        let mut random = || {
-            self.rng = 1_013_904_223u32.wrapping_add(self.rng.wrapping_mul(1_664_525));
-            (self.rng >> 8) as f32 / (1u32 << 24) as f32
-        };
+        let mut word = || self.next_random() >> 8;
+        let unit = |w: u32| w as f32 / 16_777_216.;
         let count = widths.iter().filter(|w| **w > 0.).count();
         let mut pick = || {
-            let draw = random() * count as f32;
-            let g = widths.iter().enumerate().filter(|(_,w)| **w > 0.).nth(draw as usize).map_or(0, |(i,_)| i);
-            let mut u = draw.fract() * widths[g];
+            let (group, fraction) = floor_ticket(word(), count);
+            let g = widths.iter().enumerate().filter(|(_,w)| **w > 0.).nth(group).map_or(0, |(i,_)| i);
+            let mut u = fraction * widths[g];
             let mut index = 0;
             for (i, &([lo,hi],_)) in spans.iter().enumerate().filter(|(i,_)| usize::from(groups[*i]) == g) {
                 index = i;
@@ -1064,8 +1067,8 @@ impl Run {
             let on = floor_at([a, b], x);
             // Keep the disc a radius under the screen's top (its launch is lowered to fit below).
             let room = (top - on - 2.0 * RADIUS).max(0.0);
-            let air = if room < 2.0 * RADIUS || random() < ON_FLOOR_CHANCE { 0.0 } else { random() * REACH.min(room) };
-            ([x, on + RADIUS + air], air > 0.0, (2.0 * random() - 1.0) * DRIFT_SPEED * speed, index)
+            let air = if room < 2.0 * RADIUS || unit(word()) < ON_FLOOR_CHANCE { 0.0 } else { unit(word()) * REACH.min(room) };
+            ([x, on + RADIUS + air], air > 0.0, (2.0 * unit(word()) - 1.0) * DRIFT_SPEED * speed, index)
         };
         let dist = |p: [f32; 2], q: [f32; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
         let short = |disc: [f32; 2]| {
@@ -1075,7 +1078,7 @@ impl Run {
         let (disc, perch, vx, index) = (0..32)
             .map(|_| pick())
             .min_by(|p, q| fit(spans[q.3].1).is_some().cmp(&fit(spans[p.3].1).is_some()).then_with(|| short(p.0).total_cmp(&short(q.0))))?;
-        *spread = Some((groups[index], perch));
+        *spread = Some((groups[index], above_floor(disc[1], floor_at(spans[index].1,disc[0]))));
         let motion = if let Some((path, _)) = flown {
             let right = if matches!(path, Path::Missile) {
                 self.p1[0] >= disc[0]

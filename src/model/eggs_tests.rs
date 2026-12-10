@@ -411,6 +411,8 @@ fn random_spread_on_connected_floors() {
 }
 
 fn random_spread_draw_budget() {
+    assert_eq!(floor_ticket(13_981_013,6),(4,16_777_214./16_777_216.));
+    assert_eq!(floor_ticket(13_981_014,6),(5,4./16_777_216.));
     for low in [true,false] {
         let mut run=started_with_area(FREE,ANY,NORMAL,DISC,WHOLE,7,View(FIXED.0,FIXED.1,FIXED.2,Some([-50.,if low {12.} else {100.}])));
         run.set_floors(&STAGE[..1]); run.sense([200.,0.]);
@@ -975,8 +977,9 @@ fn eggs_restart_waits_for_camera() {
 
 #[test]
 fn reset_birth_replays_baseline_draws_and_coordinates() {
-    // e45c21ed9: (keeper tick after reset, installed centre's f32 bits).
-    for (case, tick, xy) in [(0,11,[3247232664,1082130432]), (1,23,[3256085451,1082130432]), (2,26,[1111267527,1085939116])] {
+    // Independent seed-13 replay, 32 tries over [-34,34], [-50,4], [-4,50]; headroom 15.
+    // First zero-shortfall proposal wins at indices 0, 0 and 3. Reset timing is unchanged.
+    for (case, tick, xy) in [(0,11,[3247232664,1097661016]), (1,23,[3256085451,1097661016]), (2,26,[1095660576,1100283873])] {
         let mut run = Run::IDLE;
         run.start([FREE,ANY,NORMAL,DISC,IN_VIEW], 7);
         if case != 2 { settle(&mut run, RESET_CENTRE); }
@@ -990,7 +993,7 @@ fn reset_birth_replays_baseline_draws_and_coordinates() {
             pass(&mut run, &[], false);
             assert_eq!(run.egg.map(|p| p.map(f32::to_bits)), (t==tick).then_some(xy), "case {case}, tick {t}");
         }
-        assert_eq!(run.rng, 4223647382);
+        assert_eq!(run.rng, 624255305);
     }
 }
 /// V2.1: with Hide CPU On the CPU cannot be the target: Hide CPU wins and the disc is used (SPEC V2.6 row 38).

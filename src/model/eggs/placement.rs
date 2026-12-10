@@ -7,11 +7,11 @@ use crate::model::egg_progress::{cell_of, CELLS};
 #[derive(Clone, Copy)]
 pub(super) struct Birth { pub disc: Point, pub motion: Option<Motion>, pub perch: bool, pub vx: f32 }
 
-pub(super) struct Places([Option<(Birth, f32, u32)>; CELLS]);
+pub(super) struct Places([Option<(Birth, f32, u64)>; CELLS]);
 
 impl Places {
     pub fn new() -> Self { Self([None; CELLS]) }
-    pub fn offer(&mut self, i: usize, p: Birth, penalty: f32, tie: u32) {
+    pub fn offer(&mut self, i: usize, p: Birth, penalty: f32, tie: u64) {
         if self.0[i].is_none_or(|(_, s, t)| penalty < s || penalty == s && tie > t) {
             self.0[i] = Some((p, penalty, tie));
         }
@@ -197,16 +197,21 @@ impl Onstage<'_> {
                             let vx = (2.0 * unit(rng) - 1.0) * DRIFT_SPEED * SPEEDS[usize::from(self.speed)];
                             let birth = Birth { disc, motion, perch: motion.is_some() || disc[1] > bottom, vx };
                             if panels.covers(birth,self.top,self.speed,self.body) { continue; }
-                            let same = preferred(j,disc[1] > bottom);
-                            if same && !matched { *places = Places::new(); matched = true; }
-                            let tie = next(rng);
-                            if same == matched { places.offer(i, birth, short, tie); }
-                            if short == 0.0 { break; }
+                            let same = preferred(j,above_floor(disc[1],h));
+                            matched |= same;
+                            places.offer(i, birth, short, (u64::from(same)<<32) | u64::from(next(rng)));
+                            if short == 0.0 && (same || !preferred(j,air)) { break; }
                         }
                     }
                     });
                 }
             }
+        }
+        // A match only breaks a spacing tie, both inside one cell and between cells.
+        if matched {
+            let rank = |(_,s,t): (Birth,f32,u64)| (s,t <= u64::from(u32::MAX));
+            let best = places.0.iter().flatten().copied().map(rank).reduce(|a,b| if a < b {a} else {b});
+            for p in &mut places.0 { if p.is_some() && p.map(rank) != best { *p=None; } }
         }
     }
 }
@@ -389,6 +394,44 @@ mod tests {
             assert!(run.egg_at().is_some()); assert_eq!(run.panel_fallbacks,1);
             drop(busy); draw([None;8]); assert_eq!(slot.for_owner(owner),Some([None;8]));
         }
+    }
+
+    #[test]
+    fn panel_preference_yields_to_spacing_and_checks_the_air_corner() {
+        let geometry = |spans,body| Onstage { spans, grid:[[-60.,4.],[180.,129.]], top:140., last:None, body,
+            spacing:0., lift:0., path:None, speed:NORMAL };
+        let gap_spans = [([-30.,30.],[[-40.,0.],[40.,0.]])];
+        let corner_spans = [([0.,10.],[[-10.,0.],[20.,0.]])];
+        let mut sides = [None;8]; sides[0]=Some([-960.,-2000.,-144.,2000.]); sides[1]=Some([144.,-2000.,960.,2000.]);
+        let mut right = [None;8]; right[0]=Some([164.,-2000.,960.,2000.]);
+        let (gap,corner)=(Panels::projected(camera(0.),&sides),Panels::projected(camera(0.),&right));
+        let (mut zero,mut rescued)=(0,0);
+        for seed in 0..128 {
+            let pick = |geo: Onstage<'_>, panels: &Panels, want: Option<bool>| {
+                let mut places=Places::new(); let mut rng=seed;
+                geo.populate(&mut places, |_|None, &mut rng, panels, |_,air| Some(air)==want);
+                places.0.into_iter().flatten().next()
+            };
+            if pick(geometry(&gap_spans,[0.,8.]),&gap,None).is_some_and(|p|p.1==0.) {
+                let (birth,short,_) = pick(geometry(&gap_spans,[0.,8.]),&gap,Some(false)).unwrap();
+                assert_eq!(short,0.); assert!(birth.disc[1]>4.); zero+=1;
+            }
+            let (air,_,_) = pick(geometry(&corner_spans,[-100.,8.]),&corner,Some(true)).unwrap();
+            assert!(air.disc[1]>4. && !corner.covers(air,140.,NORMAL,[-100.,8.]));
+            if air.disc==[0.,29.] && pick(geometry(&corner_spans,[-100.,8.]),&corner,None).is_some_and(|p|p.0.disc[1]==4.) { rescued+=1; }
+        }
+        assert!(zero>0 && rescued>0,"spaced alternatives {zero}, rescued corners {rescued}");
+    }
+
+    #[test]
+    fn positive_rise_rounded_to_the_floor_requests_a_ground_substitute() {
+        let mut run=Run::IDLE; run.start([FREE,ANY,NORMAL,DISC,WHOLE],1_859_987_305);
+        run.set_floors(&[[[-50.,54.],[50.,54.]]]); run.sense([200.,0.]);
+        let mut spread=None;
+        let (birth,_,_)=run.pick_onstage((View([10.;2],[0.;2],[-80.,80.],Some([-50.,130.])),WHOLE),None,NO_HULL,
+            &mut Ordinary(&mut |_,_|None),&Panels::EMPTY,(None,&mut spread)).unwrap();
+        // Third LCG word is 262: positive height 25/2^24 rounds away from centre 58.
+        assert!(birth.perch); assert_eq!(birth.disc[1],58.); assert_eq!(spread,Some((0,false)));
     }
 
     #[test]

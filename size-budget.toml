@@ -3730,3 +3730,11 @@ ceiling = 251090
 date = "2026-12-10"
 reason = "Random target placement groups collision segments, samples connected floors equally, and prefers the admitted floor and air class behind panels. Changed-file rustfmt-sloc4: +59 product, +0 counted test vs 627d0e1fc."
 approved_by = "tr-primary-4, 2026-12-10 15:16:00Z and 15:18:39Z (exact measured count)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 251116
+date = "2026-12-10"
+reason = "Exact floor-word split and spacing-first panel preference within and across existing cells. Measured +85 product and +0 counted tests vs 627d0e1fc (+26 product vs 398882be8)."
+approved_by = "tr-primary-4, 2026-12-10 15:16:00Z and 15:40:12Z (exact count; small preference repair only)"
