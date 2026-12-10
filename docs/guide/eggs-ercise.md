@@ -83,28 +83,46 @@ Choose **Quiz** under **Hit rule**.
 
 ## Track one hitbox over several sessions
 
-Changing the move data or picking a different occurrence of its hitbox starts a new series; renaming it does not.
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e27438bf9a57a23022a78434cbfce589be5669fe" autoplay muted loop playsinline controls></video>
+
+*Six Jab sessions · 2026-12-10 · 1af98c15.* [Clip](../media/057-eggs-progress.mp4)
+
+Changing moves or hitbox occurrences starts a series; renaming preserves it.
 
 | Action | Result |
 |---|---|
 | Session → Track progress → Start | Tracks local P1 in Training or Lobby Practice. |
 | Finish or Stop | Saves completed targets; reset restarts, leaving discards unfinished work. |
 | Progress (even when tracking is off) | Up/Down fighter, L/R hitbox, Y rule, X view, B back. |
-| Bars | Last 20 session medians, oldest first. Best spans all; baseline uses up to five. |
-| Speed ↓ | Frames to contact, excluding recovery; expiries take the full lifetime. |
+| Bars | Last 20 medians, oldest first; best overall, baseline from the first five or fewer. |
+| Speed ↓ | Contact frames exclude recovery; expiry uses full lifetime. |
 | Accuracy ↑ | Valid ÷ all contacts; requires counters and a nonzero denominator. |
 | Separate grades | Selected credits the winner; Quiz the request; empty requirements use Any. |
 
 ## Practise weaker spawn cells
 
-Medium uses the limits in adaptive.json; Low and High set the upper limit to 2x and 5x for the run.
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7a571e268b150fdd5468aaee58ded5ab10dda88e" autoplay muted loop playsinline controls></video>
+
+*Adaptive strength: High · 2026-12-10 · 9ef9117f.* [Clip](../media/057-eggs-adaptive.mp4)
+
+| First 60 births in this round | Left | Middle | Right |
+|---|---:|---:|---:|
+| High | 7 | 7 | 5 |
+| Mid | 2 | 4 | 10 |
+| Low | 17 | 2 | 6 |
+
+Automatic share: Medium uses file limits; Low caps at 2× even, High at 5×.
 
 | Setting | Result |
 |---|---|
-| Target flight → Spawn area → Adaptive | With tracking on, weaker and rarely sampled reachable cells get more turns. |
-| Adapt to | Speed, or Accuracy with counters enabled. Adaptive has its own Session best. |
+| Target flight → Spawn area → Adaptive | Tracking favours weak or rarely sampled reachable cells. |
+| Adapt to | Speed or counted Accuracy; separate Adaptive best. |
 | Adaptive strength | Low, Medium (default), High. |
-| Automatic placement | Targets avoid shown panels unless no clear spot is found. |
-| Moving camera | A live target can drift under a panel; its path stays unchanged. |
-| Cell map | Moving average at birth; dash means no sample. Offstage adds two cells. |
+| Automatic placement | Automatic births use clear space when available. |
+| Moving camera | Camera motion can carry a live target under a panel. |
+| Cell map | Birth average; dash means unsampled. Two extra cells offstage. |
 | [Progress files](eggs-progress-files.md) | Graph the CSV or edit weights between runs. |
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a9ced438868c6a24a8835105a199dc8e34abb237" autoplay muted loop playsinline controls></video>
+
+*Clear of both panels · 2026-12-10 · 9ef9117f.* [Clip](../media/057-eggs-panels.mp4)

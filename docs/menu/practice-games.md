@@ -11,32 +11,32 @@ On Fighters & Stages, A opens game settings.
 
 ### Game settings
 
-Medium uses the limits in adaptive.json; Low and High set the upper limit to 2x and 5x for the run.
+Automatic share: Medium uses file limits; Low caps at 2× even, High at 5×.
 
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
-| Start, Stop | | Start closes; Stop stays open. [Hit](../media/tut-eggs-hit.mp4) |
+| Start, Stop | | Start closes; Stop stays. [Hit](../media/tut-eggs-hit.mp4) |
 | Session | **1 minute**, 10 targets, 20 targets, Free practice | Goal or time limit. |
 | Session → Track progress | **Off**, On | Save completed targets at Finish/Stop. [Trend](../guide/eggs-ercise.md#track-one-hitbox-over-several-sessions) |
 | Breaks on | **Any attack**, Aerials, Hits of 12%+ | Filters attacks. |
 | Hitboxes ▸ |  | [Choose the move parts that count](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
-| Hit rule | **Any selected**, Quiz, Any hit | Quiz requests one part; Any keeps choices. |
-| Pin name above P1 | **Off**, On | Moves Quiz cue. |
+| Hit rule | **Any selected**, Quiz, Any hit | Quiz requests one; Any keeps choices. |
+| Pin name above P1 | **Off**, On | Moves cue. |
 | Quiz draw | **Any, repeats allowed**, No repeats, Keep until hit | Quiz only. |
 | Target flight ▸ | Target and speed | Off stage reveals Off-stage zone. |
 | Run settings ▸ | | Hit streak, CPU visibility. |
-| Progress | Up/Down fighter, L/R hitbox, X view, Y rule, B back | Last 20 session medians and cell map, even with tracking off. |
+| Progress | Up/Down fighter; L/R hitbox; X view; Y rule; B back | Last 20 medians and cell map.  <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e27438bf9a57a23022a78434cbfce589be5669fe" autoplay muted loop playsinline controls></video> *Six Jab sessions · 2026-12-10 · 1af98c15.* [Clip](../media/057-eggs-progress.mp4) |
 
 | Group setting | Values (default bold) | Use |
 | --- | --- | --- |
 | Target | **Disc**, CPU | [Hide CPU](cpu.md#hide-cpu) substitutes a disc. |
 | Target speed | **Normal**, Slow, Fast | 1×, ½×, 1½×. |
-| Spawn area | **In view**, Whole stage, Off stage | Permitted areas. |
-| Spawn area → Adaptive | **Off**, On | Favour weaker [cells](../guide/eggs-ercise.md#practise-weaker-spawn-cells); needs tracking. |
+| Spawn area | **In view**, Whole stage, Off stage |  <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a9ced438868c6a24a8835105a199dc8e34abb237" autoplay muted loop playsinline controls></video> *Clear of both panels · 2026-12-10 · 9ef9117f.* [Clip](../media/057-eggs-panels.mp4) |
+| Spawn area → Adaptive | **Off**, On | Favour weak [cells](../guide/eggs-ercise.md#practise-weaker-spawn-cells) with tracking.  <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7a571e268b150fdd5468aaee58ded5ab10dda88e" autoplay muted loop playsinline controls></video> *Adaptive strength: High · 2026-12-10 · 9ef9117f.* [Clip](../media/057-eggs-adaptive.mp4) |
 | Adapt to | **Speed**, Accuracy | Accuracy requires counters. |
 | Adaptive strength | Low, **Medium**, High | Automatic share limit. |
-| Off-stage zone… | Zone editor | Sets off-stage bounds. |
-| Moving paths | Axe, Galaxian, Boomerang, Homing Missile, **Pop up** | Equal chance per checked path. |
+| Off-stage zone… | Zone editor | Sets bounds. |
+| Moving paths | Axe, Galaxian, Boomerang, Homing Missile, **Pop up** | Equal chances. |
 | Target expiry | **Off**, 1–10 seconds | Replaces unhit targets. |
 | Hit streak | **Off**, On | Streak and session best. Whiffs reset. |
 | CPU during a game | **Hide**, Show | Except CPU targets. |
@@ -55,7 +55,7 @@ Medium uses the limits in adaptive.json; Low and High set the upper limit to 2x 
 | Place targets | [Placement, snap, removal, edge arrow](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
 | Paths ▸ | [Path controls](#paths) |
 | Hitboxes ▸ | [Hitbox controls](#hitboxes) |
-| Saved layouts | Current stage. Five most recently used first. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/de5b129268c6155a4b85229cbc9cfb9b91e4a40e" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
+| Saved layouts | Stage’s five most recent. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/de5b129268c6155a4b85229cbc9cfb9b91e4a40e" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
 | Run settings ▸ | [Run controls](#run-settings) |
 
 ### Paths
@@ -68,7 +68,7 @@ Medium uses the limits in adaptive.json; Low and High set the upper limit to 2x 
 
 ### Hitboxes
 
-Eggs keeps **Hit rule** on its first screen.
+Eggs: **Hit rule** on first screen.
 
 | Row | Use |
 | --- | --- |
@@ -89,7 +89,7 @@ Eggs keeps **Hit rule** on its first screen.
 | Hit streak | **Off**, On. Shows streak and session best. Whiffs reset. |
 | CPU during a game | **Hide**, Show. Shares the [Eggs-ercise setting](#eggs-ercise). |
 
-Loading restores the saved binding when available, otherwise keeping yours.
+Loading restores a saved binding if available.
 
 ### Course rules
 
