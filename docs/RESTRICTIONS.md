@@ -23,6 +23,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 
 | ID | Message | Why | Approved |
 | --- | --- | --- | --- |
+| `eggs-adaptive-unreadable` | Cannot read adaptive.json; using even shares | Preserve the unreadable file. Play continues and the run still saves to CSV. | tr-primary-4, 2026-12-09 19:31:39Z |
 | `trap-stage-time` | Time allowed on stage | Names the existing Fail after timer; its three choices and scoring are unchanged. | Practice menus 1A, 2026-12-07 |
 | `native-request-owner` | Stage mode unavailable, saved Mii install retired, or waiting card unavailable | A pending native operation requires its issuing mode and live owner at the write. A changed owner or mode ends that operation. | tr-primary-4, 2026-12-06 00:12:11Z session-gate design and 07:50:36Z actuator ruling |
 | `record-place-practice` | `Stop the practice game to place fighters` | A running practice game owns the fighters, so placement does not open over it. | Operator record-placement design, R1 handoff |

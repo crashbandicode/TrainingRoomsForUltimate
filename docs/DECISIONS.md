@@ -7027,4 +7027,10 @@ Closing Review puts P1 back where the hold found it, not where the cursor stoppe
 
 The operator booted the published v0.5.5 file on the Nintendo Switch. The same file, unchanged, is now the stable release, and the docs link to it. Known limits stay on its release page.
 
+## Eggs-ercise progress (2026-12-09)
+
+Progress is an opt-in Session setting in Training and Lobby Practice. Grade local P1 kind, effective hit rule and the saved canonical trace selection; neither a display number nor a nickname identifies the hitbox. Any, Selected and Quiz stay separate. Speed includes full-lifetime expiries; Precision/Accuracy samples require enabled counters and a contact. The last 20 eligible session medians, the best across all sessions and the median of the first five use the same filter.
+
+Adaptive changes the existing birth placement, not the selected geography. Its eleven possible cells use the fitted birth point and the same per-hitbox moving averages as the map. Quiz reserves its choice before placement; Selected mixes enabled choices and credits the winner. Manual weights take precedence. Adaptive Session bests are separate. See [the file contract](guide/eggs-progress-files.md) for the editable defaults and failure behavior. Explicit Start loads weights and date; reset reuses them without file access. Two recycled batches hand completed ends to the existing INI writer in order.
+
 {% endraw %}
