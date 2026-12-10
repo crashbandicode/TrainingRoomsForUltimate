@@ -2,7 +2,7 @@
 
 Make a macro and three practice-game set-ups from one match.
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/979df3f9ea335c6c026fcd42d56d5cea9d706957" muted playsinline controls preload="metadata"></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/979df3f9ea335c6c026fcd42d56d5cea9d706957" muted playsinline controls preload="metadata"></video>
 
 *Match → Replay window (hard cut), 263 s. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-to-replay-window.mp4)
 
@@ -27,7 +27,7 @@ Make a macro and three practice-game set-ups from one match.
 
 ## Make a macro from the match
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cd44cc1f9e59240ccccd3154e38b8059f385d195" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cd44cc1f9e59240ccccd3154e38b8059f385d195" autoplay muted loop playsinline controls></video>
 
 *Keep Mario, set In and Out, save. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-make-macro.mp4)
 
@@ -42,7 +42,7 @@ Make a macro and three practice-game set-ups from one match.
 
 ## Preview it
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/dc21aedafe3eaa3bb322576593041e66f6750249" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/dc21aedafe3eaa3bb322576593041e66f6750249" autoplay muted loop playsinline controls></video>
 
 *Crop the saved macro; X previews it. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-preview.mp4)
 
@@ -55,7 +55,7 @@ Make a macro and three practice-game set-ups from one match.
 
 ## Watch the preview
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2d6ea0bfaa4180977dadd2391dbd39fc8cf22051" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2d6ea0bfaa4180977dadd2391dbd39fc8cf22051" autoplay muted loop playsinline controls></video>
 
 *Play chord: Replay P1 on Player 1. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-preview-direct.mp4)
 
@@ -68,7 +68,7 @@ Make a macro and three practice-game set-ups from one match.
 
 ## Make a Ledge Trap scenario
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d2006d7e4780dcee3ac5eff6d1e8de0fddf8b40b" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d2006d7e4780dcee3ac5eff6d1e8de0fddf8b40b" autoplay muted loop playsinline controls></video>
 
 *Ledge trap mark → save → Load → Start. rc.17, 2026-12-01.* [Open the clip](../media/tut-p3-ledge-trap.mp4)
 
@@ -90,7 +90,7 @@ Before each scenario, close Crop or stop the practice game, then reopen the matc
 
 ## Make an edge-guard scenario
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8f7ddabef46a1349c0e0305ebd11f0557156ae9a" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8f7ddabef46a1349c0e0305ebd11f0557156ae9a" autoplay muted loop playsinline controls></video>
 
 *Off stage mark → Guard the Edge → Start. rc.17, 2026-12-01.* [Open the clip](../media/tut-p3-guard-edge.mp4)
 
@@ -103,7 +103,7 @@ Before each scenario, close Crop or stop the practice game, then reopen the matc
 
 ## Make a juggle scenario
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/34c544cc9100773c469f0edb3d516b98839c1bd6" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/34c544cc9100773c469f0edb3d516b98839c1bd6" autoplay muted loop playsinline controls></video>
 
 *Juggle mark → Juggler → Start: Hits 1. rc.17, 2026-12-01.* [Open the clip](../media/tut-p3-juggler.mp4)
 

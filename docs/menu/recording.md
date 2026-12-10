@@ -18,7 +18,7 @@ Open the library during practice with your [Recording pop-up chord](display-and-
 
 ## Save states & Macros
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d453edf50f07ca8179086134451c81dedd5b2cec" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d453edf50f07ca8179086134451c81dedd5b2cec" autoplay muted loop playsinline controls></video>
 
 *P1 left, CPU right: record, then play. rc.17, 2026-12-01.* [Open the clip](../media/tut-record-play-p1-cpu.mp4)
 
@@ -33,16 +33,16 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 | Momentum | **Keep recorded speed**, Start at rest | Speed at the first input; shows on airborne starts. [Clip](../media/tut-macro-momentum.mp4) *rc.17, 2026-12-01* |
 | Offset | Only on macros with an old offset | A clears the offset from the start position. |
 | Set active | On, Off | On: this view's Play chord plays it. [Clip](../media/tut-macro-set-active.mp4) *rc.17, 2026-12-01* |
-| <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | A CPU on this slot plays it (600 frames maximum). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ab8a4b878efc7e0ec1c478d341363c496595aef8" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-playback-slot.mp4) *rc.17, 2026-12-01* |
-| Trim | Start, End, Both, Off | Playback skips neutral frames at those ends; inputs stay unchanged. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/23b19cf5639b48ec3a5b9d0ca21be625cf2768c2" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-trim.mp4) *rc.17, 2026-12-01* |
+| <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | A CPU on this slot plays it (600 frames maximum). <video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ab8a4b878efc7e0ec1c478d341363c496595aef8" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-playback-slot.mp4) *rc.17, 2026-12-01* |
+| Trim | Start, End, Both, Off | Playback skips neutral frames at those ends; inputs stay unchanged. <video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/23b19cf5639b48ec3a5b9d0ca21be625cf2768c2" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-trim.mp4) *rc.17, 2026-12-01* |
 | Crop | Opens the clip editor | Saves a shorter copy; the original stays ([Crop](../guide/recording.md#crop)). [Clip](../media/tut-macro-crop.mp4) *rc.17, 2026-12-01* |
 | Make combo | Plays once on Player 1 | [What the take can save](../guide/recording.md#practise-a-combo-or-input-drill). [Clip](../media/tut-macro-make-combo.mp4) *rc.17, 2026-12-01* |
 | + New chain, Edit chain | Opens the numbered picker | [Put macros in playback order](../guide/recording.md#chains). |
-| Duplicate, Rename, Delete | | Delete removes the file without asking. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a1ceecd505819565c610fa1fc8e6ae00aadadd08" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc13-save-duplicate-delete.mp4) [Rename](../media/tut-macro-rename.mp4) [Delete](../media/tut-macro-delete.mp4) *rc.17, 2026-12-01* |
+| Duplicate, Rename, Delete | | Delete removes the file without asking. <video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a1ceecd505819565c610fa1fc8e6ae00aadadd08" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc13-save-duplicate-delete.mp4) [Rename](../media/tut-macro-rename.mp4) [Delete](../media/tut-macro-delete.mp4) *rc.17, 2026-12-01* |
 
 ## Combos & Sequences
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f0622590d952feb4fe7667af2784ac0390a2bd3c" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f0622590d952feb4fe7667af2784ac0390a2bd3c" autoplay muted loop playsinline controls></video>
 
 *Drill: no contact. Combo: up tilts hit. rc.17, 2026-12-01.* [Open the clip](../media/tut-combo-vs-drill.mp4)
 
@@ -54,17 +54,17 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | --- | --- | --- |
 | + Save last combo… | | Keeps the frame strip's last combo and makes it the drill. |
 | Made from | A made combo | Names the macro it came from. |
-| <a id="input-drills"></a>DRILLS > + Record drill… | | Arms a hitless P1 take. Record starts/stops. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/558d3c4e3acec6d629eea48e64de32b01139b4f9" autoplay muted loop playsinline controls></video><br> *Record, run, 1/1. v0.4.1, 2026-12-04.*<br> [Open the clip](../media/tut-input-drill-record.mp4) |
+| <a id="input-drills"></a>DRILLS > + Record drill… | | Arms a hitless P1 take. Record starts/stops. <video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/558d3c4e3acec6d629eea48e64de32b01139b4f9" autoplay muted loop playsinline controls></video><br> *Record, run, 1/1. v0.4.1, 2026-12-04.*<br> [Open the clip](../media/tut-input-drill-record.mp4) |
 | + New sequence | Opens the numbered picker | Combos drilled one after another. |
 | Edit combos | A sequence | Reorders its combos. |
 | Drill, Drill sequence | A selects | Makes this the file the helper grades. |
-| Crop a combo | Opens the clip editor | Move the end handle by whole links and save the shorter combo. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2b719846dc4c6636a9c06b9137d670ca805cb683" autoplay muted loop playsinline controls></video> [Clip](../media/tut-crop-combo-links.mp4) |
-| Crop a drill | Opens the clip editor | Set the start and end on whole steps. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f4b3b9315f6ff0cd1b97d7c7307503e8bea101be" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc15-input-drill.mp4) |
+| Crop a combo | Opens the clip editor | Move the end handle by whole links and save the shorter combo. <video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2b719846dc4c6636a9c06b9137d670ca805cb683" autoplay muted loop playsinline controls></video> [Clip](../media/tut-crop-combo-links.mp4) |
+| Crop a drill | Opens the clip editor | Set the start and end on whole steps. <video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f4b3b9315f6ff0cd1b97d7c7307503e8bea101be" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc15-input-drill.mp4) |
 | X on an input drill | A recorded take is required | Previews it on Player 1; B or X stops. |
 
 ## Replays
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b67b716bf891e2b0ddbb9582cad378a843a3f770" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b67b716bf891e2b0ddbb9582cad378a843a3f770" autoplay muted loop playsinline controls></video>
 
 *Scrub, then L and R set In and Out. rc.17, 2026-12-01.* [Open the clip](../media/tut-replay-scrub.mp4)
 
@@ -75,7 +75,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | <a id="ask-before-switching-fighter"></a>Ask before switching fighter | **On**, Off | On: a file from another fighter asks first. Off: yours stays. |
 | The question on a clip | Four choices | [None](../media/tut-fq-none.mp4), [Just P1](../media/tut-fq-just-p1.mp4), [Just CPU](../media/tut-fq-just-cpu.mp4), [Both](../media/tut-fq-both.mp4) |
 | <a id="change-placement"></a>Change placement | Opens the placement picker | Places both fighters of the active macro's start save. |
-| <a id="replay-window"></a>Replay window | Opens the capture list | Opens a capture in the [clip editor](#clip-editor-keys). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4f075e4b98e26812c7ac8e91753dbbd8497843a4" autoplay muted loop playsinline controls></video> [Clip](../media/tut-replay-window-open.mp4) |
+| <a id="replay-window"></a>Replay window | Opens the capture list | Opens a capture in the [clip editor](#clip-editor-keys). <video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4f075e4b98e26812c7ac8e91753dbbd8497843a4" autoplay muted loop playsinline controls></video> [Clip](../media/tut-replay-window-open.mp4) |
 | <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved. |
 | A replay's own screen | Inputs from, Plays on, Play back | Also Make macro…, Make combo…, Make drill… and Delete. |
 
@@ -99,7 +99,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 
 ## Options
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/829ab86fab9e87d68d6d1bc6ded3dac0d899ab53" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/829ab86fab9e87d68d6d1bc6ded3dac0d899ab53" autoplay muted loop playsinline controls></video>
 *Loop at 3 plays the macro three times.* [Open the clip](../media/rc12-loop.mp4)
 
 Playback and grading settings.
@@ -108,8 +108,8 @@ Playback and grading settings.
 | --- | --- | --- |
 | <a id="trim-trailing-neutral"></a>Trim trailing neutral | Start, **End**, Both, Off | Removes idle frames from those sides of a new take. |
 | <a id="place-fighters-before-record"></a>Place fighters before Record | On, **Off** | On: Record first opens the placement picker. |
-| <a id="hitstun-timing"></a>Hitstun timing | **As Hitstun Ends**, As Hitstop Ends, As Hitstop Begins | When playback starts after the CPU is hit. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f95fd1f01a2c4ca556d212d6a7a5c16e664448a4" autoplay muted loop playsinline controls></video> [Clip](../media/tut-hitstun-timing-three.mp4) |
-| <a id="mash-interrupts-playback"></a>Mash interrupts playback | **On**, Off | On: Mash stops CPU playback, except during [Parry practice](../guide/parry-practice.md). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2af5cb699f793423755a53b4f52cef141cc6d29c" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mash-interrupts.mp4) |
+| <a id="hitstun-timing"></a>Hitstun timing | **As Hitstun Ends**, As Hitstop Ends, As Hitstop Begins | When playback starts after the CPU is hit. <video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f95fd1f01a2c4ca556d212d6a7a5c16e664448a4" autoplay muted loop playsinline controls></video> [Clip](../media/tut-hitstun-timing-three.mp4) |
+| <a id="mash-interrupts-playback"></a>Mash interrupts playback | **On**, Off | On: Mash stops CPU playback, except during [Parry practice](../guide/parry-practice.md). <video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2af5cb699f793423755a53b4f52cef141cc6d29c" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mash-interrupts.mp4) |
 | <a id="loop"></a>Loop | ∞, **1**, 2, 3, 5, 10 | How many times the active macro plays. X cycles it in MACROS. |
 | <a id="settings-override-playback"></a>Settings override playback | On, **Off** | Off: playback wins over the DI, SDI, air-dodge, tech and throw settings. |
 | <a id="shared-start-save"></a>Shared start save | **Prompt**, Always change, Always copy | Applies when a macro starts from the save you're editing. |
@@ -124,7 +124,7 @@ Playback and grading settings.
 
 ## Reset page to defaults
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9d23e7edb9ab82fb931df76918656f3a3bf727bf" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9d23e7edb9ab82fb931df76918656f3a3bf727bf" autoplay muted loop playsinline controls></video>
 *A opens the reset question; A again confirms.* [Open the clip](../media/rc13-reset-page-recording.mp4)
 
 | Setting | Values | What it does |
@@ -133,7 +133,7 @@ Playback and grading settings.
 
 ## Good to know
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/40b0c77852eda0c98019e0e187f0e44b183e117f" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/40b0c77852eda0c98019e0e187f0e44b183e117f" autoplay muted loop playsinline controls></video>
 
 *The page on rc.17: the lists, then a replay's own screen.* [Open the clip](../media/tut-recording-page.mp4)
 

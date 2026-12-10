@@ -2,7 +2,7 @@
 
 ## Open, change and close
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ae5283e6c0e54c204474068a5b044ff5557f88ca" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ae5283e6c0e54c204474068a5b044ff5557f88ca" autoplay muted loop playsinline controls></video>
 
 *Change Crouch, close the menu and watch the CPU.* [Open the clip](../media/tut-menu-change-option.mp4)
 

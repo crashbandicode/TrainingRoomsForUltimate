@@ -4,7 +4,7 @@ Choose what you see during practice and which buttons control it.
 
 ## On screen
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f05bacae170f401d664c79ae213bce8791ddba9f" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f05bacae170f401d664c79ae213bce8791ddba9f" autoplay muted loop playsinline controls></video>
 
 *Mario's jab and grab show different boxes.* [Open the clip](../media/tut-hitbox-visualization.mp4)
 
@@ -18,7 +18,7 @@ Choose what you see during practice and which buttons control it.
 
 ## Colour legend
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/aa12bc6137bd032889cb0853094a06ab58c0bdc4" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/aa12bc6137bd032889cb0853094a06ab58c0bdc4" autoplay muted loop playsinline controls></video>
 
 *The checklist shows the colour key for selected layers.* [Open the clip](../media/tut-hitbox-colour-legend.mp4)
 
@@ -32,7 +32,7 @@ Choose what you see during practice and which buttons control it.
 
 ## Frame strip
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/62a7ba95329b234951cd8b4f60432f4a27dbb055" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/62a7ba95329b234951cd8b4f60432f4a27dbb055" autoplay muted loop playsinline controls></video>
 
 *Two jabs fill the strip; each A press is marked.* [Open the clip](../media/tut-input-display-whole.mp4)
 
@@ -48,7 +48,7 @@ Learn to read the lanes, link timing and advantage in the [frame strip guide](..
 
 ## Input timing
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/318d12de88d68335bb483d44306e1a4dcf9c9e45" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/318d12de88d68335bb483d44306e1a4dcf9c9e45" autoplay muted loop playsinline controls></video>
 
 *Input Delay changes from zero to ten frames.* [Open the clip](../media/tut-input-delay.mp4)
 
@@ -58,7 +58,7 @@ Learn to read the lanes, link timing and advantage in the [frame strip guide](..
 
 ## Controls
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/29080356e56a20a8c0ecb4af993c1befcb61b18e" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/29080356e56a20a8c0ecb4af993c1befcb61b18e" autoplay muted loop playsinline controls></video>
 
 *A different Save chord works after rebinding.* [Open the clip](../media/tut-controls-change-chord.mp4)
 
@@ -91,7 +91,7 @@ If the game asks you to choose a controller, TrainingRooms closes its menu and s
 
 ## Menu shortcuts
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5ecdd4bac2b07e7a8dc8f5be43cf40e122bb29ef" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5ecdd4bac2b07e7a8dc8f5be43cf40e122bb29ef" autoplay muted loop playsinline controls></video>
 
 *A new shortcut opens the menu.* [Open the clip](../media/rc11-menu-shortcut.mp4)
 

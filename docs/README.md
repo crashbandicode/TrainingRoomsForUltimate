@@ -2,7 +2,7 @@
 
 Start with [installation](guide/getting-started.md#installing) or [menu controls](guide/using-the-menu.md).
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f05bacae170f401d664c79ae213bce8791ddba9f" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f05bacae170f401d664c79ae213bce8791ddba9f" autoplay muted loop playsinline controls></video>
 
 *Hitboxes, grab boxes and hurtboxes appear over the fighters.* [Open the clip](media/tut-hitbox-visualization.mp4)
 

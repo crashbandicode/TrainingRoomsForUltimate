@@ -6,7 +6,7 @@
 
 *CPU level wraps from 9 to 1.*
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0efe3cf261fcd828bc112098bc06d90bc7a55da2" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0efe3cf261fcd828bc112098bc06d90bc7a55da2" autoplay muted loop playsinline controls></video>
 
 *Set up…: the CPU hangs left, then Y moves it right.* [Open the clip](../media/tut-ledge-trap-hang.mp4)
 
@@ -24,7 +24,7 @@
 
 ## How a round ends
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0cdb9e1c45923b562b0d00a5f7d92892b48994f1" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0cdb9e1c45923b562b0d00a5f7d92892b48994f1" autoplay muted loop playsinline controls></video>
 
 *Each round is scored on the HUD, then Ready returns.* [Open the clip](../media/tut-ledge-trap-round-end-alt.mp4)
 
@@ -39,7 +39,7 @@
 
 ## The timers
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ceaa2531e8c3fbebeee94cbb3ef967b73c7d4059" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ceaa2531e8c3fbebeee94cbb3ef967b73c7d4059" autoplay muted loop playsinline controls></video>
 
 *“Fail after” is now Round rules → Time allowed on stage.* [Open the clip](../media/tut-ledge-trap-timers.mp4)
 
@@ -53,7 +53,7 @@
 
 ## Settings
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/18d524c6478e01c731eca12c9d9d77efc031abaa" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/18d524c6478e01c731eca12c9d9d77efc031abaa" autoplay muted loop playsinline controls></video>
 
 *The Ledge options checklist, then CPU percent.* [Open the clip](../media/tut-ledge-trap-settings.mp4)
 
@@ -68,7 +68,7 @@
 
 ## Good to know
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/747c6f9013e6eadb736a4d192a46e3758edc3191" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/747c6f9013e6eadb736a4d192a46e3758edc3191" autoplay muted loop playsinline controls></video>
 
 *On Battlefield, Y moves the CPU to the other ledge.* [Open the clip](../media/tut-ledge-trap-battlefield.mp4)
 

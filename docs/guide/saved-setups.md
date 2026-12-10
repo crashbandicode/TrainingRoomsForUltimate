@@ -4,7 +4,7 @@ Name a start in Guard the Edge, Juggler or Ledge Trap and load it later, or make
 
 ## Save and load a set-up
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/6c4b57065d8b1194866931942d0e2aac5116bc2a" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/6c4b57065d8b1194866931942d0e2aac5116bc2a" autoplay muted loop playsinline controls></video>
 
 *Saved set-ups: pick a file, Load, then Start.* [Open the clip](../media/tut-saved-setups-load.mp4)
 
@@ -20,7 +20,7 @@ Name a start in Guard the Edge, Juggler or Ledge Trap and load it later, or make
 
 ## What a set-up keeps
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9092068791db95311050dc56a84cacfa5a49d5a5" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9092068791db95311050dc56a84cacfa5a49d5a5" autoplay muted loop playsinline controls></video>
 
 *Load writes the set-up's CPU percent into the row.* [Open the clip](../media/tut-saved-setups-keeps.mp4)
 
@@ -35,7 +35,7 @@ Loading writes the kept percent and options into the game's rows; Juggler has no
 
 ## Make a set-up from a replay
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7337298763b8d68980b0118221dcee4610a75a38" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7337298763b8d68980b0118221dcee4610a75a38" autoplay muted loop playsinline controls></video>
 
 *A Juggle mark becomes a saved Juggler set-up.* [Open the clip](../media/tut-setup-from-replay.mp4)
 
@@ -65,7 +65,7 @@ Recordings made before rc.17 don't store their stage, so stages with the same ma
 
 ## Good to know
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1d9a0b1f25655bb29144da08ff1540566f12bb4e" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1d9a0b1f25655bb29144da08ff1540566f12bb4e" autoplay muted loop playsinline controls></video>
 
 *Juggler's list is empty; Guard the Edge's holds the file.* [Open the clip](../media/tut-saved-setups-lists.mp4)
 

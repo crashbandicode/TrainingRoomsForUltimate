@@ -6,7 +6,7 @@ Pre-release: [v0.5.7](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUlti
 
 ## Notable features
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/60f800c375ce9c29174e296182c4e07a3512a364" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/60f800c375ce9c29174e296182c4e07a3512a364" autoplay muted loop playsinline controls></video>
 
 *A set-up, then eight practice games (rc.17, Dec 1 2026).* [Open the clip](docs/media/tut-practice-games-reel.mp4)
 
@@ -16,7 +16,7 @@ Place yourself and the CPU, then drill one thing with a score on screen: [the pr
 
 ### Recordings you can drill
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/558d3c4e3acec6d629eea48e64de32b01139b4f9" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/558d3c4e3acec6d629eea48e64de32b01139b4f9" autoplay muted loop playsinline controls></video>
 
 *Record three dashes, miss once, then finish clean 1/1.* [Open the clip](docs/media/tut-input-drill-record.mp4)
 
@@ -24,7 +24,7 @@ Record a dash-back or a string of short hops, then [try to match your timing](do
 
 ### Replay clip editor
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ddf6d085cd0f5b52f0733cefd6ebcf4f5c3c9eb3" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ddf6d085cd0f5b52f0733cefd6ebcf4f5c3c9eb3" autoplay muted loop playsinline controls></video>
 
 *Browse a replay, then set the start and end with L and R.* [Open the clip](docs/media/tut-clip-playhead.mp4)
 
@@ -32,7 +32,7 @@ Record a dash-back or a string of short hops, then [try to match your timing](do
 
 ### Match recordings in practice
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/fdd83db7e6f5104ee74f21eb1bcbb0036f69e776" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/fdd83db7e6f5104ee74f21eb1bcbb0036f69e776" autoplay muted loop playsinline controls></video>
 
 *The results screen confirms that the replay was saved* [Open the clip](docs/media/rc13-replay-capture.mp4)
 
@@ -40,7 +40,7 @@ With Replay capture on, save the replay and [choose a fighter's recorded inputs]
 
 ### Fighter swaps and cycles
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/27c9bc859fb8af70bb4599fd3d45c53370378d30" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/27c9bc859fb8af70bb4599fd3d45c53370378d30" autoplay muted loop playsinline controls></video>
 
 *A cycle of three: Link, Samus, Yoshi, then Mario again.* [Open the clip](docs/media/tut-fighter-cycle-three.mp4)
 
@@ -48,19 +48,19 @@ Stay on stage between matchups: pick a different fighter or [set a rotation](doc
 
 ### Ready fighters
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2391ad5988ce133734cad767297e255c3091c1ed" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2391ad5988ce133734cad767297e255c3091c1ed" autoplay muted loop playsinline controls></video>
 
 *Ready Fighters to 10: Loading 4/6, then Ready 6/6.* [Open the clip](docs/media/tut-ready-fighters-load.mp4)
 
 Fighters that aren't preloaded take longer to swap in.
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f2ad6a5992f49e62fb88bb5686d0337776c48131" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f2ad6a5992f49e62fb88bb5686d0337776c48131" autoplay muted loop playsinline controls></video>
 
 *The same swap: not ready on the left, ready on the right.* [Open the clip](docs/media/tut-ready-vs-cold.mp4)
 
 ### Waiting-room practice
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ecaa99248dfc36086acb86b44280fec9c7be9e57" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ecaa99248dfc36086acb86b44280fec9c7be9e57" autoplay muted loop playsinline controls></video>
 
 *Lobby Practice on the menu in a local wireless room* [Open the clip](docs/media/rc11-lobby-practice.mp4)
 
@@ -68,7 +68,7 @@ While you wait in Quickplay or local wireless, [practise against the first partn
 
 ### Stage changes and rotations
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e0de6dbeba09dd60aa5dc2ec3c5fbde73470d79a" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e0de6dbeba09dd60aa5dc2ec3c5fbde73470d79a" autoplay muted loop playsinline controls></video>
 
 *The fighters move to the Omega form of Battlefield.* [Open the clip](docs/media/tut-stage-change.mp4)
 
@@ -76,7 +76,7 @@ Try the same matchup on a different stage without leaving Training, or [choose a
 
 ### Choose Kirby's hat lineup
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0858b8e26cf6db1c8d16f3d935c486380ffa303f" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0858b8e26cf6db1c8d16f3d935c486380ffa303f" autoplay muted loop playsinline controls></video>
 
 *Kirby puts on Mario's cap without inhaling Mario.* [Open the clip](docs/media/tut-kirby-hat.mp4)
 
@@ -84,7 +84,7 @@ Give Kirby a [lineup of copy abilities](docs/guide/fighter-cycles.md#kirby-hats)
 
 ### Saved Mii fighters
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cc2afdd8e4395fc04dd9a9d05b72a78b3f3462d8" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cc2afdd8e4395fc04dd9a9d05b72a78b3f3462d8" autoplay muted loop playsinline controls></video>
 
 *A saved Mii Brawler cycles into Player 1's spot.* [Open the clip](docs/media/tut-mii-pick.mp4)
 
@@ -92,7 +92,7 @@ Give Kirby a [lineup of copy abilities](docs/guide/fighter-cycles.md#kirby-hats)
 
 ### Items on demand
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/527dd247b63f0d9c721618234951b2521731391e" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/527dd247b63f0d9c721618234951b2521731391e" autoplay muted loop playsinline controls></video>
 
 *Daisy takes her own turnip from the item grid.* [Open the clip](docs/media/tut-character-item.mp4)
 

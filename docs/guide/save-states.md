@@ -2,7 +2,7 @@
 
 ## Repeat a position
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2f0394ea36fb533c09e157925c016b4e369ab2a6" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2f0394ea36fb533c09e157925c016b4e369ab2a6" autoplay muted loop playsinline controls></video>
 
 *Load returns both fighters to the saved spot.* [Open the clip](../media/tut-save-load.mp4)
 
@@ -20,7 +20,7 @@
 
 ## Keep a named setup
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8df159a85f8ba1b10ed355096b24964a92f0cd57" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8df159a85f8ba1b10ed355096b24964a92f0cd57" autoplay muted loop playsinline controls></video>
 
 *Restore here moves both fighters after the menu closes.* [Open the clip](../media/rc14-setup-library.mp4)
 

@@ -2,7 +2,7 @@
 
 ## Pick or create a Mii
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cc2afdd8e4395fc04dd9a9d05b72a78b3f3462d8" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cc2afdd8e4395fc04dd9a9d05b72a78b3f3462d8" autoplay muted loop playsinline controls></video>
 
 *Pick a saved Brawler, then cycle to that fighter.* [Open the clip](../media/tut-mii-pick.mp4)
 

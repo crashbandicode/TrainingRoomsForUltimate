@@ -4,7 +4,7 @@ Use these settings to practise against the training CPU or your first [waiting-r
 
 ## Reactions
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/86b7ad20c9b5a793b33f08cd904d5b91a42c1e6a" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/86b7ad20c9b5a793b33f08cd904d5b91a42c1e6a" autoplay muted loop playsinline controls></video>
 
 *Link answers Mario's jab with an attack.* [Open the clip](../media/tut-cpu-mash.mp4)
 
@@ -19,7 +19,7 @@ Build a [two-action response](../guide/cpu-behaviour.md#mash-and-followup) by ch
 
 ## Defence
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3c318a5230382d4843629147d6d0f074a6b2f987" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3c318a5230382d4843629147d6d0f074a6b2f987" autoplay muted loop playsinline controls></video>
 
 *The same smash launches Link at two different angles.* [Open the clip](../media/tut-cpu-di.mp4)
 
@@ -36,7 +36,7 @@ On the [direction grid](../guide/cpu-behaviour.md#direction-chips), In means tow
 
 ## Ledge & Tech
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5973009caebdc96ddea5b2368f6fe0df167e045f" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5973009caebdc96ddea5b2368f6fe0df167e045f" autoplay muted loop playsinline controls></video>
 
 *The CPU climbs from the ledge, then jumps instead.* [Open the clip](../media/rc11-cpu-ledge-options.mp4)
 
@@ -50,7 +50,7 @@ On the [direction grid](../guide/cpu-behaviour.md#direction-chips), In means tow
 
 ## Shield
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/64e92b4c3b08b8e65efeae5ee754ba253e922168" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/64e92b4c3b08b8e65efeae5ee754ba253e922168" autoplay muted loop playsinline controls></video>
 
 *Link holds shield through three jabs.* [Open the clip](../media/tut-cpu-shield.mp4)
 
@@ -63,7 +63,7 @@ On the [direction grid](../guide/cpu-behaviour.md#direction-chips), In means tow
 
 ## Attacks & Movement
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8fd192f544cd16db8e3e27b119e765beed51ab33" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8fd192f544cd16db8e3e27b119e765beed51ab33" autoplay muted loop playsinline controls></video>
 
 *Compare the CPU's full hop with its short hop.* [Open the clip](../media/rc11-cpu-full-hop.mp4)
 
@@ -85,7 +85,7 @@ Use [delay rows](../guide/cpu-behaviour.md#delay-rows) to select individual valu
 
 ## Player 1 control
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/915afbf775a46289afa80a4d6f655abc83da576d" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/915afbf775a46289afa80a4d6f655abc83da576d" autoplay muted loop playsinline controls></video>
 
 *P1 control is read-only; CPU Pilot plays Player 1.* [Open the clip](../media/tut-cpu-p1-control.mp4)
 
@@ -99,7 +99,7 @@ The rows you see depend on whether the separate [CPU Pilot](../guide/controls.md
 
 ## Level
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8f056fa4d93245c6c23375257123e15192ff0881" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8f056fa4d93245c6c23375257123e15192ff0881" autoplay muted loop playsinline controls></video>
 
 *Hide CPU removes Link; turning it off brings him back.* [Open the clip](../media/tut-cpu-hide.mp4)
 

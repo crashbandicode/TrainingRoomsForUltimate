@@ -136,7 +136,7 @@ The table records the November 15 observations. Its paths name the original capt
 - Peaks were5804122112B and5513334784B.
 - `run.json`, `memory.peak`, configs, dry-run receipts, Down receipts and ledger snapshot are retained in `runtime-metadata/`.
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/6c4e54f1a6ff824e0533926e25d16fae9eab36ed" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/6c4e54f1a6ff824e0533926e25d16fae9eab36ed" autoplay muted loop playsinline controls></video>
 
 *Selecting the crop range.* [Open the clip](media/rc15-crop-editor.mp4)
 
@@ -203,7 +203,7 @@ The original late-before still already had streak0 after source selection, so th
 - R3 records both host timestamps and observes request→receipt about0.405s.
 - The original decisive frames already contained completion and the initial late fault.
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f4b3b9315f6ff0cd1b97d7c7307503e8bea101be" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f4b3b9315f6ff0cd1b97d7c7307503e8bea101be" autoplay muted loop playsinline controls></video>
 
 *Drill 2's crop range changes from 4 steps to 3.* [Open the clip](media/rc15-input-drill.mp4)
 

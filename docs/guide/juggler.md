@@ -2,7 +2,7 @@
 
 ## Keep the CPU airborne
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b487f5543dd0f8746c6cd9be315b51b5c2964283" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b487f5543dd0f8746c6cd9be315b51b5c2964283" autoplay muted loop playsinline controls></video>
 
 *Pikachu's juggle sets a new best: 5.77 s, 5 hits.* [Open the clip](../media/tut-juggler-player.mp4)
 

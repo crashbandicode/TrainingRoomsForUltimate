@@ -2,7 +2,7 @@
 
 ## Slow down an exchange
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/796deba277e615f21e3cbce883fba866cbb64160" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/796deba277e615f21e3cbce883fba866cbb64160" autoplay muted loop playsinline controls></video>
 
 *Compare a forward smash at normal and quarter speed.* [Open the clip](../media/tut-game-speed.mp4)
 
@@ -15,7 +15,7 @@
 
 ## Advance one frame
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0f28998ba50d99128fb149c25595232dc1a56010" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0f28998ba50d99128fb149c25595232dc1a56010" autoplay muted loop playsinline controls></video>
 
 *A forward smash advances one step per ZL tap.* [Open the clip](../media/tut-one-frame.mp4)
 

@@ -2,7 +2,7 @@
 
 How TrainingRooms works in Training and waiting rooms; see [Media](MEDIA.md) for clip provenance and [release history](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases) for earlier builds.
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4ec5bff51d1c512e252fbb8e6788fc6adc32cdcc" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4ec5bff51d1c512e252fbb8e6788fc6adc32cdcc" autoplay muted loop playsinline controls></video>
 
 *Menu tour and hitbox checklist* [Open the clip](media/rc14-menu-tour.mp4)
 
@@ -52,7 +52,7 @@ flowchart LR
 | Find a control that cannot be rebound | [Fixed controls](guide/controls.md#fixed-buttons) |
 | Identify the running build | [Read the menu footer](guide/getting-started.md#which-build-you-have) |
 
-Build tag in the menu footer <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f35a747760aa9795cefaa3aef17e370d05655af9" autoplay muted loop playsinline controls></video> [Open the clip](media/rc11-footer-tag.mp4) · [Capture record, 2026-11-12](MEDIA.md)
+Build tag in the menu footer <video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f35a747760aa9795cefaa3aef17e370d05655af9" autoplay muted loop playsinline controls></video> [Open the clip](media/rc11-footer-tag.mp4) · [Capture record, 2026-11-12](MEDIA.md)
 
 ## Features in detail
 
@@ -82,7 +82,7 @@ A fresh B release removes the highlighted target within the trace editor’s sel
 
 ### Hitboxes and grab boxes
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5d5806e6352e36af05081590daa383c688c2f98f" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5d5806e6352e36af05081590daa383c688c2f98f" autoplay muted loop playsinline controls></video>
 
 *Hitboxes and hurtboxes during a neutral air* [Open the clip](media/rc14-hitbox.mp4)
 
@@ -123,7 +123,7 @@ TrainingRooms draws fighter and projectile hitboxes with its own panes, projects
 
 See the [frame strip guide](guide/frame-strip.md) for the lanes and readouts, and [Media](MEDIA.md) for the rc.5 clips.
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8bc5c548137a4ab83ddf533d683ccf7ebb2d7ae6" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8bc5c548137a4ab83ddf533d683ccf7ebb2d7ae6" autoplay muted loop playsinline controls></video>
 
 *2026-11-11 · [Capture record](MEDIA.md)* [Open the clip](media/rc8-input-display-chord.mp4)
 
@@ -147,7 +147,7 @@ See the [frame strip guide](guide/frame-strip.md) for the lanes and readouts, an
 
 ### Game speed
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/86bc241d83bc39b2ac5a1aee96b2f9e15f23b665" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/86bc241d83bc39b2ac5a1aee96b2f9e15f23b665" autoplay muted loop playsinline controls></video>
 
 *Compare the same forward smash at x1 and 1/4 speed* [Open the clip](media/rc11-game-speed.mp4)
 
@@ -183,7 +183,7 @@ The [speed control](guide/game-speed.md) stops at either end of the list rather 
 | Priority | The speed chord, another input owner, or busy room UI blocks stepping. |
 | Hook | `src/runtime/features/game_speed.rs::frame_step_poll` publishes requests for the waiting-area task. |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b8908852fc9c93984c0a88a9076d2a394f260fa8" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b8908852fc9c93984c0a88a9076d2a394f260fa8" autoplay muted loop playsinline controls></video>
 
 *2026-11-11 · [Capture record](MEDIA.md)* [Open the clip](media/rc8-speed-hud-fixed.mp4)
 
@@ -227,7 +227,7 @@ The [speed control](guide/game-speed.md) stops at either end of the list rather 
 
 ### CPU reactions
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f78ea125d955343759eb6e721ae3b74e5cb03358" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f78ea125d955343759eb6e721ae3b74e5cb03358" autoplay muted loop playsinline controls></video>
 
 *Compare downward and upward DI* [Open the clip](media/rc13-di.mp4)
 
@@ -247,7 +247,7 @@ The [speed control](guide/game-speed.md) stops at either end of the list rather 
 | CPU reactions | DI, SDI, air dodge, shield tilt, mash, ledge, tech and throw. |
 | DI comparison | The same hit launches along different paths with Down and Up. |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/070bd785610ec2f84383985757f699021f9ba217" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/070bd785610ec2f84383985757f699021f9ba217" autoplay muted loop playsinline controls></video>
 
 *Select DI and SDI directions* [Open the clip](media/rc13-di-sdi-chips.mp4)
 
@@ -278,7 +278,7 @@ The [speed control](guide/game-speed.md) stops at either end of the list rather 
 
 If you choose a [CPU Level](menu/cpu.md#cpu-level) that differs from Training's own level, a notice shows both once per Training session.
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1d5dbf5953e66f662b5b81f074d6f2ccea6ac16d" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1d5dbf5953e66f662b5b81f074d6f2ccea6ac16d" autoplay muted loop playsinline controls></video>
 
 *Set CPU Level and compare the Training menu* [Open the clip](media/rc11-cpu-level.mp4)
 
@@ -295,7 +295,7 @@ If you choose a [CPU Level](menu/cpu.md#cpu-level) that differs from Training's 
 
 ### Save states and respawn
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0ead466c8fee675bdbef80d4f47a36745e236dfc" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0ead466c8fee675bdbef80d4f47a36745e236dfc" autoplay muted loop playsinline controls></video>
 
 *Save and restore both fighters* [Open the clip](media/rc10-save-load.mp4)
 
@@ -310,7 +310,7 @@ If you choose a [CPU Level](menu/cpu.md#cpu-level) that differs from Training's 
 | Log | `state saved slot=1`, `state load_request`, `state placed`. No playback line. |
 | Edits | [Capture and cut details](MEDIA.md). |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a967e585ecafebde5f40d33d7043d51e11440a1a" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a967e585ecafebde5f40d33d7043d51e11440a1a" autoplay muted loop playsinline controls></video>
 
 *2026-11-27 · [Capture record](MEDIA.md)* [Open the clip](media/rc7-respawn-on.mp4)
 
@@ -426,7 +426,7 @@ For the current priority rule, see [Settings override playback](menu/recording.m
 | Earlier replay window check | `cov-replay-window` passed on `646a5f0d`. |
 | Earlier Mii install checks | `cov-named-mii` and `int-named-mii-twice`. |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/657f7f6a4c04fb4385fe5bb88f245e868fb08293" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/657f7f6a4c04fb4385fe5bb88f245e868fb08293" autoplay muted loop playsinline controls></video>
 
 *Record Player 1 and play the take on CPU* [Open the clip](media/rc10-record-play-cpu.mp4)
 
@@ -445,7 +445,7 @@ For the current priority rule, see [Settings override playback](menu/recording.m
 | Playback log | `screen=playback role=cpu warp=1`, `[RecordingHost] start_observed slot=1`, then CPU status changes. |
 | Edits | [Capture and cut details](MEDIA.md). |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1d69754bebe29138b080af5a98ef5b760db35de2" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1d69754bebe29138b080af5a98ef5b760db35de2" autoplay muted loop playsinline controls></video>
 
 *2026-11-11 · [Capture record](MEDIA.md) · [Recording guide](guide/recording.md)* [Open the clip](media/rc7-record.mp4)
 
@@ -461,7 +461,7 @@ For the current priority rule, see [Settings override playback](menu/recording.m
 
 ### Combos: the clip and the files
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/13d21b6ded5d72996a6763a6dabb66bc2d267a7c" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/13d21b6ded5d72996a6763a6dabb66bc2d267a7c" autoplay muted loop playsinline controls></video>
 
 *2026-11-11 · [Capture record](MEDIA.md)* [Open the clip](media/rc7-combo-helper.mp4)
 
@@ -515,13 +515,13 @@ For the current priority rule, see [Settings override playback](menu/recording.m
 
 *SP4: a saved spot can affect the grade. Design, not footage.*
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/42a8345eed3afe5d5842008cd1ed4fb229d18c7f" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/42a8345eed3afe5d5842008cd1ed4fb229d18c7f" autoplay muted loop playsinline controls></video>
 
 *2026-11-11 · [Capture record](MEDIA.md)* [Open the clip](media/rc7-sequence-drill.mp4)
 
 ### Fighters, cycles and Kirby hats
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bca6f494f2f914709de37012e74c86ec555be46f" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bca6f494f2f914709de37012e74c86ec555be46f" autoplay muted loop playsinline controls></video>
 
 *Set a cycle order; Cycle Player switches to Donkey Kong* [Open the clip](media/rc11-cycle-switch.mp4)
 
@@ -592,7 +592,7 @@ For the current priority rule, see [Settings override playback](menu/recording.m
 | Menu gates | `src/model/menu/mod.rs::swap_entry_grey` checks the conditions above. |
 | Defaults | `src/model/preload/cycle_preload_config.rs` enables all seven entries. |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/020fa5d092472f535f640bbe279d831337fbcf97" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/020fa5d092472f535f640bbe279d831337fbcf97" autoplay muted loop playsinline controls></video>
 
 *2026-11-27 · [Capture record](MEDIA.md)* [Open the clip](media/rc7-kirby-hats.mp4)
 
@@ -613,7 +613,7 @@ Kirby hats change with a chord, for Player 1 or the CPU.
 | Leave without saving | Creates nothing |
 | Save a Mii you already have | Saves nothing new and says "Same as ‹saved name›, nothing new saved" |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/c3d4734b71405db3708eb4835042c920b251ef41" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/c3d4734b71405db3708eb4835042c920b251ef41" autoplay muted loop playsinline controls></video>
 
 *Save an unchanged Mii* [Open the clip](media/rc6-mii-same.mp4)
 
@@ -623,7 +623,7 @@ Kirby hats change with a chord, for Player 1 or the CPU.
 | Save | Saving immediately showed the notice "Same as 格斗, nothing new saved". |
 | Files | Every Mii file stayed byte-identical. |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/dcc4a26703433cc45df63ac6d9d779ad5a8150bf" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/dcc4a26703433cc45df63ac6d9d779ad5a8150bf" autoplay muted loop playsinline controls></video>
 
 *The Mii Brawler list: the saved Mii and Add New…* [Open the clip](media/rc7-mii-editor.mp4)
 
@@ -641,7 +641,7 @@ Kirby hats change with a chord, for Player 1 or the CPU.
 
 ### Stages
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/afe6bc6e8801e38a325100bfed0fac9086280716" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/afe6bc6e8801e38a325100bfed0fac9086280716" autoplay muted loop playsinline controls></video>
 
 *2026-11-27 · [Capture record](MEDIA.md)* [Open the clip](media/rc11-change-stage.mp4)
 
@@ -652,11 +652,11 @@ Kirby hats change with a chord, for Player 1 or the CPU.
 | Training Stage Rotation | Factory Off. When enabled, Training opens on the selected stage. |
 | Subsequent entries | Returning through character select advances Rotation, including when Lobby Stages uses Direct. |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e9f940e46cbd61bc1e9405c5cf353ab49dba1306" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e9f940e46cbd61bc1e9405c5cf353ab49dba1306" autoplay muted loop playsinline controls></video>
 
 *2026-11-27 · [Capture record](MEDIA.md)* [Open the clip](media/rc11-lobby-stages.mp4)
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bfee93788060b154c10636c647576a60c768985b" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bfee93788060b154c10636c647576a60c768985b" autoplay muted loop playsinline controls></video>
 
 *Enter Training on the first rotation stage* [Open the clip](media/rc11-stage-rotation.mp4)
 
@@ -692,11 +692,11 @@ Kirby hats change with a chord, for Player 1 or the CPU.
 
 ### Waiting rooms
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/30189becdf072b0e392036b7b9b64f97404d43e2" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/30189becdf072b0e392036b7b9b64f97404d43e2" autoplay muted loop playsinline controls></video>
 
 *2026-11-10 · [Capture record](MEDIA.md)* [Open the clip](media/rc6-waiting-partners.mp4)
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/630b8a0b33bdb11a316671bc895b8dfdffca1dfe" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/630b8a0b33bdb11a316671bc895b8dfdffca1dfe" autoplay muted loop playsinline controls></video>
 
 *Restore two waiting-room partners on re-entry* [Open the clip](media/rc11-waiting-reentry.mp4)
 
@@ -730,7 +730,7 @@ The following observations are from Quickplay waiting-room checks with CPU Pilot
 | Record, Play and Quick Reset | See [recording with an AI](#recording-with-an-ai). |
 | Game speed | The pilot does not disable the practice speed chord. [Waiting-room speed and frame step](guide/game-speed.md#in-the-waiting-rooms) |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cdf3c9da3f21117f9aed081e3f833faf96725e64" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cdf3c9da3f21117f9aed081e3f833faf96725e64" autoplay muted loop playsinline controls></video>
 
 *Save and drill a waiting-room combo* [Open the clip](media/rc11-lobby-combos.mp4)
 
@@ -746,7 +746,7 @@ The following observations are from Quickplay waiting-room checks with CPU Pilot
 | Framing | The strip was enlarged along the bottom and the result held. |
 | Edits | [Capture and cut details](MEDIA.md). |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a4614fb22ff749a71bdd4382d3e94fb8a917a45c" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a4614fb22ff749a71bdd4382d3e94fb8a917a45c" autoplay muted loop playsinline controls></video>
 
 *Enable hurtboxes during waiting-room practice* [Open the clip](media/rc14-waiting-menu.mp4)
 
@@ -764,7 +764,7 @@ The following observations are from Quickplay waiting-room checks with CPU Pilot
 
 ### Menu navigation
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/61b027dcd056674641fb86ceeed5a1a217319a59" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/61b027dcd056674641fb86ceeed5a1a217319a59" autoplay muted loop playsinline controls></video>
 
 *2026-11-05 · [Capture record](MEDIA.md)* [Open the clip](media/menu-section-jump.mp4)
 
@@ -788,7 +788,7 @@ For section jumps, reopening and page resets, see [Using the menu](guide/using-t
 
 ### Menu shortcuts and replay capture
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5ecdd4bac2b07e7a8dc8f5be43cf40e122bb29ef" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5ecdd4bac2b07e7a8dc8f5be43cf40e122bb29ef" autoplay muted loop playsinline controls></video>
 
 *Rebind and use a menu shortcut* [Open the clip](media/rc11-menu-shortcut.mp4)
 
@@ -814,7 +814,7 @@ See [Menu shortcuts](menu/display-and-controls.md#menu-shortcuts) for the editab
 | Left | Rejected read-only design, marked “recommended” in the mock-up. |
 | Right | Confirming a rebound shortcut applies it immediately and writes `button_config.ini`. |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/25c1b8af31c55a11d91e6868c5fb0099d08a24c2" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/25c1b8af31c55a11d91e6868c5fb0099d08a24c2" autoplay muted loop playsinline controls></video>
 
 *Crop a replay and play its Mii Gunner track* [Open the clip](media/rc11-replay-window.mp4)
 
@@ -830,7 +830,7 @@ See [Menu shortcuts](menu/display-and-controls.md#menu-shortcuts) for the editab
 | Result | “Saved Mii applied”. The Gunner played the cropped inputs; the CPU lane filled. |
 | Edits | [Capture and cut details](MEDIA.md). |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4ab4a9371e63dc0f67d259186a1ecc3e44ca1277" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4ab4a9371e63dc0f67d259186a1ecc3e44ca1277" autoplay muted loop playsinline controls></video>
 
 *Check replay capture in TrainingRooms and Online Deluxe* [Open the clip](media/rc11-replay-capture.mp4)
 

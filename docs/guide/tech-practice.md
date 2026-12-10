@@ -6,7 +6,7 @@
 
 *Set the launch and the attempt separately.*
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/06f2e177fd688cb83df11218d9683acbd09a3c47" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/06f2e177fd688cb83df11218d9683acbd09a3c47" autoplay muted loop playsinline controls></video>
 
 *The third attempt is a missed tech.* [Open the clip](../media/tut-tech-practice.mp4)
 
