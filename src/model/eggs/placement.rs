@@ -293,6 +293,9 @@ mod tests {
         // Birth radius 40 + 4 gap. The only remaining horizontal band is 100..101 on canvas.
         boxes[0] = Some([-960.,-540.,56.,540.]); boxes[1] = Some([145.,-540.,960.,540.]);
         let covered = [Some([-960.,-540.,960.,540.]);8];
+        let (above,_) = spawn(false,1,covered,0,90.);
+        assert!(above.egg_at().unwrap()[1]*10.-44.>540., "the tall stage fits Axe above the plate");
+        assert_eq!(above.panel_fallbacks,0);
         for adaptive in [false,true] { for seed in 0..24 {
             let (mut run,driver) = spawn(adaptive,0,boxes,seed,8.);
             assert_eq!(run.panel_fallbacks,0);
@@ -300,11 +303,14 @@ mod tests {
             if adaptive { assert_eq!(driver.legal, core::array::from_fn(|i| i==4)); }
             run.see(true, || Some(View([12.;2], [300.;2], view.2, view.3))); run.plates=Some(covered);
             assert_eq!(run.egg_at(), Some(at));
+            // Whole stage may place an Axe above the viewport on a tall stage. Keep this
+            // fixture's entire fitted range inside the covering plate (scale 10, top <= 50).
             for path in [0,1,2,4,8] {
-                let (normal,_) = spawn(adaptive,path,[None;8],seed,90.);
-                let (fallback,_) = spawn(adaptive,path,covered,seed,90.);
+                let (normal,_) = spawn(adaptive,path,[None;8],seed,54.);
+                let (fallback,_) = spawn(adaptive,path,covered,seed,54.);
                 assert_eq!(fallback.egg_at(), normal.egg_at()); assert!(fallback.egg_at().is_some());
-                assert_eq!((normal.panel_fallbacks,fallback.panel_fallbacks),(0,1));
+                assert_eq!(fallback.rng,normal.rng);
+                assert_eq!((normal.panel_fallbacks,fallback.panel_fallbacks),(0,1),"adaptive={adaptive} path={path} seed={seed}");
             }
         }}
         // Independently replayed e45c21ed9 seed, centre (f32 bits), RNG after 32 floor trials.
@@ -312,6 +318,12 @@ mod tests {
             (100,3248609576,1082130432,696520683),(56789,3250045349,1082130432,1465228251)] {
             let (run,_)=spawn(false,0,[None;8],seed,90.);
             assert_eq!((run.egg_at().unwrap().map(f32::to_bits),run.rng),([x,y],rng));
+        }
+        // e45c21ed9, floor only: three reachable cells, manual weight on the middle one.
+        for (seed,rng) in [(0,927463856),(7,1556770654),(100,1394320132),(56789,2850209972)] {
+            let (run,d)=spawn(true,0,[None;8],seed,8.);
+            assert_eq!(d.legal,core::array::from_fn(|i|(3..6).contains(&i)));
+            assert_eq!((run.egg_at().unwrap().map(f32::to_bits),run.rng),([3245342720,1082130432],rng));
         }
     }
 
