@@ -298,6 +298,7 @@ type Rect = [Point; 2];
 #[path = "eggs/placement.rs"]
 mod placement;
 use placement::{Birth, Places};
+pub use placement::Panels;
 
 /// A finished target, retained across same-pass replacement. Offstage recovery changes the game's
 /// score later; it never changes a hit into a timed expiry or adds landing frames to the latency.
@@ -445,6 +446,8 @@ pub struct Run {
     owner: (usize, u8),
     shown: Option<(u32, u32, bool)>,
     pub view: Option<View>,
+    pub panels: Panels,
+    pub panel_fallbacks: u32,
     /// Draw ticks the camera has held the same `view`.
     still: u32,
     /// Whether Player 1 was in an aerial on its last pass, the CPU target's state (`cpu_pass`), and whether it was last
@@ -502,6 +505,8 @@ impl Run {
         owner: (0, 2),
         shown: None,
         view: None,
+        panels: Panels::EMPTY,
+        panel_fallbacks: 0,
         still: SETTLE,
         air: false,
         cpu: 0,
@@ -896,8 +901,15 @@ impl Run {
             area
         };
         if area == OFF_STAGE {
-            if self.adaptive { return self.adaptive_offstage(last, clear, driver); }
-            return self.spawn_offstage(last, clear);
+            let rng = self.rng;
+            for panels in [self.panels, Panels::EMPTY] {
+                self.rng = rng;
+                let born = if self.adaptive { self.adaptive_offstage(last, clear, driver, &panels) }
+                    else { self.spawn_offstage(last, clear, &panels) };
+                if born.is_some() && !panels.any() && self.panels.any() { self.panel_fallbacks += 1; }
+                if born.is_some() || !panels.any() { return born; }
+            }
+            return None;
         }
         let View(s, o, range, vertical) = self.view.filter(|_| !self.pending)?;
         let whole = area == WHOLE;
@@ -963,7 +975,6 @@ impl Run {
         }
         let spans = &spans[..n];
         let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
-        let g = GRAVITY * speed * speed;
         // A gap that cannot push every target to the other side of a narrow view: at most a third of its floors' length (a
         // spot a third in from either end still has room on its own side), `MIN_GAP` where there is room.
         let spacing = MIN_GAP.min((total - 2.0 * P1_GAP).max(0.0) / 3.0);
@@ -975,15 +986,24 @@ impl Run {
             let [from, to] = path.envelope();
             (0..2).all(|i| bounds[1][i] - bounds[0][i] >= [2.0 * RADIUS, 0.0][usize::from(from[i] == to[i])]).then_some(bounds)
         };
+        let geometry = placement::Onstage { spans, grid: spawn_bounds(spans, top), top, last, body, spacing, lift,
+            path: self.path, speed };
         if self.adaptive {
+            let rng = self.rng;
+            for panels in [self.panels, Panels::EMPTY] {
+            self.rng = rng;
             let mut places = Places::new();
-            let geometry = placement::Onstage { spans, grid: spawn_bounds(spans, top), top, last, body, spacing, lift,
-                path: self.path, speed };
-            geometry.populate(&mut places, fit, &mut self.rng);
+            geometry.populate(&mut places, fit, &mut self.rng, &panels);
             if self.available_areas() & (1 << OFF_STAGE) != 0 {
-                self.offstage_places(last, clear, &mut places);
+                self.offstage_places(last, clear, &mut places, &panels);
             }
-            return self.take_place(places, driver, top);
+            if places.legal().contains(&true) || !panels.any() {
+                let born = self.take_place(places, driver, top);
+                if born.is_some() && !panels.any() && self.panels.any() { self.panel_fallbacks += 1; }
+                return born;
+            }
+            }
+            return None;
         }
         let mut random = || {
             self.rng = 1_013_904_223u32.wrapping_add(self.rng.wrapping_mul(1_664_525));
@@ -1011,55 +1031,55 @@ impl Run {
         let (disc, perch, vx, line) = (0..32)
             .map(|_| pick())
             .min_by(|p, q| fit(q.3).is_some().cmp(&fit(p.3).is_some()).then_with(|| short(p.0).total_cmp(&short(q.0))))?;
-        let launch = (LAUNCH * speed).min((2.0 * g * (top - disc[1]).max(0.0)).sqrt());
-        (self.egg, self.age, self.fly, self.perch) = (Some([disc[0], disc[1] + lift]), 0, [launch, vx, g], perch);
-        if let Some((path, _)) = flown {
+        let motion = if let Some((path, _)) = flown {
             let right = if matches!(path, Path::Missile) {
                 self.p1[0] >= disc[0]
             } else {
                 self.next_random() >> 31 == 0
             };
-            if let Some(bounds) = fit(line) {
+            fit(line).map(|bounds| {
                 let mut motion = Motion::new(self.path, disc, bounds, None, right);
                 motion.at = [0, 1].map(|axis| motion.at[axis].min(bounds[1][axis]));
-                self.motion = Some(motion);
-                self.perch = true;
-            } else {
-                self.path = None;
-            }
+                motion
+            })
+        } else { None };
+        let at = motion.map_or(disc, |m| m.at);
+        if self.panels.covers(at) {
+            let mut places = Places::new();
+            geometry.populate(&mut places, fit, &mut self.rng, &self.panels);
+            // Random mode does not consult learned or manual weights on a rejection.
+            if places.legal().contains(&true) { return self.take_place(places, &mut Ordinary(&mut |_,_| None), top); }
+            self.panel_fallbacks += 1;
         }
-        if self.track_progress {
-            // Keep only the first cell. Moving paths may fit away from the anchor before the
-            // first visible frame. Score that fitted center, not the floor foot or eventual hit.
-            let at = self.motion.map_or(disc, |m| m.at);
-            self.spawn_cell = super::egg_progress::cell_of(spawn_bounds(spans, top), at, None);
-        }
-        self.serial = self.serial.wrapping_add(1);
-        self.clock_started = true;
+        let cell = super::egg_progress::cell_of(geometry.grid, at, None);
+        self.install_place(Birth { disc, motion, vx, perch: perch || motion.is_some() }, cell, top);
         Some(())
     }
 
-    fn spawn_offstage(&mut self, last: Option<Point>, clear: &Clearance<'_>) -> Option<()> {
+    fn spawn_offstage(&mut self, last: Option<Point>, clear: &Clearance<'_>, panels: &Panels) -> Option<()> {
         let zone = self.zone?;
         let first_right = self.next_random() >> 31 == 0;
         let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
         let sides = if first_right { [Side::Right, Side::Left] } else { [Side::Left, Side::Right] };
-        let motion = sides.into_iter().find_map(|s| self.offstage_candidate(zone, s, last, clear))?;
+        let motion = sides.into_iter().find_map(|s| self.offstage_candidate(zone, s, last, clear, panels))?;
         let vx = [DRIFT_SPEED, -DRIFT_SPEED][usize::from(first_right)] * speed;
         self.install_offstage(motion, vx);
         Some(())
     }
 
-    fn offstage_candidate(&mut self, zone: Zone, side: Side, last: Option<Point>, clear: &Clearance<'_>) -> Option<Motion> {
+    fn offstage_candidate(&mut self, zone: Zone, side: Side, last: Option<Point>, clear: &Clearance<'_>, panels: &Panels) -> Option<Motion> {
         let body = [self.p1[0], self.p1[1] + BODY];
         let bounds = zone.rect(side)?;
         if (0..2).any(|axis| bounds[1][axis] < bounds[0][axis]) { return None; }
         let mut best = None;
         let mut penalty = f32::INFINITY;
-            for _ in 0..32 {
+        let path = self.path;
+        let mut sample = |region: Rect, corners: bool| {
+            for k in 0..if corners { 5 } else { 32 } {
                 let anchor = core::array::from_fn(|axis| {
+                    if corners && k != 0 { return region[((k-1) >> axis) & 1][axis]; }
                     let t = (self.next_random() >> 8) as f32 / (1u32 << 24) as f32;
-                    bounds[0][axis] + (bounds[1][axis] - bounds[0][axis]) * t
+                    (region[0][axis] + (region[1][axis] - region[0][axis]) * t).clamp(region[0][axis], region[1][axis])
                 });
                 if !clear(&zone, side, anchor, anchor) {
                     continue;
@@ -1076,6 +1096,7 @@ impl Run {
                     motion.at = anchor;
                 }
                 let at = motion.at;
+                if panels.covers(at) { continue; }
                 let distance = |p: Point| (at[0] - p[0]).hypot(at[1] - p[1]);
                 let short = (P1_GAP - distance(body))
                     .max(last.map_or(0.0, |p| MIN_GAP - distance(p)))
@@ -1084,9 +1105,21 @@ impl Run {
                     (best, penalty) = (Some(motion), short);
                 }
                 if short == 0.0 {
-                    break;
+                    return true;
                 }
             }
+            false
+        };
+        if !sample(bounds, false) && panels.any() {
+            // A tiny clear strip need not contain any of the random probes. Include both the
+            // fitted preimage and the free-air anchor case when the hull blocks that fit.
+            panels.open(bounds, &mut |piece| {
+                if sample(piece, true) { return; }
+                for right in [false, true] {
+                    if let Some(region) = placement::anchors(bounds, piece, Motion::fit(path, bounds, right).1) { sample(region, true); }
+                }
+            });
+        }
         best
     }
 
@@ -1105,19 +1138,19 @@ impl Run {
         self.clock_started = true;
     }
 
-    fn offstage_places(&mut self, last: Option<Point>, clear: &Clearance<'_>, places: &mut Places) {
+    fn offstage_places(&mut self, last: Option<Point>, clear: &Clearance<'_>, places: &mut Places, panels: &Panels) {
         let Some(zone) = self.zone else { return };
         for side in [Side::Left, Side::Right] {
-            if let Some(m) = self.offstage_candidate(zone, side, last, clear) {
+            if let Some(m) = self.offstage_candidate(zone, side, last, clear, panels) {
                 let vx = [DRIFT_SPEED, -DRIFT_SPEED][(self.next_random() >> 31) as usize] * SPEEDS[usize::from(self.rows[2].min(FAST))];
                 places.offer(9 + side as usize, Birth { disc: m.at, motion: Some(m), perch: true, vx }, 0.0, 0);
             }
         }
     }
 
-    fn adaptive_offstage(&mut self, last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver) -> Option<()> {
+    fn adaptive_offstage(&mut self, last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver, panels: &Panels) -> Option<()> {
         let mut places = Places::new();
-        self.offstage_places(last, clear, &mut places);
+        self.offstage_places(last, clear, &mut places, panels);
         self.take_place(places, driver, self.ground)
     }
 
@@ -1128,6 +1161,11 @@ impl Run {
         let cell = driver.choose_birth_cell(legal, unit)?;
         let birth = places.get(cell)?;
         if let Some(m) = birth.motion.filter(|m| m.side.is_some()) { self.install_offstage(m, birth.vx); return Some(()); }
+        self.install_place(birth, Some(cell as u8), top);
+        Some(())
+    }
+
+    fn install_place(&mut self, birth: Birth, cell: Option<u8>, top: f32) {
         let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
         let g = GRAVITY * speed * speed;
         let launch = (LAUNCH * speed).min((2.0 * g * (top - birth.disc[1]).max(0.0)).sqrt());
@@ -1136,10 +1174,9 @@ impl Run {
         self.motion = birth.motion;
         if self.motion.is_none() { self.path = None; }
         (self.age, self.fly, self.perch) = (0, [launch, birth.vx, g], birth.perch);
-        self.spawn_cell = Some(cell as u8);
+        self.spawn_cell = cell.filter(|_| self.track_progress);
         self.serial = self.serial.wrapping_add(1);
         self.clock_started = true;
-        Some(())
     }
 
     fn advance_motion(&mut self, clear: &Clearance<'_>) {

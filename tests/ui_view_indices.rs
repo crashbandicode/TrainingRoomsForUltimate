@@ -1034,6 +1034,8 @@ fn a_still_running_egg_only_observes_the_owning_layout() {
         }));
         assert_eq!(reads, expected, "view read in {game:?}, active {active}");
     }
-    assert!(include_str!("../src/runtime/features/hitbox.rs")
-        .contains("owner.eggs(|| RUN.lock().run.see(active, || view()))"));
+    let tick = include_str!("../src/runtime/ui/tick.rs");
+    let gate = tick.find("== waiting && target_owner == TargetHudOwner::Eggs").unwrap();
+    assert!(tick[gate..].contains("drop(resolved);\n        hitbox::observe_egg_hud(session, boxes)"));
+    assert!(include_str!("../src/runtime/features/hitbox.rs").contains("state.run.see(true, || view())"));
 }

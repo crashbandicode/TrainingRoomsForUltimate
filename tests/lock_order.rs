@@ -2167,7 +2167,7 @@ fn layout_menu_reads_are_nonblocking_and_a_blocking_edit_seed_fails() {
             let read = body.iter().position(|t| *t == Tok::Ident(request.into())).expect("fallible request");
             let defer = body[read..].iter().position(|t| *t == Tok::Ident("return".into())).expect("Busy defers") + read;
             for mutation in match key {
-                "hitbox::draw_orbs_at" => &["RUN", "ORB_PANES"][..],
+                "hitbox::draw_orbs_at" => &["ORB_PANES"][..],
                 "hud_draw::draw" => &["CONTAINERS"][..],
                 "native_pause::observe" => &["retire_pause_layout", "native_pause_sample"][..],
                 _ => &["renderer_lost", "set_visible"][..],

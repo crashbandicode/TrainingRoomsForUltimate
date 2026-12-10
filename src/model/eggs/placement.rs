@@ -21,6 +21,43 @@ impl Places {
 }
 
 type Band = [f32; 2];
+/// World rectangles forbidden to a birth centre, using the camera that draws the disc.
+/// Strip, combo card, notice, recording chip, counter plate, two target labels and native damage.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Panels { rects: [Rect; 8], n: usize }
+
+impl Panels {
+    pub const EMPTY: Self = Self { rects: [[[0.; 2]; 2]; 8], n: 0 };
+    pub fn projected(view: View, boxes: [Option<[f32; 4]>; 8]) -> Self {
+        let View(s, o, ..) = view;
+        let pad = (RADIUS * s[0].max(s[1])).min(super::super::hitbox_orbs::MAX_PANE / 2.) + 4.;
+        let mut out = Self::EMPTY;
+        for [l,b,r,t] in boxes.into_iter().flatten() {
+            out.rects[out.n] = [[(l-pad-o[0])/s[0], (b-pad-o[1])/s[1]], [(r+pad-o[0])/s[0], (t+pad-o[1])/s[1]]];
+            out.n += 1;
+        }
+        out
+    }
+    pub(super) fn any(&self) -> bool { self.n != 0 }
+    pub(super) fn covers(&self, [x,y]: Point) -> bool {
+        self.rects[..self.n].iter().any(|&[[l,b],[r,t]]| l <= x && x <= r && b <= y && y <= t)
+    }
+    /// Visit the disjoint uncovered pieces. Split only on real panel edges, so even a one-float
+    /// slit reaches the same floor/path intersection as an unobstructed cell.
+    pub(super) fn open(&self, rect: Rect, visit: &mut dyn FnMut(Rect)) {
+        fn cut(a: Rect, panels: &[Rect], visit: &mut dyn FnMut(Rect)) {
+            let Some((&p, rest)) = panels.split_first() else { visit(a); return };
+            let [[l,b],[r,t]] = a;
+            if p[1][0] < l || p[0][0] > r || p[1][1] < b || p[0][1] > t { cut(a, rest, visit); return; }
+            let (x,z) = (l.max(p[0][0]), r.min(p[1][0]));
+            if l < x { cut([[l,b],[x.next_down(),t]], rest, visit); }
+            if z < r { cut([[z.next_up(),b],[r,t]], rest, visit); }
+            if b < p[0][1] { cut([[x,b],[z,p[0][1].next_down()]], rest, visit); }
+            if p[1][1] < t { cut([[x,p[1][1].next_up()],[z,t]], rest, visit); }
+        }
+        cut(rect, &self.rects[..self.n], visit);
+    }
+}
 fn intersect(a: Band, b: Band) -> Option<Band> {
     let (lo, hi) = (a[0].max(b[0]), a[1].min(b[1]));
     (lo <= hi).then_some([lo, hi])
@@ -47,6 +84,13 @@ fn before_fit(cell: Band, fit: Option<Band>) -> Option<Band> {
     Some([if lo == fit[0] { f32::NEG_INFINITY } else { lo }, if hi == fit[1] { f32::INFINITY } else { hi }])
 }
 
+/// Invert both axes of the flight clamp, restricted to the original zone.
+pub(super) fn anchors(zone: Rect, output: Rect, fit: Rect) -> Option<Rect> {
+    let axis = |i: usize| intersect([zone[0][i], zone[1][i]], before_fit([output[0][i], output[1][i]], Some([fit[0][i], fit[1][i]]))?);
+    let ([l,r],[b,t]) = (axis(0)?,axis(1)?);
+    Some([[l,b],[r,t]])
+}
+
 /// Points on a possibly sloped floor with height in `height`. The flat/point cases have no
 /// division. Both endpoints are already clipped to the original usable floor span.
 fn floor_slice(floor: Floor, x: Band, height: Band) -> Option<Band> {
@@ -69,7 +113,7 @@ pub(super) struct Onstage<'a> {
 }
 
 impl Onstage<'_> {
-    pub fn populate(&self, places: &mut Places, fit: impl Fn(Floor) -> Option<Rect>, rng: &mut u32) {
+    pub fn populate(&self, places: &mut Places, fit: impl Fn(Floor) -> Option<Rect>, rng: &mut u32, panels: &Panels) {
         let can_fit = self.spans.iter().any(|s| fit(s.1).is_some());
         for &(span, floor) in self.spans {
             let bounds = fit(floor);
@@ -84,10 +128,12 @@ impl Onstage<'_> {
                 }
                 let fit = bounds.map(|b| Motion::fit(self.path, b, right).1.map(|v| [v[0].min(b[1][0]), v[1].min(b[1][1])]));
                 for i in 0..9 {
-                    let dimension = |axis: usize, index| before_fit(band([self.grid[0][axis], self.grid[1][axis]], index)?,
-                        fit.map(|r| [r[0][axis], r[1][axis]]));
-                    let Some(x) = dimension(0, i % 3).and_then(|b| intersect(span, b)) else { continue };
-                    let Some(y) = dimension(1, i / 3) else { continue };
+                    let cell = |axis: usize, index| band([self.grid[0][axis], self.grid[1][axis]], index);
+                    let (Some(x), Some(y)) = (cell(0, i % 3), cell(1, i / 3)) else { continue };
+                    panels.open([[x[0],y[0]],[x[1],y[1]]], &mut |piece| {
+                    let dimension = |axis: usize| before_fit([piece[0][axis],piece[1][axis]], fit.map(|r| [r[0][axis], r[1][axis]]));
+                    let Some(x) = dimension(0).and_then(|b| intersect(span, b)) else { return };
+                    let Some(y) = dimension(1) else { return };
                     for air in [false, true] {
                         if air && self.top - RADIUS < y[0] { continue; }
                         let heights = if air { [y[0] - RADIUS - REACH, (y[1] - RADIUS).min(self.top - 4.0 * RADIUS)] }
@@ -110,7 +156,7 @@ impl Onstage<'_> {
                                 m
                             });
                             let at = motion.map_or(disc, |m| m.at);
-                            if cell_of(self.grid, at, None) != Some(i as u8) { continue; }
+                            if panels.covers(at) || cell_of(self.grid, at, None) != Some(i as u8) { continue; }
                             let dist = |p: Point, q: Point| (p[0] - q[0]).hypot(p[1] - q[1]);
                             let from_last = self.last.map_or(0.0, |l| self.spacing - dist([at[0], at[1] + self.lift], l));
                             let short = from_last.max(P1_GAP - dist(at, self.body)).max(0.0);
@@ -119,6 +165,7 @@ impl Onstage<'_> {
                             if short == 0.0 { break; }
                         }
                     }
+                    });
                 }
             }
         }
@@ -181,12 +228,46 @@ mod tests {
     }
 
     #[test]
+    fn birth_clearance_uses_visible_fitted_centres() {
+        let view = View([10.; 2], [0.; 2], [-80.,80.], Some([-40.,90.]));
+        let spawn = |adaptive, path, panels: Panels, seed| {
+            let mut run = Run::IDLE;
+            run.start([FREE, ANY, NORMAL, DISC, WHOLE], seed);
+            run.configure(path, 0); run.track_progress(true); run.set_adaptive(adaptive);
+            run.set_blast([[-150.,-60.],[150.,100.]]); run.set_floors(&[[[-55.,0.],[55.,0.]]]);
+            run.see(true, || Some(view)); run.panels = panels;
+            let mut driver = Forced { want: 4, serial: None, legal: [false;CELLS], actual: None };
+            run.pass_driven(Pass { tick:false,y:0.,hits:&[],air:false,kind:6 }, &mut driver, NO_HULL);
+            (run,driver)
+        };
+        let mut boxes = [None;8];
+        // Birth radius 40 + 4 gap. The only remaining horizontal band is 100..101 on canvas.
+        boxes[0] = Some([-960.,-540.,56.,540.]); boxes[1] = Some([145.,-540.,960.,540.]);
+        let slit = Panels::projected(view, boxes);
+        let covered = Panels::projected(view, [Some([-960.,-540.,960.,540.]);8]);
+        for adaptive in [false,true] { for seed in 0..24 {
+            let (mut run,driver) = spawn(adaptive,0,slit,seed);
+            assert_eq!(run.panel_fallbacks,0);
+            let at = run.egg_at().unwrap(); assert!(at[0]>10. && at[0]<10.1);
+            if adaptive { assert_eq!(driver.legal, core::array::from_fn(|i| matches!(i,1|4|7))); }
+            run.see(true, || Some(View([12.;2], [300.;2], view.2, view.3))); run.panels = covered;
+            assert_eq!(run.egg_at(), Some(at));
+            for path in [0,1,2,4,8] {
+                let (normal,_) = spawn(adaptive,path,Panels::projected(view,[None;8]),seed);
+                let (fallback,_) = spawn(adaptive,path,covered,seed);
+                assert_eq!(fallback.egg_at(), normal.egg_at()); assert!(fallback.egg_at().is_some());
+                assert_eq!((normal.panel_fallbacks,fallback.panel_fallbacks),(0,1));
+            }
+        }}
+    }
+
+    #[test]
     fn sloped_disconnected_platforms_exclude_empty_cells() {
         let spans = [([-40., -30.], [[-50., 0.], [-20., 9.]]), ([30., 40.], [[20., 50.], [50., 44.]])];
         let grid = spawn_bounds(&spans, 100.);
         let mut places = Places::new();
         Onstage { spans: &spans, grid, top: 100., last: None, body: [0.;2], spacing: MIN_GAP, lift: 0., path: None, speed: 1. }
-            .populate(&mut places, |_| None, &mut 1);
+            .populate(&mut places, |_| None, &mut 1, &Panels::EMPTY);
         let legal = places.legal();
         assert!(legal[0] && legal[8]);
         for i in [1,2,4,6,7,9,10] { assert!(!legal[i], "no floor or reachable air for cell {i}"); }

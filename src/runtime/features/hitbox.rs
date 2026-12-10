@@ -1829,9 +1829,6 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
         return Err(Decline::Stale);
     }
     let _scope = HookScope::enter_hook(HookId::HitboxOrbs);
-    if late.is_none() {
-        owner.eggs(|| RUN.lock().run.see(active, || view()));
-    }
     let board = match (&late, scene) {
         (Some(late), Some(scene)) => Some(late_sample(scene, late.plan.frame)?),
         _ => scene.and_then(read_overlay_sample),
@@ -2127,6 +2124,14 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
         stats::orbs_drawn(n as u32, over);
     }
     Ok(())
+}
+
+/// Called once, after all plates have been drawn. Publish rectangles and camera together.
+pub(crate) unsafe fn observe_egg_hud(session: scene::Session, boxes: [Option<[f32; 4]>; 8]) {
+    let Some(mut state) = RUN.try_lock() else { return };
+    if scene::receipt() != Some(session) || !state.run.running() { return; }
+    state.run.see(true, || view());
+    state.run.panels = state.run.view.map_or(eggs::Panels::EMPTY, |v| eggs::Panels::projected(v, boxes));
 }
 
 /// The camera this tick (`eggs::View`): two points of the fighters' plane projected on the canvas.

@@ -97,6 +97,8 @@ Changing the move data or picking a different occurrence of its hitbox starts a 
 
 ## Practise weaker spawn cells
 
+New targets avoid shown HUD panels when room permits. Later camera movement does not move a live target.
+
 | Setting | Result |
 |---|---|
 | Target flight → Spawn area → Adaptive | With tracking on, weaker and rarely sampled reachable cells get more turns. |
