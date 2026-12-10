@@ -5,7 +5,7 @@ Name a start in Guard the Edge, Juggler or Ledge Trap and load it later, or make
 
 ## Save and load a set-up
 
-<video src="../media/tut-saved-setups-load.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-saved-setups-load.mp4" autoplay muted loop playsinline controls></video>
 
 *Saved set-ups: pick a file, Load, then Start.* [Open the clip](../media/tut-saved-setups-load.mp4)
 
@@ -21,7 +21,7 @@ Name a start in Guard the Edge, Juggler or Ledge Trap and load it later, or make
 
 ## What a set-up keeps
 
-<video src="../media/tut-saved-setups-keeps.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-saved-setups-keeps.mp4" autoplay muted loop playsinline controls></video>
 
 *Load writes the set-up's CPU percent into the row.* [Open the clip](../media/tut-saved-setups-keeps.mp4)
 
@@ -36,7 +36,7 @@ Loading writes the kept percent and options into the game's rows; Juggler has no
 
 ## Make a set-up from a replay
 
-<video src="../media/tut-setup-from-replay.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-setup-from-replay.mp4" autoplay muted loop playsinline controls></video>
 
 *A Juggle mark becomes a saved Juggler set-up.* [Open the clip](../media/tut-setup-from-replay.mp4)
 
@@ -66,7 +66,7 @@ Recordings made before rc.17 don't store their stage, so stages with the same ma
 
 ## Good to know
 
-<video src="../media/tut-saved-setups-lists.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-saved-setups-lists.mp4" autoplay muted loop playsinline controls></video>
 
 *Juggler's list is empty; Guard the Edge's holds the file.* [Open the clip](../media/tut-saved-setups-lists.mp4)
 

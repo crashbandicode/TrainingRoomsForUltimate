@@ -7,7 +7,7 @@
 
 *Choose the fighter and mode below Start.*
 
-<video src="../media/tut-guard-edge-setup-and-score.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-guard-edge-setup-and-score.mp4" autoplay muted loop playsinline controls></video>
 
 *Place the CPU offstage, then secure a stock.* [Open the clip](../media/tut-guard-edge-setup-and-score.mp4)
 

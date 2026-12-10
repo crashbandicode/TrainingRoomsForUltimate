@@ -43,7 +43,7 @@ The original comparison used 0.2.0-rc.3 (`p23/rc3-candidate` `3c8f5bc`, 2026-11-
 
 ## Menu
 
-<video src="media/rc14-menu-tour.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-menu-tour.mp4" autoplay muted loop playsinline controls></video>
 *Five menu pages, then three hitbox layers selected.* [Open the clip](media/rc14-menu-tour.mp4)
 
 | Change | Where in the code |
@@ -92,15 +92,15 @@ The original comparison used 0.2.0-rc.3 (`p23/rc3-candidate` `3c8f5bc`, 2026-11-
 
 
 
-<video src="media/rc11-cycle-switch.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc11-cycle-switch.mp4" autoplay muted loop playsinline controls></video>
 
 *Cycle badges show the order of Player 1’s fighter swaps.* [Open the clip](media/rc11-cycle-switch.mp4)
 
-<video src="media/rc11-menu-shortcut.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc11-menu-shortcut.mp4" autoplay muted loop playsinline controls></video>
 
 *A new menu shortcut applies at once* [Open the clip](media/rc11-menu-shortcut.mp4)
 
-<video src="media/rc11-replay-capture.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc11-replay-capture.mp4" autoplay muted loop playsinline controls></video>
 
 *Replay capture, menu and Deluxe overlay* [Open the clip](media/rc11-replay-capture.mp4)
 
@@ -141,7 +141,7 @@ The original comparison used 0.2.0-rc.3 (`p23/rc3-candidate` `3c8f5bc`, 2026-11-
 
 
 
-<video src="media/rc7-respawn-off.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc7-respawn-off.mp4" autoplay muted loop playsinline controls></video>
 
 *Respawn on platform Off: instant respawn* [Open the clip](media/rc7-respawn-off.mp4)
 

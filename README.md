@@ -7,7 +7,7 @@ Pre-release: [v0.5.7](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUlti
 
 ## Notable features
 
-<video src="docs/media/tut-practice-games-reel.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/tut-practice-games-reel.mp4" autoplay muted loop playsinline controls></video>
 
 *A set-up, then eight practice games (rc.17, Dec 1 2026).* [Open the clip](docs/media/tut-practice-games-reel.mp4)
 
@@ -17,7 +17,7 @@ Place yourself and the CPU, then drill one thing with a score on screen: [the pr
 
 ### Recordings you can drill
 
-<video src="docs/media/tut-input-drill-record.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/tut-input-drill-record.mp4" autoplay muted loop playsinline controls></video>
 
 *Record three dashes, miss once, then finish clean 1/1.* [Open the clip](docs/media/tut-input-drill-record.mp4)
 
@@ -25,7 +25,7 @@ Record a dash-back or a string of short hops, then [try to match your timing](do
 
 ### Replay clip editor
 
-<video src="docs/media/tut-clip-playhead.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/tut-clip-playhead.mp4" autoplay muted loop playsinline controls></video>
 
 *Browse a replay, then set the start and end with L and R.* [Open the clip](docs/media/tut-clip-playhead.mp4)
 
@@ -33,7 +33,7 @@ Record a dash-back or a string of short hops, then [try to match your timing](do
 
 ### Match recordings in practice
 
-<video src="docs/media/rc13-replay-capture.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/rc13-replay-capture.mp4" autoplay muted loop playsinline controls></video>
 
 *The results screen confirms that the replay was saved* [Open the clip](docs/media/rc13-replay-capture.mp4)
 
@@ -41,7 +41,7 @@ With Replay capture on, save the replay and [choose a fighter's recorded inputs]
 
 ### Fighter swaps and cycles
 
-<video src="docs/media/tut-fighter-cycle-three.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/tut-fighter-cycle-three.mp4" autoplay muted loop playsinline controls></video>
 
 *A cycle of three: Link, Samus, Yoshi, then Mario again.* [Open the clip](docs/media/tut-fighter-cycle-three.mp4)
 
@@ -49,19 +49,19 @@ Stay on stage between matchups: pick a different fighter or [set a rotation](doc
 
 ### Ready fighters
 
-<video src="docs/media/tut-ready-fighters-load.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/tut-ready-fighters-load.mp4" autoplay muted loop playsinline controls></video>
 
 *Ready Fighters to 10: Loading 4/6, then Ready 6/6.* [Open the clip](docs/media/tut-ready-fighters-load.mp4)
 
 Fighters that aren't preloaded take longer to swap in.
 
-<video src="docs/media/tut-ready-vs-cold.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/tut-ready-vs-cold.mp4" autoplay muted loop playsinline controls></video>
 
 *The same swap: not ready on the left, ready on the right.* [Open the clip](docs/media/tut-ready-vs-cold.mp4)
 
 ### Waiting-room practice
 
-<video src="docs/media/rc11-lobby-practice.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/rc11-lobby-practice.mp4" autoplay muted loop playsinline controls></video>
 
 *Lobby Practice on the menu in a local wireless room* [Open the clip](docs/media/rc11-lobby-practice.mp4)
 
@@ -69,7 +69,7 @@ While you wait in Quickplay or local wireless, [practise against the first partn
 
 ### Stage changes and rotations
 
-<video src="docs/media/tut-stage-change.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/tut-stage-change.mp4" autoplay muted loop playsinline controls></video>
 
 *The fighters move to the Omega form of Battlefield.* [Open the clip](docs/media/tut-stage-change.mp4)
 
@@ -77,7 +77,7 @@ Try the same matchup on a different stage without leaving Training, or [choose a
 
 ### Choose Kirby's hat lineup
 
-<video src="docs/media/tut-kirby-hat.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/tut-kirby-hat.mp4" autoplay muted loop playsinline controls></video>
 
 *Kirby puts on Mario's cap without inhaling Mario.* [Open the clip](docs/media/tut-kirby-hat.mp4)
 
@@ -85,7 +85,7 @@ Give Kirby a [lineup of copy abilities](docs/guide/fighter-cycles.md#kirby-hats)
 
 ### Saved Mii fighters
 
-<video src="docs/media/tut-mii-pick.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/tut-mii-pick.mp4" autoplay muted loop playsinline controls></video>
 
 *A saved Mii Brawler cycles into Player 1's spot.* [Open the clip](docs/media/tut-mii-pick.mp4)
 
@@ -93,7 +93,7 @@ Give Kirby a [lineup of copy abilities](docs/guide/fighter-cycles.md#kirby-hats)
 
 ### Items on demand
 
-<video src="docs/media/tut-character-item.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="docs/media/tut-character-item.mp4" autoplay muted loop playsinline controls></video>
 
 *Daisy takes her own turnip from the item grid.* [Open the clip](docs/media/tut-character-item.mp4)
 

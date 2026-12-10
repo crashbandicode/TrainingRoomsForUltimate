@@ -3,7 +3,7 @@
 
 ## Escape a capture
 
-<video src="../media/tut-mash-out.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-mash-out.mp4" autoplay muted loop playsinline controls></video>
 
 *Mario escapes the CPU's grab.* [Open the clip](../media/tut-mash-out.mp4)
 

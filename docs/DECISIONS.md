@@ -1877,7 +1877,7 @@ Opened 2026-11-14 with the question whether pill shapes are used where they shou
 
 #### rc14-eggs · Eggs-ercise mode (rc.14): nine decisions
 
-<video src="media/rc14-eggs-demo.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-eggs-demo.mp4" autoplay muted loop playsinline controls></video>
 
 *A jab leaves the egg intact. A neutral air breaks it.* [Open the clip](media/rc14-eggs-demo.mp4)
 
@@ -3105,7 +3105,7 @@ The 2026-11-25 proposal used the Break the Targets crosshair to edit a save dire
 
 ### Newest takes (the rc.14 build, footer "rc14 8199c696", shot about 23:50Z)
 
-<video src="media/rc14-preview-btt-layouts.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-btt-layouts.mp4" autoplay muted loop playsinline controls></video>
 
 *Save two layouts and reload the first* [Open the clip](media/rc14-preview-btt-layouts.mp4)
 
@@ -3123,35 +3123,35 @@ The 2026-11-25 proposal used the Break the Targets crosshair to edit a save dire
 - A opened Load, Rename, Duplicate and Delete for the selected layout. Load enabled Break the Targets and restored three targets.
 - The reshoot on list-padding build `rc14 4f810d34` showed names clear of the selection box and green outline. “3 targets” cleared the right edge.
 
-<video src="media/rc14-preview-btt-layouts-list.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-btt-layouts-list.mp4" autoplay muted loop playsinline controls></video>
 
 *Saved layouts, layout actions and Load* [Open the clip](media/rc14-preview-btt-layouts-list.mp4)
 
 - **Eggs-ercise, 1 minute:** the menu sets Eggs-ercise to 1 minute. A neutral air breaks the target, and the count goes
 from 0 to 1.
 
-<video src="media/rc14-preview-eggs-1-minute-v2.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-eggs-1-minute-v2.mp4" autoplay muted loop playsinline controls></video>
 
 *Eggs-ercise, 1 minute, on the rc.14 build* [Open the clip](media/rc14-preview-eggs-1-minute-v2.mp4)
 
 - **Target speed (new):** the same run side by side, with Target speed set to Slow and to Fast. A Slow target drifts down
 for about three seconds. A Fast one settles in about half a second.
 
-<video src="media/rc14-preview-eggs-speed.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-eggs-speed.mp4" autoplay muted loop playsinline controls></video>
 
 *Eggs-ercise target speed, Slow beside Fast* [Open the clip](media/rc14-preview-eggs-speed.mp4)
 
 - **Target: CPU:** on 10 targets, the Target row is switched from Disc to CPU. Fox jabs the CPU three times and the notice
 counts 1/10, 2/10, 3/10. After each counted hit the CPU is put back at a fresh spot at 0 %. No disc appears.
 
-<video src="media/rc14-preview-eggs-cpu-target-v2.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-eggs-cpu-target-v2.mp4" autoplay muted loop playsinline controls></video>
 
 *Eggs-ercise with the CPU as the target, on the rc.14 build* [Open the clip](media/rc14-preview-eggs-cpu-target-v2.mp4)
 
 - **10 targets:** Eggs-ercise goes from Off to 10 targets, and the clock counts up as Fox breaks them one by one (0/10, 3/10,
 7/10, 9/10). The tenth stops it: "Done! 10 in 0:15.53 (best 0:15.53)". Shot on the list-padding build ("rc14 4f810d34").
 
-<video src="media/rc14-preview-eggs-n-targets-v2.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-eggs-n-targets-v2.mp4" autoplay muted loop playsinline controls></video>
 
 *Eggs-ercise, 10 targets, on the rc.14 build* [Open the clip](media/rc14-preview-eggs-n-targets-v2.mp4)
 
@@ -3159,14 +3159,14 @@ counts 1/10, 2/10, 3/10. After each counted hit the CPU is put back at a fresh s
 crosshair moves, and A places three targets ("Place targets 3/10"). B removes the last one, and X starts at Ready with
 the two left ("Targets 0/2 0:00.00").
 
-<video src="media/rc14-preview-btt-place-v2.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-btt-place-v2.mp4" autoplay muted loop playsinline controls></video>
 
 *Place three targets, remove one and start* [Open the clip](media/rc14-preview-btt-place-v2.mp4)
 
 - **Break the Targets, a run:** at Ready the clock reads 0:00.00 and starts on the first input. Three breaks later it stops:
 "Done! 3 in 0:04.73 (best 0:04.73)". Then it's Ready again, with every target back.
 
-<video src="media/rc14-preview-btt-run-v2.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-btt-run-v2.mp4" autoplay muted loop playsinline controls></video>
 
 *Break the Targets: a full run to Done! and back to Ready* [Open the clip](media/rc14-preview-btt-run-v2.mp4)
 
@@ -3176,7 +3176,7 @@ the two left ("Targets 0/2 0:00.00").
 
 ### CPU tag at the top of a flight
 
-<video src="media/rc14-preview-cpu-tag-apex.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-cpu-tag-apex.mp4" autoplay muted loop playsinline controls></video>
 
 *CPU tag passing behind the old notice band* [Open the clip](media/rc14-preview-cpu-tag-apex.mp4)
 
@@ -3192,7 +3192,7 @@ the two left ("Targets 0/2 0:00.00").
 
 ### Break the Targets
 
-<video src="media/rc14-preview-btt-place.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-btt-place.mp4" autoplay muted loop playsinline controls></video>
 
 *Break the Targets: placing three targets* [Open the clip](media/rc14-preview-btt-place.mp4)
 
@@ -3201,7 +3201,7 @@ cursor is (three placed here).
 
 - **A run:** the clock starts on your first input. Break all three: "Done! 3 in 0:04.08 (best 0:04.06)".
 
-<video src="media/rc14-preview-btt-run.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-btt-run.mp4" autoplay muted loop playsinline controls></video>
 
 *Three-target run with the clock and best time* [Open the clip](media/rc14-preview-btt-run.mp4)
 
@@ -3209,7 +3209,7 @@ cursor is (three placed here).
 
 ### Eggs-ercise
 
-<video src="media/rc14-preview-eggs-1-minute.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-eggs-1-minute.mp4" autoplay muted loop playsinline controls></video>
 
 *Eggs-ercise, 1 minute* [Open the clip](media/rc14-preview-eggs-1-minute.mp4)
 
@@ -3217,13 +3217,13 @@ cursor is (three placed here).
 
 - **10 targets:** a timed run to ten breaks, with your best kept: "Done! 10 in 0:17.25 (best 0:17.25)".
 
-<video src="media/rc14-preview-eggs-n-targets.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-eggs-n-targets.mp4" autoplay muted loop playsinline controls></video>
 
 *Eggs-ercise, 10 targets* [Open the clip](media/rc14-preview-eggs-n-targets.mp4)
 
 - **Target: CPU:** the CPU is the target. Each hit counts, and the CPU resets to 0 % at a new spot.
 
-<video src="media/rc14-preview-eggs-cpu-target.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/rc14-preview-eggs-cpu-target.mp4" autoplay muted loop playsinline controls></video>
 
 *Eggs-ercise with the CPU as the target* [Open the clip](media/rc14-preview-eggs-cpu-target.mp4)
 

@@ -5,7 +5,7 @@ From CPU, press R three times.
 
 ## Player 1 and CPU
 
-<video src="../media/tut-fighter-cycle-three.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-fighter-cycle-three.mp4" autoplay muted loop playsinline controls></video>
 
 *Cycle Player: Link, Samus, Yoshi, Mario. rc.17, 2026-11-30.* [Open the clip](../media/tut-fighter-cycle-three.mp4)
 
@@ -16,8 +16,8 @@ See [Fighter cycles](../guide/fighter-cycles.md).
 | <a id="player-swapping"></a>Player Swapping | On, **Off** | Enables Cycle Player. Manual fighter picks work either way. |
 | Player Character | Any fighter | A picks the shown form. Close to apply. |
 | CPU Character | Any fighter | Pick the CPU fighter and form. |
-| <a id="character-cycles"></a>Character Cycles | **All**, or your own order | The order the cycle chords step through, per role. ZR switches role. <video src="../media/rc11-cycle-switch.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-cycle-switch.mp4) |
-| <a id="solo-popo-original-ice-climbers"></a>Solo lead (original Ice Climbers) | On, **Off** | On keeps Player 1's starting lead alone. [Cycle Solo](../guide/fighter-cycles.md#solo-popo) is separate. <video src="../media/rc11-solo-popo.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-solo-popo.mp4) |
+| <a id="character-cycles"></a>Character Cycles | **All**, or your own order | The order the cycle chords step through, per role. ZR switches role. <video width="640" src="../media/rc11-cycle-switch.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-cycle-switch.mp4) |
+| <a id="solo-popo-original-ice-climbers"></a>Solo lead (original Ice Climbers) | On, **Off** | On keeps Player 1's starting lead alone. [Cycle Solo](../guide/fighter-cycles.md#solo-popo) is separate. <video width="640" src="../media/rc11-solo-popo.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-solo-popo.mp4) |
 
 ### Fighter forms
 
@@ -27,20 +27,20 @@ In Training or waiting-room practice, X previews and A picks.
 
 | Fighter tile | Clip | Forms in X order |
 | --- | --- | --- |
-| Olimar | <video src="../media/training-cpu-alph-form-e94.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`e94df92ae`*<br>[Open the clip](../media/training-cpu-alph-form-e94.mp4) | Olimar → Alph |
-| Byleth | <video src="../media/training-p1-byleth-form-e94.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`e94df92ae`*<br>[Open the clip](../media/training-p1-byleth-form-e94.mp4) | Male → Female |
-| Robin | <video src="../media/training-robin-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-robin-forms.mp4) | Male → Female |
-| Corrin | <video src="../media/training-corrin-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-corrin-forms.mp4) | Male → Female |
-| Wii Fit Trainer | <video src="../media/training-wii-fit-trainer-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-wii-fit-trainer-forms.mp4) | Female → Male |
-| Inkling | <video src="../media/training-inkling-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-inkling-forms.mp4) | Girl → Boy |
-| Bowser Jr. | <video src="../media/training-bowser-jr-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-bowser-jr-forms.mp4) | Bowser Jr., Larry, Roy, Wendy, Iggy, Morton, Lemmy, Ludwig |
-| Hero | <video src="../media/training-hero-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-hero-forms.mp4) | Luminary → Erdrick → Solo → Eight. The game names each one Hero. |
-| Steve | <video src="../media/training-steve-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-steve-forms.mp4) | Steve → Alex → Zombie → Enderman |
-| Villager | <video src="../media/training-villager-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`9616903e8`*<br>[Open the clip](../media/training-villager-forms.mp4) | Boy → Girl |
-| Ice Climbers | <video src="../media/training-ice-climbers-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`786b43d4`*<br>[Open the clip](../media/training-ice-climbers-forms.mp4)<br><video src="../media/training-ice-climbers-direct-pair.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;04&nbsp;·&nbsp;`29e4e615`*<br>[Open the clip](../media/training-ice-climbers-direct-pair.mp4) | Popo leads → Nana leads. From a different starting fighter, both climbers load. |
-| Pikachu | <video src="../media/training-pikachu-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`c4197808`*<br>[Open the clip](../media/training-pikachu-forms.mp4) | Pikachu (M) → Pikachu (F). (F) wears the Selene hat. |
-| Pyra / Mythra | <video src="../media/training-aegis-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-aegis-forms.mp4) | Pyra → Mythra |
-| Pokémon Trainer | <video src="../media/training-pokemon-trainer-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-pokemon-trainer-forms.mp4) | Squirtle → Ivysaur → Charizard |
+| Olimar | <video width="640" src="../media/training-cpu-alph-form-e94.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`e94df92ae`*<br>[Open the clip](../media/training-cpu-alph-form-e94.mp4) | Olimar → Alph |
+| Byleth | <video width="640" src="../media/training-p1-byleth-form-e94.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`e94df92ae`*<br>[Open the clip](../media/training-p1-byleth-form-e94.mp4) | Male → Female |
+| Robin | <video width="640" src="../media/training-robin-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-robin-forms.mp4) | Male → Female |
+| Corrin | <video width="640" src="../media/training-corrin-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-corrin-forms.mp4) | Male → Female |
+| Wii Fit Trainer | <video width="640" src="../media/training-wii-fit-trainer-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-wii-fit-trainer-forms.mp4) | Female → Male |
+| Inkling | <video width="640" src="../media/training-inkling-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-inkling-forms.mp4) | Girl → Boy |
+| Bowser Jr. | <video width="640" src="../media/training-bowser-jr-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-bowser-jr-forms.mp4) | Bowser Jr., Larry, Roy, Wendy, Iggy, Morton, Lemmy, Ludwig |
+| Hero | <video width="640" src="../media/training-hero-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-hero-forms.mp4) | Luminary → Erdrick → Solo → Eight. The game names each one Hero. |
+| Steve | <video width="640" src="../media/training-steve-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-steve-forms.mp4) | Steve → Alex → Zombie → Enderman |
+| Villager | <video width="640" src="../media/training-villager-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`9616903e8`*<br>[Open the clip](../media/training-villager-forms.mp4) | Boy → Girl |
+| Ice Climbers | <video width="640" src="../media/training-ice-climbers-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`786b43d4`*<br>[Open the clip](../media/training-ice-climbers-forms.mp4)<br><video width="640" src="../media/training-ice-climbers-direct-pair.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;04&nbsp;·&nbsp;`29e4e615`*<br>[Open the clip](../media/training-ice-climbers-direct-pair.mp4) | Popo leads → Nana leads. From a different starting fighter, both climbers load. |
+| Pikachu | <video width="640" src="../media/training-pikachu-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`c4197808`*<br>[Open the clip](../media/training-pikachu-forms.mp4) | Pikachu (M) → Pikachu (F). (F) wears the Selene hat. |
+| Pyra / Mythra | <video width="640" src="../media/training-aegis-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-aegis-forms.mp4) | Pyra → Mythra |
+| Pokémon Trainer | <video width="640" src="../media/training-pokemon-trainer-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-pokemon-trainer-forms.mp4) | Squirtle → Ivysaur → Charizard |
 
 #### How the picker works
 
@@ -53,7 +53,7 @@ In Training or waiting-room practice, X previews and A picks.
 
 ## Extras
 
-<video src="../media/tut-kirby-hat.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-kirby-hat.mp4" autoplay muted loop playsinline controls></video>
 
 *Kirby gets Mario's cap.* [Open the clip](../media/tut-kirby-hat.mp4)
 
@@ -61,15 +61,15 @@ Kirby hats, Player 1’s item and [Mii fighters](../guide/mii.md).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
-| <a id="kirby-hats"></a>Kirby Hats | **Mario**, All, or your own order | The hat order Kirby copies, for each role. <video src="../media/rc7-kirby-hats.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc7-kirby-hats.mp4) |
-| <a id="give-item"></a>Give item | 39 items | A picks Player 1's item. Closing the menu delivers it. <video src="../media/tut-character-item.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-character-item.mp4) |
-| <a id="mii-brawler"></a>Mii Brawler | A saved, replay or new Mii | The Mii used for the Brawler. <video src="../media/rc7-mii-editor.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc7-mii-editor.mp4) |
-| <a id="mii-swordfighter"></a>Mii Swordfighter | A saved, replay or new Mii | The Mii used for the Swordfighter. <video src="../media/rc11-mii-swordfighter.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mii-swordfighter.mp4) |
-| <a id="mii-gunner"></a>Mii Gunner | A saved, replay or new Mii | The Mii used for the Gunner. <video src="../media/rc11-mii-gunner.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mii-gunner.mp4) |
+| <a id="kirby-hats"></a>Kirby Hats | **Mario**, All, or your own order | The hat order Kirby copies, for each role. <video width="640" src="../media/rc7-kirby-hats.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc7-kirby-hats.mp4) |
+| <a id="give-item"></a>Give item | 39 items | A picks Player 1's item. Closing the menu delivers it. <video width="640" src="../media/tut-character-item.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-character-item.mp4) |
+| <a id="mii-brawler"></a>Mii Brawler | A saved, replay or new Mii | The Mii used for the Brawler. <video width="640" src="../media/rc7-mii-editor.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc7-mii-editor.mp4) |
+| <a id="mii-swordfighter"></a>Mii Swordfighter | A saved, replay or new Mii | The Mii used for the Swordfighter. <video width="640" src="../media/rc11-mii-swordfighter.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mii-swordfighter.mp4) |
+| <a id="mii-gunner"></a>Mii Gunner | A saved, replay or new Mii | The Mii used for the Gunner. <video width="640" src="../media/rc11-mii-gunner.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mii-gunner.mp4) |
 
 ## Stages
 
-<video src="../media/tut-stage-change.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-stage-change.mp4" autoplay muted loop playsinline controls></video>
 
 *Both fighters move to Battlefield Ω.* [Open the clip](../media/tut-stage-change.mp4)
 
@@ -77,36 +77,36 @@ Change the stage now, or set up practice in the waiting room ([Stages](../guide/
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
-| <a id="change-stage"></a>Change Stage | 117 game stages, plus Stage Builder stages | Y cycles available forms. A changes stage and closes the menu. <video src="../media/rc11-change-stage.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-change-stage.mp4) |
-| <a id="lobby-practice"></a>Lobby Practice | **On**, Off | On adds waiting-room practice. Off limits practice to Training. <video src="../media/rc11-lobby-practice.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-lobby-practice.mp4)<br><video src="../media/training-ice-climbers-room-pair.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;04&nbsp;·&nbsp;`29e4e615`*<br>[Open the clip](../media/training-ice-climbers-room-pair.mp4) |
-| <a id="lobby-stages"></a>Lobby Stages | **Waiting Room only**, All, or your own order | Set the rotation order. X switches to Direct for one fixed stage. <video src="../media/rc11-lobby-stages.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-lobby-stages.mp4) |
-| <a id="training-stage-rotation"></a>Training Stage Rotation | On, **Off** | On: Training moves through the Lobby Stages order. <video src="../media/rc11-stage-rotation.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-stage-rotation.mp4) |
-| <a id="stage-hazards"></a>Stage Hazards | On, **Off** | On: hazards are active. It applies as a stage loads. <video src="../media/rc12-stage-hazards.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-stage-hazards.mp4) |
-| <a id="lobby-items"></a>Lobby Items | **On**, Off | Off stops automatic drops and clears existing items once. <video src="../media/rc12-lobby-items.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-lobby-items.mp4) |
-| <a id="respawn-on-platform"></a>Respawn on platform | On, **Off** | On: respawn on the revival platform, invincible. Off: instant respawn. <video src="../media/rc7-respawn-on.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc7-respawn-on.mp4) |
+| <a id="change-stage"></a>Change Stage | 117 game stages, plus Stage Builder stages | Y cycles available forms. A changes stage and closes the menu. <video width="640" src="../media/rc11-change-stage.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-change-stage.mp4) |
+| <a id="lobby-practice"></a>Lobby Practice | **On**, Off | On adds waiting-room practice. Off limits practice to Training. <video width="640" src="../media/rc11-lobby-practice.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-lobby-practice.mp4)<br><video width="640" src="../media/training-ice-climbers-room-pair.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;04&nbsp;·&nbsp;`29e4e615`*<br>[Open the clip](../media/training-ice-climbers-room-pair.mp4) |
+| <a id="lobby-stages"></a>Lobby Stages | **Waiting Room only**, All, or your own order | Set the rotation order. X switches to Direct for one fixed stage. <video width="640" src="../media/rc11-lobby-stages.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-lobby-stages.mp4) |
+| <a id="training-stage-rotation"></a>Training Stage Rotation | On, **Off** | On: Training moves through the Lobby Stages order. <video width="640" src="../media/rc11-stage-rotation.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-stage-rotation.mp4) |
+| <a id="stage-hazards"></a>Stage Hazards | On, **Off** | On: hazards are active. It applies as a stage loads. <video width="640" src="../media/rc12-stage-hazards.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-stage-hazards.mp4) |
+| <a id="lobby-items"></a>Lobby Items | **On**, Off | Off stops automatic drops and clears existing items once. <video width="640" src="../media/rc12-lobby-items.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-lobby-items.mp4) |
+| <a id="respawn-on-platform"></a>Respawn on platform | On, **Off** | On: respawn on the revival platform, invincible. Off: instant respawn. <video width="640" src="../media/rc7-respawn-on.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc7-respawn-on.mp4) |
 
 ## Loading
 
-<video src="../media/tut-ready-fighters-load.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-ready-fighters-load.mp4" autoplay muted loop playsinline controls></video>
 *Ready Fighters to 10: Loading 4/6, then Ready 6/6.* [Open the clip](../media/tut-ready-fighters-load.mp4)
 
 Keep fighters and hats ready to shorten swap times; a fighter that isn't ready takes longer to swap in ([Fighter cycles](../guide/fighter-cycles.md#what-the-loading-rows-do)).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
-| Cycle Preload | Off, 1 to **5** | How many fighters per role are kept ready for swaps. <video src="../media/rc12-cycle-preload.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-cycle-preload.mp4) |
-| Preload | Fighters, Hats, **Both** | What is kept ready. <video src="../media/rc12-preload.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-preload.mp4) |
+| Cycle Preload | Off, 1 to **5** | How many fighters per role are kept ready for swaps. <video width="640" src="../media/rc12-cycle-preload.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-cycle-preload.mp4) |
+| Preload | Fighters, Hats, **Both** | What is kept ready. <video width="640" src="../media/rc12-preload.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-preload.mp4) |
 | Ready Fighters | 2 to 12, **10** | The total kept ready across both roles, the two on screen included. [Clip](../media/tut-ready-vs-cold.mp4) |
-| Ready Hats | 0 to **5** | Hats kept ready. <video src="../media/rc12-preload-hats.mp4" autoplay muted loop playsinline controls></video> *At 5, the hat appears sooner here.* [Open the clip](../media/rc12-preload-hats.mp4) |
-| Ready Fighter Bodies | Off, 2, **3** | Bodies per role slot, including its active fighter. Off disables groups. <video src="../media/rc12-ready-fighter-bodies.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-ready-fighter-bodies.mp4) [Still](../media/tut-loading-ready-fighter-bodies.png) |
-| Group Swap | **On**, Off | Allow extra groups per slot. Off keeps both banks without extras. <video src="../media/rc12-group-swap.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-group-swap.mp4) |
-| Swap groups | Seven entries, **all On** | Choose which swaps happen together. Greyed entries explain why. <video src="../media/rc12-swap-groups.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-swap-groups.mp4) [Help line](../media/tut-loading-swap-groups.png) |
+| Ready Hats | 0 to **5** | Hats kept ready. <video width="640" src="../media/rc12-preload-hats.mp4" autoplay muted loop playsinline controls></video> *At 5, the hat appears sooner here.* [Open the clip](../media/rc12-preload-hats.mp4) |
+| Ready Fighter Bodies | Off, 2, **3** | Bodies per role slot, including its active fighter. Off disables groups. <video width="640" src="../media/rc12-ready-fighter-bodies.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-ready-fighter-bodies.mp4) [Still](../media/tut-loading-ready-fighter-bodies.png) |
+| Group Swap | **On**, Off | Allow extra groups per slot. Off keeps both banks without extras. <video width="640" src="../media/rc12-group-swap.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-group-swap.mp4) |
+| Swap groups | Seven entries, **all On** | Choose which swaps happen together. Greyed entries explain why. <video width="640" src="../media/rc12-swap-groups.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-swap-groups.mp4) [Help line](../media/tut-loading-swap-groups.png) |
 
 <a id="memory-limits"></a>
 
 ### Memory limits
 
-<video src="../media/tut-ready-too-many.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-ready-too-many.mp4" autoplay muted loop playsinline controls></video>
 
 *Loaded 9/12; 3 wait for memory; 6 cold. rc.17, 2026-12-01.* [Open the clip](../media/tut-ready-too-many.mp4)
 
@@ -119,12 +119,12 @@ Each ready fighter takes about 35 to 275 MiB, so free memory can keep fewer read
 | Loaded 7/9 (2 waiting for memory) | Two don't fit now; they are retried, or load cold when picked. [Close-up](../media/tut-ready-too-many-zoom.mp4) |
 | Loaded 7/9 (2 load after you pause) | Opening the pause menu frees the room those two need. |
 | Ready Fighters 8/9: 1 stays cold | Your cycles need 9; Ready Fighters keeps 8. [Ready against cold](../media/tut-ready-vs-cold.mp4) |
-| Not enough memory to load this fighter | Fighter stays. Shorten cycles, lower Ready Fighters, or retry. <video src="../media/tut-ready-memory-refused.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-ready-memory-refused.mp4) [Close-up](../media/tut-ready-memory-refused-zoom.mp4) *rc.17, 2026-12-01* |
+| Not enough memory to load this fighter | Fighter stays. Shorten cycles, lower Ready Fighters, or retry. <video width="640" src="../media/tut-ready-memory-refused.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-ready-memory-refused.mp4) [Close-up](../media/tut-ready-memory-refused-zoom.mp4) *rc.17, 2026-12-01* |
 | The same for a preloaded fighter | A switch can still be refused when very little memory is left. |
 
 ## Practice games
 
-<video src="../media/tut-mash-out.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-mash-out.mp4" autoplay muted loop playsinline controls></video>
 
 *Mash out: Good at 30 frames, Poor at 90.* [Open the clip](../media/tut-mash-out.mp4)
 
@@ -143,7 +143,7 @@ Press A for Start and [game settings](practice-games.md).
 
 ## Reset page to defaults
 
-<video src="../media/rc13-reset-page-fighters-stages.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/rc13-reset-page-fighters-stages.mp4" autoplay muted loop playsinline controls></video>
 *Reset restores this page's saved defaults.* [Open the clip](../media/rc13-reset-page-fighters-stages.mp4)
 
 | Setting | Values | What it does |
@@ -152,7 +152,7 @@ Press A for Start and [game settings](practice-games.md).
 
 ## Good to know
 
-<video src="../media/rc13-player-swapping-gate.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/rc13-player-swapping-gate.mp4" autoplay muted loop playsinline controls></video>
 *Cycle Player works after Player Swapping is turned on.* [Open the clip](../media/rc13-player-swapping-gate.mp4)
 
 | If | Then |

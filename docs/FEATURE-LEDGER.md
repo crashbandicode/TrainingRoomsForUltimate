@@ -2418,7 +2418,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-input-delay-sbs.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-input-delay-sbs.mp4) ([Input Delay](menu/display-and-controls.md#input-delay)): Game speed 1/4, the gamepad overlay, Input Delay 0 and 18 side by side; A lights at the same moment on both; 0 jabs at 0.9 s, 18 at about 2.0 s (`gna-r13a-yoga-1`, `7d7b74c9`)
+- **ok** <video width="640" src="media/rc13-input-delay-sbs.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-input-delay-sbs.mp4) ([Input Delay](menu/display-and-controls.md#input-delay)): Game speed 1/4, the gamepad overlay, Input Delay 0 and 18 side by side; A lights at the same moment on both; 0 jabs at 0.9 s, 18 at about 2.0 s (`gna-r13a-yoga-1`, `7d7b74c9`)
 
 ### 94. The CPU's delay rows count game frames at every Game speed (CPU › Fast Fall Delay measured at 1/4)
 
@@ -2437,7 +2437,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-fast-fall-delay-quarter.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-fast-fall-delay-quarter.mp4) ([Fast Fall Delay](menu/cpu.md#fast-fall-delay)): Game speed 1/4, the same CPU full hop side by side; Delay 0 sparks at the top and drops, Delay 20 falls first and sparks 1.25 s later (18.8 game frames) (`gna-r13d-yoga-1`, `7d7b74c9`)
+- **ok** <video width="640" src="media/rc13-fast-fall-delay-quarter.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-fast-fall-delay-quarter.mp4) ([Fast Fall Delay](menu/cpu.md#fast-fall-delay)): Game speed 1/4, the same CPU full hop side by side; Delay 0 sparks at the top and drops, Delay 20 falls first and sparks 1.25 s later (18.8 game frames) (`gna-r13d-yoga-1`, `7d7b74c9`)
 
 ### 95. Training opens on the stage picked before the character select; a return through the character select rotates (Fighters & Stages › Training Stage Rotation)
 
@@ -2456,7 +2456,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-stage-pick.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-stage-pick.mp4) ([Training Stage Rotation](menu/fighters-and-stages.md#training-stage-rotation)): the rotation On, Small Battlefield picked at the stage select, Training opens on it; back through the character select, Big Battlefield (`gna-r13c-yoga-3`, `7d7b74c9`)
+- **ok** <video width="640" src="media/rc13-stage-pick.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-stage-pick.mp4) ([Training Stage Rotation](menu/fighters-and-stages.md#training-stage-rotation)): the rotation On, Small Battlefield picked at the stage select, Training opens on it; back through the character select, Big Battlefield (`gna-r13c-yoga-3`, `7d7b74c9`)
 
 ### 96. Mash Spot Dodge and Mash Roll on Mash Triggers Always: the CPU dodges again after each dodge (CPU › Mash Triggers)
 
@@ -2475,7 +2475,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-mash-dodge-always.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-mash-dodge-always.mp4) ([Mash Triggers](menu/cpu.md#mash-triggers)): Always ticked, Mash Spot Dodge (left) and Mash Roll Forwards (right) dodge, stand, dodge again (`gna-r13a-yoga-2`, `7d7b74c9`)
+- **ok** <video width="640" src="media/rc13-mash-dodge-always.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-mash-dodge-always.mp4) ([Mash Triggers](menu/cpu.md#mash-triggers)): Always ticked, Mash Spot Dodge (left) and Mash Roll Forwards (right) dodge, stand, dodge again (`gna-r13a-yoga-2`, `7d7b74c9`)
 
 ### 97. Dodge Staling Off holds after a Training reset (L+R+A): the CPU's dodges stay fresh (CPU › Defence › Dodge Staling)
 
@@ -2495,7 +2495,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-dodge-staling.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-dodge-staling.mp4) ([Dodge Staling](menu/cpu.md#dodge-staling)): the standing CPU on Mash Spot Dodge, Always, from the same reset; Off (left) dodges every 546 ms, On (right) every 704 ms (`gna-r13a-yoga-2`, `7d7b74c9`)
+- **ok** <video width="640" src="media/rc13-dodge-staling.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-dodge-staling.mp4) ([Dodge Staling](menu/cpu.md#dodge-staling)): the standing CPU on Mash Spot Dodge, Always, from the same reset; Off (left) dodges every 546 ms, On (right) every 704 ms (`gna-r13a-yoga-2`, `7d7b74c9`)
 
 ### 98. DI and SDI Direction chips show the game's own blue DI effect (CPU › Defence › DI Direction, SDI Direction)
 
@@ -2514,8 +2514,8 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-di.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-di.mp4) ([DI Direction](menu/cpu.md#di-direction)): DI Down, the grid with Down at full tint, Y clears it, Up picked, DI Up; the same smash launches Donkey Kong low, then high.
-- <video src="media/rc13-di-sdi-chips.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-di-sdi-chips.mp4): the DI and SDI grids from nothing picked to Up x1 (`gna-r13b-yoga-1`, `7d7b74c9`)
+- **ok** <video width="640" src="media/rc13-di.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-di.mp4) ([DI Direction](menu/cpu.md#di-direction)): DI Down, the grid with Down at full tint, Y clears it, Up picked, DI Up; the same smash launches Donkey Kong low, then high.
+- <video width="640" src="media/rc13-di-sdi-chips.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-di-sdi-chips.mp4): the DI and SDI grids from nothing picked to Up x1 (`gna-r13b-yoga-1`, `7d7b74c9`)
 
 ### 99. Left / Right flip an On/Off row, as the footer says, not only A (Menu)
 
@@ -2534,7 +2534,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-left-right-toggle.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-left-right-toggle.mp4) ([Taunts](menu/display-and-controls.md#taunts)): the menu on Taunts [ON]; D-pad Right, [OFF]; D-pad Left, [ON] again; no A (`gna-lr-1`, `ed0d7a35`; each close logs `changed=true`)
+- **ok** <video width="640" src="media/rc13-left-right-toggle.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-left-right-toggle.mp4) ([Taunts](menu/display-and-controls.md#taunts)): the menu on Taunts [ON]; D-pad Right, [OFF]; D-pad Left, [ON] again; no A (`gna-lr-1`, `ed0d7a35`; each close logs `changed=true`)
 
 ### 100. Hitbox Visualization draws a long hitbox or hurtbox as one pill, not a row of discs (Display & Controls › Hitbox Visualization)
 
@@ -2553,7 +2553,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-pills.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-pills.mp4): at 25 % speed, Ridley's yellow hurtbox pills; his forward tilt as a red pill along the tail; the down tilt's sweep (`gna-hb-2`, `40446661`)
+- **ok** <video width="640" src="media/rc13-pills.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-pills.mp4): at 25 % speed, Ridley's yellow hurtbox pills; his forward tilt as a red pill along the tail; the down tilt's sweep (`gna-hb-2`, `40446661`)
 
 ### 101. Projectiles and thrown items get their own orbs, drawn while their attack lasts (Hitbox Visualization)
 
@@ -2572,7 +2572,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-projectile-hitboxes.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-projectile-hitboxes.mp4): at 25 % speed, a red disc on Ridley's fireball, on Link's arrow and on Link's thrown bomb while each is in flight (`gna-hb-2`, `40446661`)
+- **ok** <video width="640" src="media/rc13-projectile-hitboxes.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-projectile-hitboxes.mp4): at 25 % speed, a red disc on Ridley's fireball, on Link's arrow and on Link's thrown bomb while each is in flight (`gna-hb-2`, `40446661`)
 
 ### 102. Grab boxes are magenta and show only in their active frames (Hitbox Visualization)
 
@@ -2592,7 +2592,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-grab-boxes.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-grab-boxes.mp4): at 25 % speed, Mario's standing grab box in magenta in front of him as the CPU is caught; each grab held 0.5 s on its captured frame with the most magenta (`gna-final-2`, `ed0d7a35`)
+- **ok** <video width="640" src="media/rc13-grab-boxes.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-grab-boxes.mp4): at 25 % speed, Mario's standing grab box in magenta in front of him as the CPU is caught; each grab held 0.5 s on its captured frame with the most magenta (`gna-final-2`, `ed0d7a35`)
 
 ### 103. Samus's tether grab box is drawn once, not through the whole pull
 
@@ -2613,7 +2613,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-grab-boxes.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-grab-boxes.mp4): Samus's tether as a magenta pill along the beam (`gna-samus-2`, `ed0d7a35`)
+- **ok** <video width="640" src="media/rc13-grab-boxes.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-grab-boxes.mp4): Samus's tether as a magenta pill along the beam (`gna-samus-2`, `ed0d7a35`)
 
 ### 104. Olimar's Pikmin show their grab box
 
@@ -2632,7 +2632,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-grab-boxes.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-grab-boxes.mp4): the magenta disc on the Pikmin Olimar throws (`gna-final-2`, `ed0d7a35`)
+- **ok** <video width="640" src="media/rc13-grab-boxes.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-grab-boxes.mp4): the magenta disc on the Pikmin Olimar throws (`gna-final-2`, `ed0d7a35`)
 
 ### 105. A fighter who is grabbing keeps drawing its hurtboxes during the grab
 
@@ -2652,7 +2652,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-grab-boxes.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-grab-boxes.mp4): each grabber (Mario, Samus, Olimar) keeps its yellow hurtboxes through the grab, reshot on `ed0d7a35` (`gna-final-2`, `gna-samus-2`)
+- **ok** <video width="640" src="media/rc13-grab-boxes.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-grab-boxes.mp4): each grabber (Mario, Samus, Olimar) keeps its yellow hurtboxes through the grab, reshot on `ed0d7a35` (`gna-final-2`, `gna-samus-2`)
 
 ### 106. Give item: Wario's bike, the grid's 39th tile with its own icon; Player 1 holds it and A throws it (Fighters & Stages › Give item)
 
@@ -2673,7 +2673,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-wario-bike.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-wario-bike.mp4) ([Give item](menu/fighters-and-stages.md#give-item)): the grid's cursor onto the bike tile, A, Mario holds the bike, the throw hits the CPU, the bike stays on the floor (`gna-bike-2`, `7a6ba197`; `granted choice=38 kind=124`)
+- **ok** <video width="640" src="media/rc13-wario-bike.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-wario-bike.mp4) ([Give item](menu/fighters-and-stages.md#give-item)): the grid's cursor onto the bike tile, A, Mario holds the bike, the throw hits the CPU, the bike stays on the floor (`gna-bike-2`, `7a6ba197`; `granted choice=38 kind=124`)
 
 ### 107. Aerial Drift: the CPU holds the stick In, Out, Forward or Back during a mashed aerial until it lands (CPU › Attacks & Movement)
 
@@ -2692,7 +2692,7 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-aerial-drift.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-aerial-drift.mp4) ([Aerial Drift](menu/cpu.md#aerial-drift)): at 25 % speed, the CPU's mashed forward air from the same reset; None (left) lands in place, In (right) drifts toward Player 1 (`gna-g10-1`, `f4f058e2`)
+- **ok** <video width="640" src="media/rc13-aerial-drift.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-aerial-drift.mp4) ([Aerial Drift](menu/cpu.md#aerial-drift)): at 25 % speed, the CPU's mashed forward air from the same reset; None (left) lands in place, In (right) drifts toward Player 1 (`gna-g10-1`, `f4f058e2`)
 
 ### 108. Taunts On/Off: Off stops Player 1's D-pad taunts in Training; Kirby with a copy hat keeps Up, which drops the hat (Display & Controls › Controls › Taunts)
 
@@ -2712,8 +2712,8 @@ what those reports (and, for a clip, [MEDIA.md](MEDIA.md)) say, and "not covered
 
 **Clip observations**
 
-- **ok** <video src="media/rc13-taunts-off.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-taunts-off.mp4) ([Taunts](menu/display-and-controls.md#taunts)): the same D-pad Up, Side and Down from the same reset, Off (left) Mario stands, On (right) three taunts.
-- <video src="media/rc13-taunts-kirby-hat.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-taunts-kirby-hat.mp4): Taunts Off, Kirby, no hat Up does nothing, Falco's hat, Side and Down nothing, Up drops the hat (`gna-g10-1`, `f4f058e2`)
+- **ok** <video width="640" src="media/rc13-taunts-off.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-taunts-off.mp4) ([Taunts](menu/display-and-controls.md#taunts)): the same D-pad Up, Side and Down from the same reset, Off (left) Mario stands, On (right) three taunts.
+- <video width="640" src="media/rc13-taunts-kirby-hat.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc13-taunts-kirby-hat.mp4): Taunts Off, Kirby, no hat Up does nothing, Falco's hat, Side and Down nothing, Up drops the hat (`gna-g10-1`, `f4f058e2`)
 
 ### 109. Swap group hints for Pokémon Trainer and Aegis
 
@@ -2773,7 +2773,7 @@ rc.13 showed the same three-slot hint for both. See [Loading](menu/fighters-and-
 
 **Clip observations**
 
-- docs only: the existing <video src="media/rc11-solo-popo.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc11-solo-popo.mp4) shows Solo Popo turned On; no rc.13 clip
+- docs only: the existing <video width="640" src="media/rc11-solo-popo.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc11-solo-popo.mp4) shows Solo Popo turned On; no rc.13 clip
 
 
 ## Install 4 additions

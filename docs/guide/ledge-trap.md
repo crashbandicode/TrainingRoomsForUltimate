@@ -7,7 +7,7 @@
 
 *CPU level wraps from 9 to 1.*
 
-<video src="../media/tut-ledge-trap-hang.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-ledge-trap-hang.mp4" autoplay muted loop playsinline controls></video>
 
 *Set up…: the CPU hangs left, then Y moves it right.* [Open the clip](../media/tut-ledge-trap-hang.mp4)
 
@@ -25,7 +25,7 @@
 
 ## How a round ends
 
-<video src="../media/tut-ledge-trap-round-end-alt.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-ledge-trap-round-end-alt.mp4" autoplay muted loop playsinline controls></video>
 
 *Each round is scored on the HUD, then Ready returns.* [Open the clip](../media/tut-ledge-trap-round-end-alt.mp4)
 
@@ -40,7 +40,7 @@
 
 ## The timers
 
-<video src="../media/tut-ledge-trap-timers.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-ledge-trap-timers.mp4" autoplay muted loop playsinline controls></video>
 
 *“Fail after” is now Round rules → Time allowed on stage.* [Open the clip](../media/tut-ledge-trap-timers.mp4)
 
@@ -54,7 +54,7 @@
 
 ## Settings
 
-<video src="../media/tut-ledge-trap-settings.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-ledge-trap-settings.mp4" autoplay muted loop playsinline controls></video>
 
 *The Ledge options checklist, then CPU percent.* [Open the clip](../media/tut-ledge-trap-settings.mp4)
 
@@ -69,7 +69,7 @@
 
 ## Good to know
 
-<video src="../media/tut-ledge-trap-battlefield.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-ledge-trap-battlefield.mp4" autoplay muted loop playsinline controls></video>
 
 *On Battlefield, Y moves the CPU to the other ledge.* [Open the clip](../media/tut-ledge-trap-battlefield.mp4)
 

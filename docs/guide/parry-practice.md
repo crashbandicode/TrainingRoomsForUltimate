@@ -3,7 +3,7 @@
 
 ## Practise against a recorded attack
 
-<video src="../media/tut-record-macro.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-record-macro.mp4" autoplay muted loop playsinline controls></video>
 
 *Record a forward smash to use as the CPU's attack.* [Open the clip](../media/tut-record-macro.mp4)
 

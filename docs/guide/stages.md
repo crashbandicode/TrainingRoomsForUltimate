@@ -3,7 +3,7 @@
 
 ## Choose a stage or make a rotation
 
-<video src="../media/tut-stage-change.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-stage-change.mp4" autoplay muted loop playsinline controls></video>
 
 *Change to Battlefield's Omega form.* [Open the clip](../media/tut-stage-change.mp4)
 

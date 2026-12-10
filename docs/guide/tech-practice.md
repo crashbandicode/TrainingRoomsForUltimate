@@ -7,7 +7,7 @@
 
 *Set the launch and the attempt separately.*
 
-<video src="../media/tut-tech-practice.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-tech-practice.mp4" autoplay muted loop playsinline controls></video>
 
 *The third attempt is a missed tech.* [Open the clip](../media/tut-tech-practice.mp4)
 

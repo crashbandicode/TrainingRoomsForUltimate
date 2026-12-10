@@ -3,7 +3,7 @@
 
 Make a macro and three practice-game set-ups from one match.
 
-<video src="../media/tut-match-to-replay-window.mp4" muted playsinline controls preload="metadata"></video>
+<video width="640" src="../media/tut-match-to-replay-window.mp4" muted playsinline controls preload="metadata"></video>
 
 *Match → Replay window (hard cut), 263 s. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-to-replay-window.mp4)
 
@@ -28,7 +28,7 @@ Make a macro and three practice-game set-ups from one match.
 
 ## Make a macro from the match
 
-<video src="../media/tut-match-make-macro.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-match-make-macro.mp4" autoplay muted loop playsinline controls></video>
 
 *Keep Mario, set In and Out, save. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-make-macro.mp4)
 
@@ -43,7 +43,7 @@ Make a macro and three practice-game set-ups from one match.
 
 ## Preview it
 
-<video src="../media/tut-match-preview.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-match-preview.mp4" autoplay muted loop playsinline controls></video>
 
 *Crop the saved macro; X previews it. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-preview.mp4)
 
@@ -56,7 +56,7 @@ Make a macro and three practice-game set-ups from one match.
 
 ## Watch the preview
 
-<video src="../media/tut-match-preview-direct.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-match-preview-direct.mp4" autoplay muted loop playsinline controls></video>
 
 *Play chord: Replay P1 on Player 1. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-preview-direct.mp4)
 
@@ -69,7 +69,7 @@ Make a macro and three practice-game set-ups from one match.
 
 ## Make a Ledge Trap scenario
 
-<video src="../media/tut-p3-ledge-trap.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-p3-ledge-trap.mp4" autoplay muted loop playsinline controls></video>
 
 *Ledge trap mark → save → Load → Start. rc.17, 2026-12-01.* [Open the clip](../media/tut-p3-ledge-trap.mp4)
 
@@ -91,7 +91,7 @@ Before each scenario, close Crop or stop the practice game, then reopen the matc
 
 ## Make an edge-guard scenario
 
-<video src="../media/tut-p3-guard-edge.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-p3-guard-edge.mp4" autoplay muted loop playsinline controls></video>
 
 *Off stage mark → Guard the Edge → Start. rc.17, 2026-12-01.* [Open the clip](../media/tut-p3-guard-edge.mp4)
 
@@ -104,7 +104,7 @@ Before each scenario, close Crop or stop the practice game, then reopen the matc
 
 ## Make a juggle scenario
 
-<video src="../media/tut-p3-juggler.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-p3-juggler.mp4" autoplay muted loop playsinline controls></video>
 
 *Juggle mark → Juggler → Start: Hits 1. rc.17, 2026-12-01.* [Open the clip](../media/tut-p3-juggler.mp4)
 

@@ -3,7 +3,7 @@
 
 ## Start with what you see
 
-<video src="../media/tut-notice-save-states-off.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-notice-save-states-off.mp4" autoplay muted loop playsinline controls></video>
 
 *The Save States notice identifies the disabled setting.* [Open the clip](../media/tut-notice-save-states-off.mp4)
 

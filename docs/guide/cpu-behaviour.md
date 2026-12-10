@@ -3,7 +3,7 @@
 
 ## Make the CPU answer a hit
 
-<video src="../media/tut-cpu-mash.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-cpu-mash.mp4" autoplay muted loop playsinline controls></video>
 
 *Link attacks after Mario's jab.* [Open the clip](../media/tut-cpu-mash.mp4)
 
@@ -19,7 +19,7 @@
 
 ## Steer a launch
 
-<video src="../media/tut-cpu-di.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-cpu-di.mp4" autoplay muted loop playsinline controls></video>
 
 *The same smash sends Link in two directions.* [Open the clip](../media/tut-cpu-di.mp4)
 

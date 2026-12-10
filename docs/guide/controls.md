@@ -3,7 +3,7 @@
 
 ## Change a chord
 
-<video src="../media/tut-controls-change-chord.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-controls-change-chord.mp4" autoplay muted loop playsinline controls></video>
 
 *Change the save chord, then save with it.* [Open the clip](../media/tut-controls-change-chord.mp4)
 

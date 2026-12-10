@@ -5,7 +5,7 @@ Choose what you see during practice and which buttons control it.
 
 ## On screen
 
-<video src="../media/tut-hitbox-visualization.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-hitbox-visualization.mp4" autoplay muted loop playsinline controls></video>
 
 *Mario's jab and grab show different boxes.* [Open the clip](../media/tut-hitbox-visualization.mp4)
 
@@ -19,7 +19,7 @@ Choose what you see during practice and which buttons control it.
 
 ## Colour legend
 
-<video src="../media/tut-hitbox-colour-legend.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-hitbox-colour-legend.mp4" autoplay muted loop playsinline controls></video>
 
 *The checklist shows the colour key for selected layers.* [Open the clip](../media/tut-hitbox-colour-legend.mp4)
 
@@ -33,7 +33,7 @@ Choose what you see during practice and which buttons control it.
 
 ## Frame strip
 
-<video src="../media/tut-input-display-whole.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-input-display-whole.mp4" autoplay muted loop playsinline controls></video>
 
 *Two jabs fill the strip; each A press is marked.* [Open the clip](../media/tut-input-display-whole.mp4)
 
@@ -49,7 +49,7 @@ Learn to read the lanes, link timing and advantage in the [frame strip guide](..
 
 ## Input timing
 
-<video src="../media/tut-input-delay.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-input-delay.mp4" autoplay muted loop playsinline controls></video>
 
 *Input Delay changes from zero to ten frames.* [Open the clip](../media/tut-input-delay.mp4)
 
@@ -59,7 +59,7 @@ Learn to read the lanes, link timing and advantage in the [frame strip guide](..
 
 ## Controls
 
-<video src="../media/tut-controls-change-chord.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-controls-change-chord.mp4" autoplay muted loop playsinline controls></video>
 
 *A different Save chord works after rebinding.* [Open the clip](../media/tut-controls-change-chord.mp4)
 
@@ -92,7 +92,7 @@ If the game asks you to choose a controller, TrainingRooms closes its menu and s
 
 ## Menu shortcuts
 
-<video src="../media/rc11-menu-shortcut.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/rc11-menu-shortcut.mp4" autoplay muted loop playsinline controls></video>
 
 *A new shortcut opens the menu.* [Open the clip](../media/rc11-menu-shortcut.mp4)
 

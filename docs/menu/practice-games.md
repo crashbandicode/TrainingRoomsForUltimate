@@ -5,7 +5,7 @@ On Fighters & Stages, A opens game settings.
 
 ## Eggs-ercise
 
-<video src="../media/tut-practice-start-stop.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-practice-start-stop.mp4" autoplay muted loop playsinline controls></video>
 *A opens Eggs-ercise; Start begins it, Stop ends it.* [Open the clip](../media/tut-practice-start-stop.mp4)
 
 [Eggs-ercise guide](../guide/eggs-ercise.md)
@@ -26,14 +26,14 @@ Automatic share: Medium uses file limits; Low caps at 2× even, High at 5×.
 | Quiz draw | **Any, repeats allowed**, No repeats, Keep until hit | Quiz only. |
 | Target flight ▸ | Target and speed | Off stage reveals Off-stage zone. |
 | Run settings ▸ | | Hit streak, CPU visibility. |
-| Progress | Up/Down fighter; L/R hitbox; X view; Y rule; B back | Last 20 medians and cell map.  <video src="../media/057-eggs-progress.mp4" autoplay muted loop playsinline controls></video> *Six Jab sessions · 2026-12-10 · 1af98c15.* [Clip](../media/057-eggs-progress.mp4) |
+| Progress | Up/Down fighter; L/R hitbox; X view; Y rule; B back | Last 20 medians and cell map.  <video width="640" src="../media/057-eggs-progress.mp4" autoplay muted loop playsinline controls></video> *Six Jab sessions · 2026-12-10 · 1af98c15.* [Clip](../media/057-eggs-progress.mp4) |
 
 | Group setting | Values (default bold) | Use |
 | --- | --- | --- |
 | Target | **Disc**, CPU | [Hide CPU](cpu.md#hide-cpu) substitutes a disc. |
 | Target speed | **Normal**, Slow, Fast | 1×, ½×, 1½×. |
-| Spawn area | **In view**, Whole stage, Off stage |  <video src="../media/057-eggs-panels.mp4" autoplay muted loop playsinline controls></video> *Clear of both panels · 2026-12-10 · 9ef9117f.* [Clip](../media/057-eggs-panels.mp4) |
-| Spawn area → Adaptive | **Off**, On | Favour weak [cells](../guide/eggs-ercise.md#practise-weaker-spawn-cells) with tracking.  <video src="../media/057-eggs-adaptive.mp4" autoplay muted loop playsinline controls></video> *Adaptive strength: High · 2026-12-10 · 9ef9117f.* [Clip](../media/057-eggs-adaptive.mp4) |
+| Spawn area | **In view**, Whole stage, Off stage |  <video width="640" src="../media/057-eggs-panels.mp4" autoplay muted loop playsinline controls></video> *Clear of both panels · 2026-12-10 · 9ef9117f.* [Clip](../media/057-eggs-panels.mp4) |
+| Spawn area → Adaptive | **Off**, On | Favour weak [cells](../guide/eggs-ercise.md#practise-weaker-spawn-cells) with tracking.  <video width="640" src="../media/057-eggs-adaptive.mp4" autoplay muted loop playsinline controls></video> *Adaptive strength: High · 2026-12-10 · 9ef9117f.* [Clip](../media/057-eggs-adaptive.mp4) |
 | Adapt to | **Speed**, Accuracy | Accuracy requires counters. |
 | Adaptive strength | Low, **Medium**, High | Automatic share limit. |
 | Off-stage zone… | Zone editor | Sets bounds. |
@@ -44,7 +44,7 @@ Automatic share: Medium uses file limits; Low caps at 2× even, High at 5×.
 
 ## Break the Targets
 
-<video src="../media/tut-btt-purple.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-btt-purple.mp4" autoplay muted loop playsinline controls></video>
 
 *The run ends with the purple target still standing.* [Open the clip](../media/tut-btt-purple.mp4)
 
@@ -56,14 +56,14 @@ Automatic share: Medium uses file limits; Low caps at 2× even, High at 5×.
 | Place targets | [Placement, snap, removal, edge arrow](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
 | Paths ▸ | [Path controls](#paths) |
 | Hitboxes ▸ | [Hitbox controls](#hitboxes) |
-| Saved layouts | Stage’s five most recent. <video src="../media/path-save.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
+| Saved layouts | Stage’s five most recent. <video width="640" src="../media/path-save.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
 | Run settings ▸ | [Run controls](#run-settings) |
 
 ### Paths
 
 | Row | Use |
 | --- | --- |
-| Trace target path | Aim. A starts. A keeps. [Trace controls](../guide/break-the-targets.md#trace-a-path) <video src="../media/btt-menu-trace.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/btt-menu-trace.mp4) |
+| Trace target path | Aim. A starts. A keeps. [Trace controls](../guide/break-the-targets.md#trace-a-path) <video width="640" src="../media/btt-menu-trace.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/btt-menu-trace.mp4) |
 | Target options | Aim. A opens [Target N](../guide/break-the-targets.md#target-options-and-preview). 1× moves one stage unit/tick. |
 | Preview course | Paths play from anchors. No timer/scoring. B returns to placement. |
 
@@ -74,10 +74,10 @@ Eggs: **Hit rule** on first screen.
 | Row | Use |
 | --- | --- |
 | Record Trace | Record chord toggles Player 1 capture. |
-| Review Trace | Trace required. L/R browses. A removes focused choice. Y twice clears. <video src="../media/path-review.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-review.mp4) |
+| Review Trace | Trace required. L/R browses. A removes focused choice. Y twice clears. <video width="640" src="../media/path-review.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-review.mp4) |
 | Selected names (Eggs) | Rename retained choices, even without a trace. |
 | Target requirements (Break the Targets) | **Any selected**, Random per target (#N), Any hit (keep choices). |
-| Projectiles break targets | Off, **On**. <video src="../media/path-projectile.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-projectile.mp4) |
+| Projectiles break targets | Off, **On**. <video width="640" src="../media/path-projectile.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-projectile.mp4) |
 | Wrong hit flash | Off, On. Flashes at wrong hits. |
 | Accuracy tracking | Off, On. Valid/wrong hits and precision. |
 | Requirements, flash, accuracy | Need a trace or retained choices. |
@@ -86,7 +86,7 @@ Eggs: **Hit rule** on first screen.
 
 | Row | Use |
 | --- | --- |
-| Start from save state | **Off**, On. Loads bound save at Start, failure and finish. <video src="../media/path-save.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
+| Start from save state | **Off**, On. Loads bound save at Start, failure and finish. <video width="640" src="../media/path-save.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
 | Hit streak | **Off**, On. Shows streak and session best. Whiffs reset. |
 | CPU during a game | **Hide**, Show. Shares the [Eggs-ercise setting](#eggs-ercise). |
 
@@ -98,7 +98,7 @@ Purple-banded targets with dark rings restart the course when broken.
 
 ## Tech practice
 
-<video src="../media/tut-tech-lands.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-tech-lands.mp4" autoplay muted loop playsinline controls></video>
 
 *A tech lands and is graded Perfect.* [Open the clip](../media/tut-tech-lands.mp4)
 
@@ -116,7 +116,7 @@ Purple-banded targets with dark rings restart the course when broken.
 
 ## Mash out and Parry practice
 
-<video src="../media/tut-mash-out.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-mash-out.mp4" autoplay muted loop playsinline controls></video>
 
 *Mash out: Good at 30 frames, Poor at 90.* [Open the clip](../media/tut-mash-out.mp4)
 
@@ -133,7 +133,7 @@ Purple-banded targets with dark rings restart the course when broken.
 
 ## Guard the Edge and Juggler
 
-<video src="../media/tut-guard-edge-setup-and-score.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-guard-edge-setup-and-score.mp4" autoplay muted loop playsinline controls></video>
 
 *Guard the Edge: Set up…, the placing view, three attempts.* [Open the clip](../media/tut-guard-edge-setup-and-score.mp4)
 
@@ -156,7 +156,7 @@ Purple-banded targets with dark rings restart the course when broken.
 
 ## Ledge Trap
 
-<video src="../media/tut-ledge-trap-hang.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-ledge-trap-hang.mp4" autoplay muted loop playsinline controls></video>
 *Y moves the CPU to the opposite ledge.* [Open the clip](../media/tut-ledge-trap-hang.mp4)
 
 | Row | Use |
@@ -171,7 +171,7 @@ Purple-banded targets with dark rings restart the course when broken.
 
 ## Good to know
 
-<video src="../media/rc15-practice-menu-stop.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/rc15-practice-menu-stop.mp4" autoplay muted loop playsinline controls></video>
 *Stopping Eggs-ercise changes its first row back to Start.* [Open the clip](../media/rc15-practice-menu-stop.mp4)
 
 | If | Then |

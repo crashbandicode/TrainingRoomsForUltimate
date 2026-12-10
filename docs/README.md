@@ -3,7 +3,7 @@
 
 Start with [installation](guide/getting-started.md#installing) or [menu controls](guide/using-the-menu.md).
 
-<video src="media/tut-hitbox-visualization.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="media/tut-hitbox-visualization.mp4" autoplay muted loop playsinline controls></video>
 
 *Hitboxes, grab boxes and hurtboxes appear over the fighters.* [Open the clip](media/tut-hitbox-visualization.mp4)
 

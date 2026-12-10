@@ -3,7 +3,7 @@
 
 ## Repeat a position
 
-<video src="../media/tut-save-load.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-save-load.mp4" autoplay muted loop playsinline controls></video>
 
 *Load returns both fighters to the saved spot.* [Open the clip](../media/tut-save-load.mp4)
 
@@ -21,7 +21,7 @@
 
 ## Keep a named setup
 
-<video src="../media/rc14-setup-library.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/rc14-setup-library.mp4" autoplay muted loop playsinline controls></video>
 
 *Restore here moves both fighters after the menu closes.* [Open the clip](../media/rc14-setup-library.mp4)
 

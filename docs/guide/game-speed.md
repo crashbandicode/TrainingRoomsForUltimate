@@ -3,7 +3,7 @@
 
 ## Slow down an exchange
 
-<video src="../media/tut-game-speed.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-game-speed.mp4" autoplay muted loop playsinline controls></video>
 
 *Compare a forward smash at normal and quarter speed.* [Open the clip](../media/tut-game-speed.mp4)
 
@@ -16,7 +16,7 @@
 
 ## Advance one frame
 
-<video src="../media/tut-one-frame.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-one-frame.mp4" autoplay muted loop playsinline controls></video>
 
 *A forward smash advances one step per ZL tap.* [Open the clip](../media/tut-one-frame.mp4)
 

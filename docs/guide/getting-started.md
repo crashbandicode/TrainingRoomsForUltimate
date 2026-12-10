@@ -33,7 +33,7 @@ Check the [requirements](#requirements) before installing.
 
 ## Your first practice
 
-<video src="../media/tut-menu-tour.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-menu-tour.mp4" autoplay muted loop playsinline controls></video>
 
 *Open the menu, turn a page and return to practice.* [Open the clip](../media/tut-menu-tour.mp4)
 

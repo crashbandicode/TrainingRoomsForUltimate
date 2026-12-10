@@ -3,7 +3,7 @@
 
 ## Open, change and close
 
-<video src="../media/tut-menu-change-option.mp4" autoplay muted loop playsinline controls></video>
+<video width="640" src="../media/tut-menu-change-option.mp4" autoplay muted loop playsinline controls></video>
 
 *Change Crouch, close the menu and watch the CPU.* [Open the clip](../media/tut-menu-change-option.mp4)
 
