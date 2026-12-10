@@ -298,6 +298,7 @@ type Rect = [Point; 2];
 #[path = "eggs/placement.rs"]
 mod placement;
 use placement::{Birth, Places, Panels};
+type Pick = (Birth, Option<u8>, f32); // Fitted spot, scoring cell and launch ceiling; not yet installed.
 pub use placement::Plates;
 pub type DrawnPlates = placement::DrawnPlates;
 
@@ -913,25 +914,35 @@ impl Run {
             (last.is_some() || self.still >= SETTLE || (area == WHOLE && view.3.is_some())).then_some(())?;
             Some(view)
         };
-        let plates=self.plates;
-        let shown=plates.as_ref().filter(|p|p.iter().any(Option::is_some));
-        let camera=shown.and_then(|_|driver.birth_camera());
-        let mut try_pick=|run: &mut Self, panels: &Panels| {
-            if let Some(view) = onstage { run.pick_onstage(view,area,last,clear,driver,panels) }
-            else if run.adaptive { run.adaptive_offstage(last,clear,driver,panels) }
+        let try_pick=|run: &mut Self, driver: &mut dyn TargetDriver, panels: &Panels, prefer| {
+            if let Some(view) = onstage { run.pick_onstage((view,area),last,clear,driver,panels,prefer) }
+            else if run.adaptive {
+                let mut places=Places::new(); run.offstage_places(last,clear,&mut places,panels);
+                run.take_place(places,driver,run.ground,prefer)
+            }
             else { run.spawn_offstage(last,clear,panels) }
         };
-        if let Some((cam,boxes))=camera.zip(shown) {
-            let rng=self.rng;
-            if try_pick(self,&Panels::projected(cam,boxes)).is_some() { return Some(()); }
-            self.rng=rng;
-        }
-        try_pick(self,&Panels::EMPTY)?;
-        if plates.is_none() || shown.is_some() { self.panel_fallbacks+=1; }
+        // Admission, including the terrain probes and the learned draw, runs exactly once
+        // before reading any plate. A clear original costs no further lottery or RNG draws.
+        let mut pick=try_pick(self,driver,&Panels::EMPTY,None)?;
+        let plates=self.plates;
+        if let Some(boxes)=plates.as_ref().filter(|p|p.iter().any(Option::is_some)) {
+            if let Some(camera)=driver.birth_camera() {
+                let panels=Panels::projected(camera,boxes);
+                if panels.covers(pick.0,pick.2,self.rows[2],[self.p1[0],self.p1[1]+BODY]) {
+                    let rng=self.rng;
+                    if let Some(clear)=try_pick(self,driver,&panels,pick.1) { pick=clear; }
+                    else { self.rng=rng; self.panel_fallbacks+=1; }
+                }
+            } else { self.panel_fallbacks+=1; }
+        } else if plates.is_none() { self.panel_fallbacks+=1; }
+        let (birth,cell,top)=pick;
+        if let Some(m)=birth.motion.filter(|m|m.side.is_some()) { self.install_offstage(m,birth.vx); }
+        else { self.install_place(birth,cell,top); }
         Some(())
     }
 
-    fn pick_onstage(&mut self, View(s,o,range,vertical): View, area: u8, last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver, panels: &Panels) -> Option<()> {
+    fn pick_onstage(&mut self, (View(s,o,range,vertical),area): (View,u8), last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver, panels: &Panels, prefer: Option<u8>) -> Option<Pick> {
         let whole = area == WHOLE;
         let edge = |i: usize, c: f32| (c * CANVAS_HALF[i] - o[i]) / s[i] - c * RADIUS;
         let (mut x0, mut x1, mut top, mut bottom) = if whole {
@@ -1007,13 +1018,14 @@ impl Run {
         };
         let geometry = placement::Onstage { spans, grid: spawn_bounds(spans, top), top, last, body, spacing, lift,
             path: self.path, speed:self.rows[2].min(FAST) };
-        if self.adaptive {
+        if self.adaptive || panels.any() {
             let mut places = Places::new();
             geometry.populate(&mut places, fit, &mut self.rng, panels);
+            if !self.adaptive { return self.take_place(places,&mut Ordinary(&mut |_,_|None),top,None); }
             if self.available_areas() & (1 << OFF_STAGE) != 0 {
                 self.offstage_places(last, clear, &mut places, panels);
             }
-            return self.take_place(places,driver,top);
+            return self.take_place(places,driver,top,prefer);
         }
         let mut random = || {
             self.rng = 1_013_904_223u32.wrapping_add(self.rng.wrapping_mul(1_664_525));
@@ -1055,26 +1067,18 @@ impl Run {
         } else { None };
         let at = motion.map_or(disc, |m| m.at);
         let birth=Birth { disc, motion, vx, perch:perch || motion.is_some() };
-        if panels.covers(birth,top,geometry.speed,body) {
-            let mut places = Places::new();
-            geometry.populate(&mut places, fit, &mut self.rng, panels);
-            // Random mode does not consult learned or manual weights on a rejection.
-            return self.take_place(places, &mut Ordinary(&mut |_,_| None), top);
-        }
         let cell = super::egg_progress::cell_of(geometry.grid, at, None);
-        self.install_place(birth, cell, top);
-        Some(())
+        Some((birth,cell,top))
     }
 
-    fn spawn_offstage(&mut self, last: Option<Point>, clear: &Clearance<'_>, panels: &Panels) -> Option<()> {
+    fn spawn_offstage(&mut self, last: Option<Point>, clear: &Clearance<'_>, panels: &Panels) -> Option<Pick> {
         let zone = self.zone?;
         let first_right = self.next_random() >> 31 == 0;
         let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
         let sides = if first_right { [Side::Right, Side::Left] } else { [Side::Left, Side::Right] };
         let vx = [DRIFT_SPEED, -DRIFT_SPEED][usize::from(first_right)] * speed;
         let motion = sides.into_iter().find_map(|s| self.offstage_candidate(zone, s, last, clear, panels, Some(vx)))?;
-        self.install_offstage(motion, vx);
-        Some(())
+        Some((Birth {disc:motion.at,motion:Some(motion),perch:true,vx},None,motion.bounds[1][1]))
     }
 
     fn offstage_candidate(&mut self, zone: Zone, side: Side, last: Option<Point>, clear: &Clearance<'_>, panels: &Panels, vx: Option<f32>) -> Option<Motion> {
@@ -1089,7 +1093,8 @@ impl Run {
                 let anchor = core::array::from_fn(|axis| {
                     if corners && k != 0 { return region[((k-1) >> axis) & 1][axis]; }
                     let t = (self.next_random() >> 8) as f32 / (1u32 << 24) as f32;
-                    (region[0][axis] + (region[1][axis] - region[0][axis]) * t).clamp(region[0][axis], region[1][axis])
+                    let at=region[0][axis] + (region[1][axis] - region[0][axis]) * t;
+                    if corners { at.clamp(region[0][axis], region[1][axis]) } else { at }
                 });
                 if !clear(&zone, side, anchor, anchor) {
                     continue;
@@ -1159,21 +1164,15 @@ impl Run {
         }
     }
 
-    fn adaptive_offstage(&mut self, last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver, panels: &Panels) -> Option<()> {
-        let mut places = Places::new();
-        self.offstage_places(last, clear, &mut places, panels);
-        self.take_place(places, driver, self.ground)
-    }
-
-    fn take_place(&mut self, places: Places, driver: &mut dyn TargetDriver, top: f32) -> Option<()> {
+    fn take_place(&mut self, places: Places, driver: &mut dyn TargetDriver, top: f32, prefer: Option<u8>) -> Option<Pick> {
         let legal = places.legal();
-        if !legal.iter().any(|&ok| ok) { return None; }
-        let unit = f64::from(self.next_random()) / (f64::from(u32::MAX) + 1.0);
-        let cell = driver.choose_birth_cell(legal, unit)?;
+        let cell=if let Some(c)=prefer.filter(|&c|legal[usize::from(c)]) { usize::from(c) } else {
+            if !legal.iter().any(|&ok| ok) { return None; }
+            let unit = f64::from(self.next_random()) / (f64::from(u32::MAX) + 1.0);
+            driver.choose_birth_cell(legal, unit)?
+        };
         let birth = places.get(cell)?;
-        if let Some(m) = birth.motion.filter(|m| m.side.is_some()) { self.install_offstage(m, birth.vx); return Some(()); }
-        self.install_place(birth, Some(cell as u8), top);
-        Some(())
+        Some((birth, Some(cell as u8), birth.motion.filter(|m|m.side.is_some()).map_or(top,|m|m.bounds[1][1])))
     }
 
     fn install_place(&mut self, birth: Birth, cell: Option<u8>, top: f32) {

@@ -62,7 +62,11 @@ mod engine {
 
 mod runtime { pub mod clock { pub fn uptime_ms() -> u64 { 42 } }
 pub mod game { pub fn text_base() -> usize { 0x7100_0000 } }
-pub mod scene { pub(crate) fn layout_write_admitted() -> bool { true } }
+pub mod scene { pub(crate) fn layout_write_admitted() -> bool { true }
+    pub fn current() -> Option<crate::model::scene::Scene> { Some(crate::model::scene::Scene::Lobby) }
+    pub use current as receipt;
+}
+pub mod lobby { pub mod training { pub mod lobby { pub fn try_requested() -> Result<bool, ()> { Ok(true) } } } }
 pub mod ui {
     pub(crate) use crate::{pane, thumbs, view};
     pub(crate) use crate::ui_thumb_lifecycle::{effect_texture, texture};
@@ -1039,10 +1043,54 @@ fn a_still_running_egg_only_observes_the_owning_layout() {
     let Some((_, body)) = hitbox.split_once("unsafe fn draw_orbs_at(") else { panic!("missing hitbox draw owner") };
     let Some((mut rest, _)) = body.split_once("let board = match") else { panic!("missing board draw after camera admission") };
     for fence in ["if !INSTALLED.load(", "let Ok(scene) = overlay_layout_scene(name) else { return",
-        "if crate::runtime::scene::receipt() != origin { return", "origin.is_some_and(|s| Some(s.scene()) == scene && (s.scene() == Scene::Lobby) == (name == b\"info_waiting\"))",
-        "if late.is_none() && egg_layout { owner.eggs(|| {", "if let Some(mut state)=RUN.try_lock() { state.run.see(true, || view()); }"] {
+        "if crate::runtime::scene::receipt() != origin { return", "let active = scene.is_some()", "if layout.is_null() || late.is_some() && !active",
+        "if late.is_none() {", "owner.eggs(|| RUN.lock().run.see(active, || view()));"] {
         let Some((_, tail)) = rest.split_once(fence) else { panic!("missing or out-of-order camera fence: {fence}") };
         rest = tail;
     }
     assert!(!include_str!("../src/runtime/ui/tick.rs").contains("observe_egg_hud("));
+}
+
+mod egg_draw_contention {
+    use crate::{model::{eggs::{self, Run}, late_hud::{Decline,DrillMarks}, practice_games::TargetHudOwner, scene::Scene},runtime::scene};
+    use std::sync::{atomic::{AtomicBool, Ordering},mpsc,OnceLock};
+    static INSTALLED: AtomicBool=AtomicBool::new(true);
+    struct State { run:Run }
+    struct Observed(hos_lock::Mutex<State>);
+    static RUN: Observed=Observed(hos_lock::Mutex::new(State {run:Run::IDLE}));
+    static BUSY: OnceLock<mpsc::SyncSender<()>>=OnceLock::new();
+    impl Observed {
+        fn lock(&self)->hos_lock::MutexGuard<'_,State> {
+            if let Some(g)=self.0.try_lock() { return g; }
+            // Only the draw uses this adapter. Receipt means it actually found the keeper's lock held.
+            BUSY.get().unwrap().send(()).unwrap(); self.0.lock()
+        }
+    }
+    enum HookId { HitboxOrbs }
+    struct HookScope;
+    impl HookScope { fn enter_hook(_:HookId)->Self { Self } }
+    struct Plan { drill: Option<()> } struct Late { plan:Plan }
+    enum Pass { Walk(DrillMarks<()>), Late(Late) }
+    fn view()->Option<eggs::View> { Some(eggs::View([20.;2],[0.;2],[-60.,60.],None)) }
+    fn draw(pass:Pass,owner:TargetHudOwner)->Result<(),Decline> {
+        let layout=std::ptr::dangling::<u8>(); let name=b"info_training"; let origin=scene::receipt();
+        include!(concat!(env!("OUT_DIR"),"/egg_draw_prefix.rs"))
+    }
+    #[test]
+    fn contended_regular_draw_in_lobby_still_admits_on_draw_eleven() {
+        let walk=||draw(Pass::Walk(DrillMarks::Planned(None)),TargetHudOwner::Eggs).unwrap();
+        let keeper=|| { let mut g=RUN.0.lock(); let r=&mut g.run; let tick=r.keeper(0x1000); r.step(tick,0.,&[],false,7); r.target_id() };
+        { let mut g=RUN.0.lock(); g.run.start([eggs::FREE,eggs::ANY,eggs::NORMAL,eggs::DISC,eggs::IN_VIEW],7); }
+        walk(); { let mut g=RUN.0.lock(); g.run.reset(11); g.run.set_floors(&[[[-80.,0.],[80.,0.]]]); }
+        assert_eq!(keeper(),0); let (tx,rx)=mpsc::sync_channel(1); BUSY.set(tx).unwrap();
+        for frame in 1..=11 {
+            draw(Pass::Late(Late{plan:Plan{drill:None}}),TargetHudOwner::Eggs).unwrap();
+            if frame==5 { std::thread::scope(|s| {
+                let held=RUN.0.lock(); let drawing=s.spawn(walk);
+                let observed=rx.recv_timeout(std::time::Duration::from_secs(4)); drop(held);
+                observed.expect("draw did not wait on the held run lock"); drawing.join().unwrap();
+            }); } else { walk(); }
+            assert_eq!(keeper(),u32::from(frame==11),"draw {frame}");
+        }
+    }
 }

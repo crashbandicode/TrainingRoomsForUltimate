@@ -301,7 +301,9 @@ mod tests {
             let (mut run,driver) = spawn(adaptive,0,boxes,seed,8.);
             assert_eq!(run.panel_fallbacks,0);
             let at = run.egg_at().unwrap(); assert!(at[0]>10. && at[0]<10.1);
-            if adaptive { assert_eq!(driver.legal, core::array::from_fn(|i| i==4)); }
+            // The original lottery saw the three floor cells; its forced middle cell still
+            // has clear space. The filtered search must keep it, without a second lottery.
+            if adaptive { assert_eq!(driver.legal, core::array::from_fn(|i| (3..6).contains(&i))); assert_eq!(run.spawn_cell,Some(4)); }
             run.see(true, || Some(View([12.;2], [300.;2], view.2, view.3))); run.plates=Some(covered);
             assert_eq!(run.egg_at(), Some(at));
             // Whole stage may place an Axe above the viewport on a tall stage. Keep this
@@ -317,15 +319,39 @@ mod tests {
         // Independently replayed e45c21ed9 seed, centre (f32 bits), RNG after 32 floor trials.
         for (seed,x,y,rng) in [(0,3250438278,1082130432,3319058727),(7,3250328556,1100644242,244259884),
             (100,3248609576,1082130432,696520683),(56789,3250045349,1082130432,1465228251)] {
-            let (run,_)=spawn(false,0,[None;8],seed,90.);
-            assert_eq!((run.egg_at().unwrap().map(f32::to_bits),run.rng),([x,y],rng));
+            for plates in [[None;8],[Some([900.,490.,958.,536.]);8]] {
+                let (run,_)=spawn(false,0,plates,seed,90.);
+                assert_eq!((run.egg_at().unwrap().map(f32::to_bits),run.rng,run.panel_fallbacks),([x,y],rng,0));
+            }
         }
         // e45c21ed9, floor only: three reachable cells, manual weight on the middle one.
         for (seed,rng) in [(0,927463856),(7,1556770654),(100,1394320132),(56789,2850209972)] {
-            let (run,d)=spawn(true,0,[None;8],seed,8.);
-            assert_eq!(d.legal,core::array::from_fn(|i|(3..6).contains(&i)));
-            assert_eq!((run.egg_at().unwrap().map(f32::to_bits),run.rng),([3245342720,1082130432],rng));
+            for plates in [[None;8],[Some([900.,490.,958.,536.]);8]] {
+                let (run,d)=spawn(true,0,plates,seed,8.);
+                assert_eq!(d.legal,core::array::from_fn(|i|(3..6).contains(&i)));
+                assert_eq!((run.egg_at().unwrap().map(f32::to_bits),run.rng,run.panel_fallbacks),([3245342720,1082130432],rng,0));
+            }
         }
+    }
+
+    #[test]
+    fn an_offstage_corner_missed_by_the_original_probes_cannot_admit_a_birth() {
+        let ledges=[[-50.,0.],[50.,0.]]; let mut outline=Outline::new(); outline.add(ledges);
+        let zone=Stage::new(0,[-145.,140.,125.,-100.],ledges,outline,[Some(-145.),None],&[]).unwrap().resolve(None);
+        assert!(zone.rect(Side::Right).is_none()); let corner=zone.rect(Side::Left).unwrap()[0];
+        let shown=[Some([850.,400.,955.,535.]);8];
+        for adaptive in [false,true] { for plates in [None,Some([None;8]),Some(shown)] {
+            let mut run=Run::IDLE; run.start([TIMED,ANY,NORMAL,DISC,OFF_STAGE],682);
+            run.set_zone(zone); run.track_progress(true); run.set_adaptive(adaptive); run.plates=plates;
+            let probes=std::cell::Cell::new(0); let clear=|_:&Zone,s,a,b| { assert_eq!(s,Side::Left); probes.set(probes.get()+1); a==corner && b==corner };
+            let mut control=run;
+            assert!(control.offstage_candidate(zone,Side::Left,None,&clear,&Panels::projected(camera(0.),&shown),None).is_some(),"a panel-position search alone would find this corner");
+            probes.set(0); let before=run.frames;
+            let mut d=Forced { want:9,serial:None,legal:[false;CELLS],actual:None };
+            let end=(0..64+usize::from(!adaptive)).fold(run.rng,|r,_| r.wrapping_mul(1_664_525).wrapping_add(1_013_904_223));
+            run.pass_driven(Pass{tick:true,y:0.,hits:&[],air:false,kind:6},&mut d,&clear);
+            assert_eq!((probes.get(),run.egg_at(),run.serial,run.clock_started,run.frames,run.rng,run.panel_fallbacks),(32,None,0,false,before,end,0));
+        }}
     }
 
     #[test]

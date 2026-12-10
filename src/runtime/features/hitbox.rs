@@ -1831,12 +1831,9 @@ unsafe fn draw_orbs_at(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owne
         return Err(Decline::Stale);
     }
     let _scope = HookScope::enter_hook(HookId::HitboxOrbs);
-    // Both registered layouts can calculate. Only the one belonging to this session
-    // supplies the ordinary egg view; a late redraw must not advance the settle count.
-    let egg_layout = origin.is_some_and(|s| Some(s.scene()) == scene && (s.scene() == Scene::Lobby) == (name == b"info_waiting"));
-    if late.is_none() && egg_layout { owner.eggs(|| {
-        if let Some(mut state)=RUN.try_lock() { state.run.see(true, || view()); }
-    }); }
+    if late.is_none() {
+        owner.eggs(|| RUN.lock().run.see(active, || view()));
+    }
     let board = match (&late, scene) {
         (Some(late), Some(scene)) => Some(late_sample(scene, late.plan.frame)?),
         _ => scene.and_then(read_overlay_sample),
