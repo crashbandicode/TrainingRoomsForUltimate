@@ -1328,8 +1328,11 @@ impl Btt {
 
     /// Capture before the keeper commits the next pose. On attempt frame zero
     /// there is no preceding scored target, including immediately after Retry.
-    pub fn previous_disc(&self, slot: usize) -> Option<[f32; 2]> {
-        (self.phase == Phase::Running && self.frames != 0 && slot < self.n).then(|| self.target_position(slot))
+    pub fn previous_disc(&self, slot: usize, keeper: bool) -> Option<[f32; 2]> {
+        // A partner sees the already-committed pose. The earlier moving pose
+        // is no longer in the two-pose buffer (current/next), so use current only.
+        (self.phase == Phase::Running && self.frames > u32::from(!keeper) && slot < self.n && (keeper || !self.moving_slot(slot)))
+            .then(|| self.target_position(slot))
     }
 
     fn sampled_position(&self, slot: usize, next: bool) -> [f32; 2] {

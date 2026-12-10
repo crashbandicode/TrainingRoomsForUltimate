@@ -230,7 +230,7 @@ impl Disc {
 
     pub fn deepest(self, rule: u8, aerial: bool, hits: &[Hit], trails: u32) -> Option<f32> {
         hits.iter().enumerate().filter(|(_, h)| counts(rule, aerial, h.3))
-            .filter_map(|(i, h)| self.depth(h, trails & (1 << i) != 0)).reduce(f32::max)
+            .filter_map(|(i, h)| self.depth(h, i < u32::BITS as usize && trails & (1 << i) != 0)).reduce(f32::max)
     }
 }
 
@@ -247,19 +247,31 @@ pub fn breaks(rule: u8, aerial: bool, hit: &Hit, egg: [f32; 2]) -> bool {
 /// The hit's depth into the target disc, using the same pill-to-centre distance as `breaks`.
 pub fn depth(hit: &Hit, egg: [f32; 2]) -> Option<f32> {
     let Hit(a, b, radius, _) = *hit;
-    let (dx, dy, px, py) = (b[0] - a[0], b[1] - a[1], egg[0] - a[0], egg[1] - a[1]);
-    // A point hitbox: 0 / epsilon is 0.
-    let t = ((px * dx + py * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
-    let d = (px - t * dx).hypot(py - t * dy);
-    spacing::depth(radius + RADIUS - d, RADIUS)
+    let (a, b, p) = ([a[0], a[1]].map(f64::from), [b[0], b[1]].map(f64::from), egg.map(f64::from));
+    if !a.into_iter().chain(b).chain(p).all(f64::is_finite) || !radius.is_finite() || radius < 0.0 { return None; }
+    let distance = |q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+    let mut d = distance(a).min(distance(b));
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy);
+    if t > 0.0 && t < 1.0 {
+        // Complementary weights for an actual point on the segment. Bound the
+        // two product/sum roundings toward a miss when cancellation is large.
+        let w = 1.0 - t;
+        let gap = |i: usize| {
+            if a[i] == b[i] { return (a[i] - p[i]).abs(); }
+            let left = w * a[i];
+            let q = (1.0 - w).mul_add(b[i], left);
+            (q - p[i]).abs() + w.mul_add(a[i], -left).abs() + q.abs() * f64::EPSILON
+        };
+        d = d.min(gap(0).hypot(gap(1)));
+    }
+    let pen = f64::from(radius) + f64::from(RADIUS) - d;
+    (pen >= 0.0).then(|| spacing::depth(pen as f32, RADIUS)).flatten()
 }
 
 /// The deepest hit that counts under `rule` and overlaps the target.
 pub fn deepest(rule: u8, aerial: bool, hits: &[Hit], egg: [f32; 2]) -> Option<f32> {
-    hits.iter()
-        .filter(|hit| counts(rule, aerial, hit.3))
-        .filter_map(|hit| depth(hit, egg))
-        .reduce(f32::max)
+    Disc(egg, None).deepest(rule, aerial, hits, 0)
 }
 
 /// Article depth is graded regardless of a helper break; a helper-only break has no grade.
@@ -269,16 +281,8 @@ pub fn other_break(graded: bool, helper: bool, article: impl FnOnce(bool) -> Opt
 }
 
 /// The pills of a fighter's live attack spheres (`hitbox::want_hitboxes`), each end placed by `place`, a capsule's two ends
-/// one pill; `power(slot)` is the slot's damage. BTT also reads articles here; Eggs-ercise calls it only for fighters.
-pub fn pills<P, D>(spheres: &[Sphere], mut place: P, mut power: D, out: &mut [Hit]) -> usize
-where
-    P: FnMut(&Sphere) -> Option<[f32; 3]>,
-    D: FnMut(i32) -> f32,
-{
-    placed_pills(spheres, &mut place, |slot, hit| hit.3 = power(slot), out)
-}
-
-pub fn placed_pills(spheres: &[Sphere], mut place: impl FnMut(&Sphere) -> Option<[f32; 3]>, mut finish: impl FnMut(i32, &mut Hit), out: &mut [Hit]) -> usize {
+/// one pill. `finish` fills the checked slot's power and may substitute its published collision shape.
+pub fn pills(spheres: &[Sphere], mut place: impl FnMut(&Sphere) -> Option<[f32; 3]>, mut finish: impl FnMut(i32, &mut Hit), out: &mut [Hit]) -> usize {
     let first = |s: &&Sphere| s.key >> 24 == KIND_HIT && s.key & 0xff == 0;
     let mut n = 0;
     for s in spheres.iter().filter(first).take(out.len()) {
@@ -457,6 +461,7 @@ pub struct Run {
     area: Option<u8>,
     path: Option<Path>,
     serial: u32,
+    born_this_tick: bool,
     recovery: Recovery,
     pending_hit: Option<(Point, bool)>,
     zone: Option<Zone>,
@@ -521,6 +526,7 @@ impl Run {
         area: None,
         path: None,
         serial: 0,
+        born_this_tick: false,
         recovery: Recovery::Unknown,
         pending_hit: None,
         zone: None,
@@ -981,6 +987,7 @@ impl Run {
         let (birth,cell,top)=pick;
         if let Some(m)=birth.motion.filter(|m|m.side.is_some()) { self.install_offstage(m,birth.vx); }
         else { self.install_place(birth,cell,top); }
+        self.born_this_tick = true;
         Some(())
     }
 
@@ -1260,6 +1267,7 @@ impl Run {
     /// launched straight up at the run's speed.
     #[cfg(feature = "diag")]
     pub fn place(&mut self, at: [f32; 2]) {
+        self.born_this_tick = true;
         let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
         let v = LAUNCH * speed * f32::from(u8::from(self.rows[3] == CPU));
         self.motion = None;
@@ -1285,9 +1293,9 @@ impl Run {
 
     /// An installed bounce has an analytic previous pose. A steered path only
     /// retains its current centre; use that centre for both target times.
-    pub fn previous_disc(&self) -> Option<Point> {
-        let age = self.age.checked_sub(1)?;
-        self.motion.map(|motion| motion.at).or_else(|| self.bounce_at_age(age))
+    pub fn previous_disc(&self, tick: bool) -> Option<Point> {
+        if !tick && self.born_this_tick { return None; }
+        self.motion.map(|motion| motion.at).or_else(|| self.bounce_at_age(self.age.saturating_sub(1)))
     }
 
     fn bounce_at_age(&self, age: u32) -> Option<Point> {
@@ -1364,6 +1372,7 @@ impl Run {
         clear: &Clearance<'_>,
     ) -> (Option<u16>, Option<f32>) {
         // The break animations run on the clock's ticks (pause freezes them); an ended run only finishes them.
+        if tick { self.born_this_tick = false; }
         let dt = u32::from(tick);
         age(&mut self.bursts, tick);
         self.air = air;

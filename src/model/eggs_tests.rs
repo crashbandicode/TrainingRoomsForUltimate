@@ -1164,6 +1164,32 @@ fn eggs_precision_keeps_bests_for_each_choice_and_the_ordinary_run() {
 }
 
 #[test]
+fn egg_birth_is_shared_by_the_keeper_and_partner_but_expires_on_the_next_tick() {
+    fn strike(run: &mut Run, fighter: usize) -> Option<f32> {
+        let tick = run.keeper(fighter);
+        let prior = run.previous_disc(tick);
+        let id = run.target_id();
+        run.pass_contact(Pass { tick, y: 0., hits: &[], air: false, kind: 7 }, |serial, at| {
+            let [x,y] = at;
+            let cross = Hit([x+12.,y,0.], [x-12.,y,0.], 2., 5.);
+            Disc(at, prior.filter(|_| id == serial)).depth(&cross, true).map(|d| (true,Some(d)))
+        }, NO_HULL).1
+    }
+    let mut run = started(FREE, ANY, 5);
+    run.configure(0, 1);
+    assert_eq!(strike(&mut run, P1), None);
+    let first = run.target_id();
+    assert_eq!(run.age, 1);
+    assert_eq!(strike(&mut run, NANA), None);
+    assert_eq!(run.target_id(), first);
+    for _ in 1..60 { pass(&mut run, &[], false); }
+    assert_ne!(run.target_id(), first);
+    assert_eq!((run.event(), run.age), (TargetEvent::Miss, 0));
+    assert_eq!(strike(&mut run, P1), Some(1.));
+    assert_eq!(run.score, 1);
+}
+
+#[test]
 fn rejected_disc_contact_keeps_the_same_egg_and_accepted_projectile_credits_it_once() {
     let mut run = started(FREE, ANY, 5);
     pass(&mut run, &[], false);
@@ -1224,7 +1250,7 @@ fn eggs_no_projectiles() {
     };
     let spheres = [sphere(KIND_HIT, 2, 1, 9.0), sphere(KIND_GRAB, 0, 0, 1.0), sphere(KIND_HURT, 4, 0, 2.0), sphere(KIND_HIT, 2, 0, 5.0)];
     let mut out = [Hit::default(); 8];
-    let n = pills(&spheres, |s| Some(s.pos), |slot| slot as f32 * 10.0, &mut out);
+    let n = pills(&spheres, |s| Some(s.pos), |slot, hit| hit.3 = slot as f32 * 10.0, &mut out);
     assert_eq!(n, 1, "only the fighter's own attack slots; grab and hurt spheres are not hits");
     assert_eq!((out[0].0, out[0].1, out[0].3), ([5.0, 0.0, 0.0], [9.0, 0.0, 0.0], 20.0), "a capsule is one pill");
     assert!((out[0].2 - 3.0).abs() < 1e-4);

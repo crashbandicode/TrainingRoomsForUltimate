@@ -3738,3 +3738,11 @@ ceiling = 251116
 date = "2026-12-10"
 reason = "Exact floor-word split and spacing-first panel preference within and across existing cells. Measured +85 product and +0 counted tests vs 627d0e1fc (+26 product vs 398882be8)."
 approved_by = "tr-primary-4, 2026-12-10 15:16:00Z and 15:40:12Z (exact count; small preference repair only)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 251314
+date = "2026-12-10"
+reason = "Native fighter sphere sweep, interval guards and empty Progress hint. Exact normalized delta vs 9bb5d75eb: +176 product, +22 counted test. Four fighter routes reuse the existing disc projection."
+approved_by = "tr-primary-4, 2026-12-10 17:30:20Z and 17:40:54Z (exact measured count; operator's reuse rule, subject to successor review PASS)"

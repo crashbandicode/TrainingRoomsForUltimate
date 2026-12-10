@@ -72,6 +72,8 @@ impl Plot {
             let _ = write!(p.summary, "Best {}   Latest {}   Median {} (first {})", Value(chart.best, f.view),
                 Value(Some(latest), f.view), Value(chart.baseline(), f.view), chart.first.len());
             let _ = write!(p.axes, "Sessions shown: {} · {direction}", chart.recent.len());
+        } else if page.map.as_ref().is_some_and(|cells| cells.iter().any(Option::is_some)) {
+            let _ = write!(p.axes, "No matching {view} samples");
         } else {
             let _ = p.axes.write_str(if tracking { "No tracked sessions yet. Finish or Stop a run to save one." }
                 else { "Track progress is off. Turn it on under Session." });

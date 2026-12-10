@@ -456,7 +456,7 @@ impl PrecisionRun {
         self.frame.begin();
         let observe = |candidate: TraceHit, trail| {
             let targets = (0..mode.layout().len()).filter(|&i| mode.precision_target(i))
-                .map(|i| (i, ContactTarget::practice(eggs::Disc(mode.next_target_position(i), mode.previous_disc(i)), trail)));
+                .map(|i| (i, ContactTarget::practice(eggs::Disc(mode.next_target_position(i), mode.previous_disc(i, true)), trail)));
             self.frame.candidate(&self.attempt, definition, candidate, (rule, aerial), targets, |_i, _depth, _approved| {
                 #[cfg(feature = "diag")]
                 {
@@ -1310,7 +1310,7 @@ unsafe fn score_attempt(
     let mut wrong = 0u32;
     let mut moving_break = false;
     let epoch = crate::runtime::diag_log::btt_epoch();
-    let previous: [_; btt::MAX] = core::array::from_fn(|i| mode.previous_disc(i));
+    let previous: [_; btt::MAX] = core::array::from_fn(|i| mode.previous_disc(i, tick && restricted.is_some()));
     let broken = mode.pass_indexed_with_key(tick && restricted.is_some(), |i, spot, key| {
         if red >> i & 1 == 0 {
             return hit(i, spot, key, Contact::Ordinary(previous[i]));

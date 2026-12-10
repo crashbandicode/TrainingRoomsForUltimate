@@ -1105,13 +1105,13 @@ const MODEL_CALLBACKS: &[(&str, &str)] = &[
     ("hitbox::frame", "hitbox::read_f32"),
     ("hitbox::frame", "hitbox::motion"),
     // The collision planner uses its checked reader, which dispatches to GameAttacks.
-    ("hitbox::object_hits_for", "collision_attacks::active"),
+    ("hitbox::object_hits_with", "collision_attacks::active"),
     ("collision_attacks::active", "hitbox::active"),
-    ("hitbox::object_hits_for", "collision_attacks::data"),
+    ("hitbox::object_hits_with", "collision_attacks::data"),
     ("collision_attacks::data", "hitbox::data"),
-    ("hitbox::object_hits_for", "collision_attacks::read_u64"),
+    ("hitbox::object_hits_with", "collision_attacks::read_u64"),
     ("collision_attacks::read_u64", "hitbox::read_u64"),
-    ("hitbox::object_hits_for", "collision_attacks::read_f32"),
+    ("hitbox::object_hits_with", "collision_attacks::read_f32"),
     ("collision_attacks::read_f32", "hitbox::read_f32"),
     // rc.14 spots: the frame strip reads both fighters' attack slots through the same reader (hitbox::powers).
     ("input_display::sample", "hitbox::active"),

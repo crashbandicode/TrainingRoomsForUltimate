@@ -347,7 +347,8 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
             crate::runtime::diag_log::diagnostic(format_args!("[Eggs] held={held} owners={:#x}", crate::runtime::published::input_owners().bits()));
         }
     }
-    let Some((top, hits, n, aerial, kind, trails)) = p1_read(actor, !run.cpu_target() && !hitbox_choice::egg_rules_needed()) else {
+    let restricted = hitbox_choice::egg_rules_needed();
+    let Some((top, hits, n, aerial, kind, trails)) = p1_read(actor, !run.cpu_target() && !restricted) else {
         if tick { run.observation_gap(run.target_id()); } return None;
     };
     let hits = &hits[..if held { 0 } else { n }];
@@ -423,10 +424,10 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     let pass = eggs::Pass { tick, y: top[1], hits, air: aerial, kind };
     let projectiles = hitbox_choice::eggs_projectiles();
     let tracking = progress.as_ref().is_some_and(|p| p.active());
-    let prior = run.previous_disc();
+    let prior = run.previous_disc(tick);
     let disc = |serial, at| eggs::Disc(at, prior.filter(|_| serial == previous_target));
     let progress_kind = tracking.then(|| natives::module_accessor(0).and_then(|p1| natives::fighter_kind(p1))).flatten();
-    let (length, depth) = if hitbox_choice::egg_rules_needed() {
+    let (length, depth) = if restricted {
         let generation = EGG_GENERATION.load(Ordering::Acquire);
         let cpu = run.cpu_target();
         let mut post_sim = [TraceHit::EMPTY; trace_hit::POST_SIM_HITS];
@@ -964,7 +965,7 @@ unsafe fn object_hits_with(at: usize, live: &dyn Fn() -> bool, mut placed: impl 
         hit.3 = if data == 0 { 0.0 } else { reader.read_f32(data + layout::POWER) };
         placed(slot, data, hit);
     };
-    let n = eggs::placed_pills(&wants[..len], place, finish, &mut hits);
+    let n = eggs::pills(&wants[..len], place, finish, &mut hits);
     (hits, if live() { n } else { 0 })
 }
 

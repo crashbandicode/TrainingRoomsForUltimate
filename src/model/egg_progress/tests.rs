@@ -564,6 +564,15 @@ fn progress_browses_archived_keys_renames_and_only_tracked_accuracy() {
     drawing.frame(&mut frame);
     assert_eq!(drawing.summary.string_lossy(), "Best 10.0f   Latest 10.0f   Median 16.0f (first 2)");
     assert_eq!(frame.tiles[4].string_lossy(), "19.0f");
+    let only_book = Page::read(&[][..], Some(&book), two).unwrap();
+    for tracking in [false, true] {
+        let plot = Plot::menu(&only_book, "P1", tracking);
+        plot.frame(&mut frame);
+        assert_eq!(frame.help[1].string_lossy(), "No matching Speed samples");
+        assert_eq!(frame.tiles[4].string_lossy(), "19.0f");
+        assert!((0..BARS).all(|i| Plot::bar_area(&frame, i).is_none()));
+    }
+    drawing.frame(&mut frame);
     let [left,right] = [0,1].map(|i| Plot::bar_area(&frame,i).unwrap());
     assert!(left.h > right.h && left.x < right.x);
     assert!((2..BARS).all(|i| Plot::bar_area(&frame,i).is_none()));

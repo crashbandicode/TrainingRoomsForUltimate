@@ -40,6 +40,17 @@ fn sweep_continuity() {
 }
 
 #[test]
+fn long_sweep_measures_the_closest_point_not_a_rounded_residual() {
+    let h = |a: f32, b: f32| eggs::Hit([a, 0., 0.], [b, 0., 0.], 2., 14.);
+    assert_eq!(eggs::depth(&h(268435456., 0.), [-7., 0.]), None);
+    assert_eq!(eggs::depth(&h(f32::MAX, -f32::MAX), [0., 5.5]), Some(0.125));
+    assert_eq!(eggs::depth(&h(f32::MAX, -f32::MAX), [0., 6.]), Some(0.));
+    assert_eq!(eggs::depth(&h(0., 0.), [0., 6.]), Some(0.));
+    assert_eq!(eggs::depth(&h(f32::INFINITY, 0.), [0.; 2]), None);
+    assert_eq!(eggs::depth(&h(0., 1.), [f32::NAN, 0.]), None);
+}
+
+#[test]
 fn sweep_route_parity() {
     let mut candidate = body(1);
     candidate.pill = eggs::Hit([10., 0., 0.], [-10., 0., 0.], 2., 14.);
