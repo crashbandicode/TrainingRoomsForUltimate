@@ -37,6 +37,7 @@ pub(crate) mod practice {
     }
 
     pub(crate) fn service() {
+        features::hitbox::service_progress_control();
         let (Some((owner, command)), true) = PENDING.read() else { return };
         if scene::receipt() != Some(owner) { return; }
         match command {

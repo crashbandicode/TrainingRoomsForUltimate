@@ -33,7 +33,7 @@ use crate::model::cpu::role::LOBBY_CPU_ENTRY;
 use crate::model::crosshair::Marks;
 use crate::model::eggs::{self, Recovery, Run, TargetEvent, HEADER, NOTICE_ID};
 use crate::model::egg_zone::{Side, Zone};
-use crate::runtime::features::{btt, hitbox_choice, target_precision};
+use crate::runtime::features::{btt, egg_progress, hitbox_choice, target_precision};
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::guard::GuardOutcome;
 use crate::model::hitbox::{self, layout, AttackReader, Cell, Counts, FighterGenerations, FighterLife, FrameFacts, Indices, SetTable, Sphere, StatusIds};
@@ -124,11 +124,13 @@ pub(crate) fn egg_state_loaded() {
 }
 struct EggState {
     run: eggs::Run,
+    progress: egg_progress::Slot,
     streak: crate::model::hit_streak::Streak,
     cpu_streak_dirty: bool,
 }
 static RUN: Mutex<EggState> = Mutex::new(EggState {
     run: eggs::Run::IDLE,
+    progress: None,
     streak: crate::model::hit_streak::Streak::EMPTY,
     cpu_streak_dirty: false,
 });
@@ -189,9 +191,11 @@ fn seed() -> u32 {
     unsafe { skyline::nn::os::GetSystemTick() as u32 }
 }
 
-/// Start (the menu worker, `practice::start`; an atomic only).
+/// Explicit Start on the menu worker: load settings and reserve the capture. FILES may wait for IniWriter.
 pub(crate) fn prepare_eggs() {
-    hitbox_choice::latch_eggs();
+    let settings = hitbox_choice::latch_eggs();
+    let ready = crate::runtime::ui::worker::menu_session().and_then(|owner| settings?.read(owner));
+    egg_progress::stage_capture(ready);
     let cpu = EGG_ROWS.load(Ordering::Acquire).to_le_bytes()[3] == eggs::CPU;
     if hitbox_choice::egg_rules_needed() || cpu && !hitbox_choice::eggs_projectiles() {
         target_precision::prepare();
@@ -200,6 +204,30 @@ pub(crate) fn prepare_eggs() {
 
 pub fn eggs_start() {
     EGG_START.store(true, Ordering::Release);
+}
+
+static PROGRESS_STOP: AtomicU64 = AtomicU64::new(0);
+static RESET_PENDING: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn stop_progress(origin: scene::Session) {
+    PROGRESS_STOP.store(origin.serial(), Ordering::Release);
+    service_progress_control();
+}
+
+fn apply_progress_stop(s: &mut EggState) {
+    let stamp = PROGRESS_STOP.load(Ordering::Acquire);
+    if stamp != 0 {
+        if let Some(p) = s.progress.as_mut() { p.stopped(scene::PRACTICE.current().filter(|s| s.serial() == stamp)); }
+        egg_progress::park_capture(&mut s.progress);
+        let _ = PROGRESS_STOP.compare_exchange(stamp, 0, Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
+/// Game input poll: also runs while fighters are paused or after a practice exit.
+pub(crate) fn service_progress_control() {
+    if PROGRESS_STOP.load(Ordering::Acquire) != 0 {
+        if let Some(mut s) = RUN.try_lock() { apply_progress_stop(&mut s); }
+    }
 }
 
 /// Any practice game's Start (the menu worker, after the close's publish; atomics only): CPU during a game and the
@@ -237,8 +265,17 @@ pub fn eggs_finished() -> bool {
 /// The reset hub ran (an L+R+A reset, or a new Training scene's first CPU init): an armed run starts over. Game thread.
 /// A TR Change Stage initialises no fighter and does not reach the hub (trace boot latch-order-2, release 116a3829).
 pub fn eggs_reset() {
-    let mut state = RUN.lock();
-    state.run.reset(seed());
+    RESET_PENDING.store(true, Ordering::Release);
+    if let Some(mut state) = RUN.try_lock() { apply_eggs_reset(&mut state); }
+}
+
+fn apply_eggs_reset(state: &mut EggState) {
+    if !RESET_PENDING.swap(false, Ordering::AcqRel) { return; }
+    apply_progress_stop(state);
+    Run::reset(&mut state.run, seed());
+    if let Some((p, owner)) = state.progress.as_mut().zip(scene::PRACTICE.current()).filter(|_| super::practice::is(Game::Eggs)) {
+        p.begin_capture(&mut state.run, owner, None, false);
+    }
     state.run.set_best_group(hitbox_choice::egg_best_group());
     state.cpu_streak_dirty = false;
     if crate::model::hit_streak::Streak::enabled(&state.streak) {
@@ -256,17 +293,24 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     let origin = actor.origin;
     let capture = crate::runtime::bridge_state::PracticeCapture::in_session(Game::Eggs, Some(origin));
     let mut state = RUN.lock();
+    apply_eggs_reset(&mut state);
+    apply_progress_stop(&mut state);
     let seed = EGG_START.swap(false, Ordering::AcqRel).then(seed);
+    if seed.is_some() { egg_progress::claim_capture(&mut state.progress, origin); }
     let bytes = EGG_LIVE.load(Ordering::Acquire).to_le_bytes();
     let mut rows = [bytes[0], bytes[1], bytes[2], bytes[3], eggs::IN_VIEW];
     // rc.15 practice menu: the mode while Eggs-ercise is the running game, Off otherwise.
     rows[0] = practice_games::effective(Game::Eggs, rows[0], super::practice::active());
     // The fighter object's own entry field, as the reset hub reads it: not a game call.
     let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
-    let EggState { run, streak, cpu_streak_dirty } = &mut *state;
+    let EggState { run, streak, cpu_streak_dirty, progress, .. } = &mut *state;
     let previous_target = run.target_id();
     let plan = run.plan(rows, seed, entry, scene::facts);
     if seed.is_some() {
+        if let Some(p) = progress.as_mut().filter(|_| rows[0] != eggs::OFF && scene::receipt() == Some(origin)) {
+            let kind = natives::module_accessor(0).and_then(|p1| natives::fighter_kind(p1));
+            p.begin_capture(run, origin, kind, true);
+        }
         run.set_best_group(hitbox_choice::egg_best_group());
         run.set_areas(bytes[4]);
         run.configure(bytes[6], bytes[7]);
@@ -287,12 +331,13 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
         super::notices::clear(NOTICE_ID);
     }
     if entry != 0 {
-        return eggs_cpu(run, streak, cpu_streak_dirty, fighter, entry, origin, kept_cursor);
+        return eggs_cpu(run, streak, cpu_streak_dirty, progress.as_deref_mut(), fighter, entry, origin, kept_cursor);
     }
     // Any menu over the game holds the clock: the plugin's, the game's own pause menu (the fighters' frames run on under
     // it: Eden wa-eggs-07bae4c1-1, E11) and the waiting room's busy native UI.
     let held = egg_input_held() || super::states::is_loading();
     (plan == eggs::Plan::Read).then_some(())?;
+    run.plates=crate::runtime::ui::tick::egg_plates(origin);
     let at = actor.accessor;
     let tick = run.keeper(at) && !held;
     #[cfg(feature = "diag")]
@@ -302,7 +347,9 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
             crate::runtime::diag_log::diagnostic(format_args!("[Eggs] held={held} owners={:#x}", crate::runtime::published::input_owners().bits()));
         }
     }
-    let (top, hits, n, aerial, kind) = p1_read(actor)?;
+    let Some((top, hits, n, aerial, kind)) = p1_read(actor) else {
+        if tick { run.observation_gap(run.target_id()); } return None;
+    };
     let hits = &hits[..if held { 0 } else { n }];
     let before = streak.counts();
     let owner = if !held && !run.ended() {
@@ -375,6 +422,8 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     let grader = super::input_display::grader_live();
     let pass = eggs::Pass { tick, y: top[1], hits, air: aerial, kind };
     let projectiles = hitbox_choice::eggs_projectiles();
+    let tracking = progress.as_ref().is_some_and(|p| p.active());
+    let progress_kind = tracking.then(|| natives::module_accessor(0).and_then(|p1| natives::fighter_kind(p1))).flatten();
     let (length, depth) = if hitbox_choice::egg_rules_needed() {
         let generation = EGG_GENERATION.load(Ordering::Acquire);
         let cpu = run.cpu_target();
@@ -387,12 +436,16 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
             if let Some((_, body)) = owner { streak.projectile(body, hit.object, || true); }
         }
         let fighter_id = natives::battle_object_id(at);
-        hitbox_choice::with_egg_run(|mut rules| {
+        hitbox_choice::with_egg_run(|rules| {
             let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
-            let result = run.pass_contact(pass, |serial, position| {
+            let busy = tracking && (rules.is_none() || tracker.is_none());
+            if busy && tick && !cpu { run.observation_gap(previous_target); }
+            let mut drive = egg_progress::Driver { tracker: tracker.as_deref_mut().map(Box::as_mut), rules, generation,
+                capture: progress.as_deref_mut(), old: None, request: None,
+                contact: &mut |tracker, rules, serial, position| {
                 if !tick { return None; }
-                let rules = rules.as_deref_mut()?;
-                let tracker = tracker.as_mut()?;
+                let rules = rules?;
+                let tracker = tracker?;
                 tracker.prepare_egg(generation, serial, rules);
                 // A target created inside this pass did not exist when the preceding sample was taken.
                 let articles = if serial == previous_target { (&post_sim[..count], complete) } else { (&[][..], !projectiles) };
@@ -402,18 +455,22 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
                 let (object, depth) = contact?;
                 source = Some(object);
                 Some((object == fighter_id, Some(depth)))
-            }, &egg_clearance);
+            }};
+            let result = run.pass_driven(pass, &mut drive, &egg_clearance);
+            if busy && run.target_id() != previous_target { run.observation_gap(run.target_id()); }
+            drive.finish(run, progress_kind, true);
             if Run::running(run) && run.egg_at().is_some() {
-                if let Some((tracker, rules)) = tracker.as_mut().zip(rules) {
+                if let Some((tracker, rules)) = drive.tracker.zip(drive.rules) {
                     tracker.prepare_egg(generation, run.target_id(), rules);
                 }
             }
             result
         })
     } else {
-        run.pass(
-            pass,
-            |egg| {
+        let mut drive = egg_progress::Driver { tracker: None, rules: None, generation: 0,
+            capture: progress.as_deref_mut(), old: None, request: None,
+            contact: &mut |_, _, _, egg| {
+                if let Some(depth) = eggs::deepest(rule, aerial, hits, egg) { return Some((true, Some(depth))); }
                 if held {
                     return None;
                 }
@@ -431,10 +488,11 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
                     )?;
                     source = helper.or(Some(projectile));
                     Some(depth)
-                })
-            },
-            &egg_clearance,
-        )
+                }).map(|depth| (false, depth))
+            }};
+        let result = run.pass_driven(pass, &mut drive, &egg_clearance);
+        drive.finish(run, progress_kind, true);
+        result
     };
     if run.target_id() != previous_target { EGG_POST_TARGET.fetch_add(2, Ordering::Release); }
     if let Some(depth) = depth {
@@ -671,6 +729,7 @@ unsafe fn eggs_cpu(
     run: &mut eggs::Run,
     streak: &mut crate::model::hit_streak::Streak,
     streak_dirty: &mut bool,
+    mut progress: Option<&mut egg_progress::Capture>,
     fighter: usize,
     entry: i32,
     origin: scene::Session,
@@ -684,9 +743,13 @@ unsafe fn eggs_cpu(
     #[cfg(feature = "diag")]
     let score = run.score;
     let previous_target = run.target_id();
+    let tracking = progress.as_ref().is_some_and(|p| p.active());
+    let p1 = tracking.then(|| natives::module_accessor(0)).flatten();
+    let kind = p1.and_then(|p1| natives::fighter_kind(p1));
     let moved = if egg_input_held() || super::states::is_loading() {
         return Some(());
     } else {
+        run.plates=crate::runtime::ui::tick::egg_plates(origin);
         let recovery = || natives::module_accessor(0).map_or(Recovery::Unknown, |p1| egg_recovery(p1));
         if filtered_cpu_contacts() {
             let generation = EGG_GENERATION.load(Ordering::Acquire);
@@ -694,6 +757,7 @@ unsafe fn eggs_cpu(
             let mut post_sim = [TraceHit::EMPTY; trace_hit::POST_SIM_HITS];
             hitbox_choice::with_egg_run(|mut rules| {
                 let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
+                let busy = tracking && (rules.is_none() || tracker.is_none());
                 let observed = (|| {
                     let position = run.egg_at()?;
                     let (live, rules) = tracker.as_mut().zip(rules.as_deref_mut())?;
@@ -704,22 +768,39 @@ unsafe fn eggs_cpu(
                     let missed = MISSED_CPU_SAMPLE.swap(u64::MAX, Ordering::AcqRel);
                     let lost = missed != u64::MAX && missed >> 32 == u64::from(generation)
                         && trace_tick().wrapping_sub(missed as u32) <= 1;
+                    if tracking && lost { run.observation_gap(previous_target); }
                     live.egg_frame(owner, &rules.definition, (eggs::ANY, false), None, (&post_sim[..count], complete && !lost));
                     Some(position)
                 })();
-                let moved = run.cpu_pass_contact(damage, stopped, &egg_clearance, recovery, |_| {
-                    tracker.as_mut().zip(observed).is_some_and(|(live, at)| live.resolve_egg(at).is_some())
-                });
-                if let Some(live) = tracker.as_mut() {
+                if tracking && observed.is_none() { run.observation_gap(previous_target); }
+                let qualifies = run.will_grade_damage(damage) && tracker.as_mut().zip(observed).is_some_and(|(live, at)| live.resolve_egg(at).is_some());
+                let mut drive = egg_progress::Driver { tracker: tracker.as_deref_mut().map(Box::as_mut), rules, generation,
+                    capture: progress.take(), old: None, request: None,
+                    contact: &mut |_, _, _, _| None };
+                let moved = run.cpu_pass_driven(damage, stopped, &egg_clearance, recovery, |_| qualifies, &mut drive);
+                if busy && run.target_id() != previous_target { run.observation_gap(run.target_id()); }
+                drive.finish(run, kind, qualifies);
+                if let Some(live) = drive.tracker {
                     live.finish_egg_frame();
-                    if let Some(rules) = rules.filter(|_| Run::running(run) && run.egg_at().is_some()) {
+                    if let Some(rules) = drive.rules.filter(|_| Run::running(run) && run.egg_at().is_some()) {
                         live.prepare_egg(generation, run.target_id(), rules);
                     }
                 }
                 moved
             })
         } else {
-            run.cpu_pass_in(damage, stopped, &egg_clearance, recovery)
+            let counts = run.ordinary_cpu_counts(damage);
+            // The native damage record binds the damaging source to its root, even when an
+            // article has already despawned. Never credit P1 from damage amount alone.
+            let local = p1.is_some_and(|p1| run.will_grade_damage(damage) && super::lockon::damage_source_ready()
+                && super::lockon::damage_source(at).is_some_and(|(root, source)| {
+                    egg_player_body(source, p1).is_some() || matches!(source >> 28, 1 | 4) && egg_player_body(root, p1).is_some()
+                }));
+            let mut drive = egg_progress::Driver { tracker: None, rules: None, generation: 0, capture: progress, old: None, request: None,
+                contact: &mut |_, _, _, _| None };
+            let moved = run.cpu_pass_driven(damage, stopped, &egg_clearance, recovery, |_| counts, &mut drive);
+            drive.finish(run, kind, local);
+            moved
         }
     };
     if run.target_id() != previous_target { EGG_POST_TARGET.fetch_add(2, Ordering::Release); }
@@ -1627,12 +1708,12 @@ pub unsafe fn fighter_screen_anchors(name: &[u8]) -> Option<[Option<FighterScree
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; called on the UI job thread inside the tick.
-pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>, origin: Option<crate::runtime::scene::Session>) {
+pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, course: Option<&mut btt::CourseHud>, drawn: &mut crate::runtime::ui::hud::Drawn, origin: Option<crate::runtime::scene::Session>) {
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
     let drill = crate::model::late_hud::DrillMarks::Read { running: super::tech::running, look: super::tech::look };
-    let _ = draw_orbs_at(layout, name, owner, course, border, origin, Pass::Walk(drill));
+    let _ = draw_orbs_at(layout, name, owner, course, &mut drawn.border, origin, Pass::Walk(drill));
 }
 
 /// The pass `draw_orbs_at` draws: the UI walk, handed the drill's reads by `draw_orbs`, or the Less Lag late step.
@@ -3124,6 +3205,8 @@ mod stats {
 pub(crate) fn egg_rule() -> u8 { EGG_LIVE.load(Ordering::Acquire).to_le_bytes()[1] }
 
 pub(super) fn end_eggs() {
+    PROGRESS_STOP.store(u64::MAX, Ordering::Release);
+    service_progress_control();
     EGG_START.store(false, Ordering::Release);
     EGG_ARMED.store(false, Ordering::Release);
     EGG_FINISHED.store(false, Ordering::Release);

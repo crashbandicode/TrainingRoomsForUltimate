@@ -43,19 +43,20 @@ struct Containers {
     layout: usize,
     registrations: u32,
     notice: usize,
+    notice_plate: usize,
     strip: [usize; iv::COUNT],
     /// The combo bar's panes (SPEC-input-07 §7), below its container `TrCb` inside the strip's.
     bar: [usize; cb::COUNT],
 }
 
 static CONTAINERS: Mutex<Containers> =
-    Mutex::new(Containers { layout: 0, registrations: 0, notice: 0, strip: [0; iv::COUNT], bar: [0; cb::COUNT] });
+    Mutex::new(Containers { layout: 0, registrations: 0, notice: 0, notice_plate:0, strip: [0; iv::COUNT], bar: [0; cb::COUNT] });
 
 /// `ui::hud::HudDraw`: `layout` is the layout being ticked and `name` its name.
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; the call is made on the UI job thread inside the tick.
-pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, course: Option<&mut super::btt::CourseHud>, _: &mut Option<[f32; 2]>, origin: Option<scene::Session>) {
+pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, course: Option<&mut super::btt::CourseHud>, drawn: &mut crate::runtime::ui::hud::Drawn, origin: Option<scene::Session>) {
     let waiting = name == INFO_WAITING;
     let active = if waiting {
         let Ok(active) = crate::runtime::lobby::training::lobby::try_requested() else { return; };
@@ -82,7 +83,7 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model:
         input_display::on_layout_registered();
         crate::runtime::features::combo::on_layout_registered();
     }
-    let (notice, strip, bar) = {
+    let (notice, notice_plate, strip, bar) = {
         let mut c = CONTAINERS.lock();
         if c.layout != layout as usize || c.registrations != registrations {
             let container = pane::find_child(root, p::name_of(p::IDX_IV).as_bytes());
@@ -111,10 +112,13 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model:
             // Without the strip's container (another mod's layout, the stock archive) the strip neither samples nor
             // takes the frame advantage from the notice (review IV-2).
             input_display::set_panes(strip[iv::at::CONTAINER] != 0);
-            *c = Containers { layout: layout as usize, registrations, notice, strip, bar };
+            let notice_plate=find(notice as *mut Pane,p::IDX_NOTICE_HEADER_PLATE) as usize;
+            *c = Containers { layout: layout as usize, registrations, notice, notice_plate, strip, bar };
         }
-        (c.notice as *mut Pane, c.strip, c.bar)
+        (c.notice as *mut Pane, c.notice_plate as *mut Pane, c.strip, c.bar)
     };
+    let plates = drawn.plates.insert([strip[iv::at::BACKDROP] as *mut Pane, bar[cb::at::BACKDROP] as *mut Pane,
+        bar[cb::at::SEQ_BACKDROP] as *mut Pane, notice_plate, core::ptr::null_mut()]);
     let owners = published::input_owners();
     let menu_open = owners.covers_hud();
     let strip_shown = !published::WIZARDS.hides_strip(owners) && !super::tech::wizard_active() && input_display::sampling();
@@ -152,14 +156,14 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model:
     let row = (!menu_open).then(|| hud_row::hud_row(crate::engine::rr_host::capture_take(), playing, btt.as_ref().map_or("", |text| text.as_str()))).flatten();
     let chip = row.as_ref().map(|row| hud_row::hud_row_box(row, strip_shown, card.is_some()));
     let notice_bottom = write_notice(
-        origin, notice,
+        origin, notice, notice_plate,
         &notices::hud_tick(boot_notices::hud_ready(!notice.is_null(), waiting, training::session_open())),
         chip,
         drop,
     );
     if let Some(hud) = course { hud.notice_bottom = notice_bottom; }
     let mut playback_drawn = [false; 2];
-    let drawn = write_btt(root, row.as_ref(), chip.map(|[x, y, w, h]| [x, y - drop, w, h]), &mut playback_drawn);
+    let drawn = write_btt(root, row.as_ref(), chip.map(|[x, y, w, h]| [x, y - drop, w, h]), &mut playback_drawn, &mut plates[4]);
     crate::runtime::bridge_state::note_recording_indicator(origin, drawn);
     crate::runtime::bridge_state::note_playback_indicator(origin, playback_drawn);
 
@@ -236,7 +240,7 @@ static NOTICE_H: AtomicU32 = AtomicU32::new(0);
 
 /// The compact notice box (`model::notice_box`): sized to the notice when it is drawn, at the top left, under the BTT
 /// chip (`chip`, `panes::btt_hud_box`) while that shows.
-unsafe fn write_notice(origin: Option<scene::Session>, container: *mut Pane, out: &TickOut, chip: Option<[f32; 4]>, drop: f32) -> Option<f32> {
+unsafe fn write_notice(origin: Option<scene::Session>, container: *mut Pane, plate:*mut Pane, out: &TickOut, chip: Option<[f32; 4]>, drop: f32) -> Option<f32> {
     if container.is_null() {
         return None;
     }
@@ -250,8 +254,7 @@ unsafe fn write_notice(origin: Option<scene::Session>, container: *mut Pane, out
         NOTICE_H.store(placed.plate[3].to_bits(), Ordering::Release);
         let long = len > crate::model::boot_notices::SHORT_UNITS;
         // The one plate behind both texts shows with the header; a long body uses the long text and hides the short one.
-        let [header, plate, text, long_text] =
-            [p::IDX_NOTICE_HEADER, p::IDX_NOTICE_HEADER_PLATE, p::IDX_NOTICE_TEXT, p::IDX_NOTICE_LONG].map(|i| find(container, i));
+        let [header, text, long_text] = [p::IDX_NOTICE_HEADER,p::IDX_NOTICE_TEXT,p::IDX_NOTICE_LONG].map(|i| find(container,i));
         place(plate, placed.plate, out.visible);
         place(header, placed.header, out.visible);
         place(text, placed.body, out.visible && !long);
@@ -297,13 +300,14 @@ unsafe fn place(target: *mut Pane, [x, y, w, h]: [f32; 4], shown: bool) {
 /// The compact HUD row (`model::hud_row`): Break the Targets' line or the recording indicator. Existing builders and the
 /// target's material, independent of the transient notice queue. Returns the take it drew: none while the row is hidden
 /// or the layout has no such row (the stock layout), so the bridge never names a chip that is not on screen.
-unsafe fn write_btt(root: *mut Pane, row: Option<&hud_row::HudRow>, chip: Option<[f32; 4]>, playback_drawn: &mut [bool; 2]) -> Option<hud_row::Take> {
+unsafe fn write_btt(root: *mut Pane, row: Option<&hud_row::HudRow>, chip: Option<[f32; 4]>, playback_drawn: &mut [bool; 2], backing:&mut *mut Pane) -> Option<hud_row::Take> {
     let container = pane::find_child(root, p::name_of(p::IDX_BTT).as_bytes());
     if container.is_null() { return None; }
     pane::set_visible(container, chip.is_some());
     let (Some(row), Some([x, y, w, _])) = (row, chip) else { return None };
     pane::set_pos(container, x, y);
     let plate = find(container, p::IDX_BTT + 1);
+    *backing=plate;
     if !plate.is_null() {
         pane::set_pos(plate, w / 2.0, 0.0);
         pane::set_width(plate, w);

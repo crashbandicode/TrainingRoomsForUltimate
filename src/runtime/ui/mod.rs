@@ -169,3 +169,4 @@ pub fn install(settings: &Settings, input_ready: bool, found: [GuardOutcome; UI_
     let effect_found = effect_texture::install();
     UiInstall { found, archive_hook, anchors, texture_found, effect_found }
 }
+pub(crate) mod progress_chart;

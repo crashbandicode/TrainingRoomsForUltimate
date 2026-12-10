@@ -679,10 +679,10 @@ impl Menu {
             Screen::List { row, cursor } => {
                 on_focused(row)
                     && matches!(control, Control::Dropdown(_) | Control::YesNoRandom | Control::Number { .. })
-                    && cursor < self.option_count(row)
+                    && cursor < self.popup_count(row)
             }
             Screen::Checklist { row, cursor } => {
-                on_focused(row) && matches!(control, Control::MultiSelect(_)) && cursor < self.option_count(row)
+                on_focused(row) && matches!(control, Control::MultiSelect(_)) && cursor < self.popup_count(row)
             }
             Screen::Delay { row, cursor, .. } => {
                 on_focused(row)
@@ -1151,6 +1151,7 @@ impl Menu {
 
     /// Persisted option to display position; a game mode's stored Off reads as its first mode.
     fn dropdown_choice(&self, row: usize) -> Option<usize> {
+        if ROWS[row].id == super::egg_progress::ADAPT_TO && !self.egg_rules.counts_egg_accuracy() { return Some(0); }
         let index = self.get(ROWS[row].id).iter().position(|v| *v != 0)?;
         let index = index.saturating_sub(retired(ROWS[row].id));
         (index < self.option_count(row)).then_some(index)
@@ -1187,6 +1188,7 @@ impl Menu {
 
     /// The number of options of a list-like row.
     pub fn option_count(&self, row: usize) -> usize {
+        if ROWS[row].id == super::egg_progress::ADAPT_TO && !self.egg_rules.counts_egg_accuracy() { return 1; }
         match ROWS[row].control {
             Control::Dropdown(labels) | Control::MultiSelect(labels) => labels.len(),
             Control::YesNoRandom => 3,
@@ -1920,6 +1922,8 @@ impl Menu {
     /// overrides, chords); a focused-row reset restores that complete value. True when a value changed.
     fn reset_setting(&mut self, row: &Row) -> bool {
         let mut changed = false;
+        if row.id == super::eggs::ROW { changed |= self.reset_row(super::egg_progress::TRACK); }
+        if row.id == super::eggs::ROW_AREA { changed |= self.reset_row(super::egg_progress::ADAPTIVE); }
         if row.id == super::egg_names::KEY {
             let saved = self.settings.defaults.egg_names(&self.egg_rules);
             let mut names = self.settings.menu.egg_names(&self.egg_rules);
@@ -2069,7 +2073,7 @@ impl Menu {
     }
 
     fn press_list(&mut self, button: Button, row: usize, cursor: usize) {
-        let len = self.option_count(row);
+        let len = self.popup_count(row);
         match button {
             Button::Up => self.top(Screen::List { row, cursor: self.offered_from(row, stepped(cursor, len, false), false) }),
             Button::Down => self.top(Screen::List { row, cursor: self.offered_from(row, stepped(cursor, len, true), true) }),
@@ -2078,6 +2082,7 @@ impl Menu {
                 self.top(Screen::List { row, cursor: self.offered_from(row, jumped(cursor, len, down), down) })
             }
             Button::A => {
+                if self.flip_popup_switch(row, cursor) { return; }
                 // A NotMashable row is never written; the list stays open.
                 if !self.option_offered(row, cursor) {
                     return;
@@ -2119,13 +2124,13 @@ impl Menu {
     }
 
     fn press_checklist(&mut self, button: Button, row: usize, cursor: usize) {
-        let len = self.option_count(row);
+        let len = self.popup_count(row);
         let id = ROWS[row].id;
         match button {
             Button::Up => self.top(Screen::Checklist { row, cursor: stepped(cursor, len, false) }),
             Button::Down => self.top(Screen::Checklist { row, cursor: stepped(cursor, len, true) }),
             Button::JumpUp | Button::JumpDown => self.top(Screen::Checklist { row, cursor: jumped(cursor, len, button == Button::JumpDown) }),
-            Button::A => self.toggle_entry(id, super::legend::option_slot(id, cursor)),
+            Button::A => { if !self.flip_popup_switch(row, cursor) { self.toggle_entry(id, super::legend::option_slot(id, cursor)); } }
             Button::ZL => self.all_or_none(id),
             Button::B => _ = self.stack.pop(),
             _ => self.ignored = true,

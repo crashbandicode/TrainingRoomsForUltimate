@@ -37,6 +37,7 @@ mod stage_geometry;
 #[cfg(feature = "diag")]
 mod stage_probe;
 pub(super) mod egg_zone;
+pub(crate) mod egg_progress;
 pub mod recorder;
 pub mod record_place;
 pub mod recording_host;

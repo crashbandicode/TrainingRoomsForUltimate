@@ -6,18 +6,60 @@ fn visible(m: &Menu) -> Vec<String> {
 fn presses(m: &mut Menu, keys: &[Button]) { for &key in keys { m.press(key); } }
 
 #[test]
+fn eggs_progress_switches_do_not_change_the_goal_or_geographic_areas() {
+    use crate::model::egg_progress::{TRACK, ADAPTIVE, ADAPT_TO};
+    use Button::{A, B, Up, Down, Right};
+    for waiting_room in [false, true] {
+        let mut m = Menu::new(Settings::factory(), Env { waiting_room, ..Env::default() });
+        on_list(&mut m, Game::Eggs); m.press(A);
+        let goal = m.get("eggsercise").to_vec();
+        let areas = m.get("eggsercise_area").to_vec();
+        let area = row("Spawn area", table::EGG_FLIGHT);
+        assert_eq!(m.popup_count(area), 3);
+        focus_btt_subrow(&mut m, "eggsercise"); presses(&mut m, &[A, Up]);
+        let shown = frame(&m);
+        assert_eq!((shown.rows[4].label.string_lossy(), shown.rows[4].value.string_lossy()), ("Track progress".into(), "Off".into()));
+        presses(&mut m, &[A, B]);
+        assert_eq!(m.get(TRACK), [0, 1]); assert_eq!(m.get("eggsercise"), goal);
+        focus_btt_subrow(&mut m, "egg_flight"); m.press(A);
+        focus_btt_subrow(&mut m, "eggsercise_area"); presses(&mut m, &[A, Up, A, B]);
+        assert_eq!(m.get(ADAPTIVE), [0, 1]); assert_eq!(m.get("eggsercise_area"), areas);
+        m.press(Down); assert_eq!(m.help_row().unwrap().title, "Adapt to");
+        m.press(A); assert_eq!(visible(&m), ["Speed"]); m.press(B);
+        m.egg_rules.options.counters = true; m.egg_rules.options.any_hit = true;
+        m.press(A); assert_eq!(visible(&m), ["Speed"]); m.press(B);
+        m.egg_rules.options.any_hit = false;
+        m.egg_rules.selections.push(crate::model::hitbox_choice::CourseSelection { key: crate::model::trace_hit::TraceKey { kind: 0, motion: 1, slot: 0, part: 0, line: 1, ordinal: 1 }, number: 0 });
+        m.press(Right);
+        assert_eq!(m.get(ADAPT_TO), [0, 1]);
+        m.egg_rules.options.counters = false;
+        assert_eq!(m.value(row("Adapt to", table::EGG_FLIGHT)), RowValue::Choice(Some(0)));
+        m.press(Down); assert_eq!(m.help_row().unwrap().title, "Adaptive strength");
+        assert_eq!(m.value(row("Adaptive strength", table::EGG_FLIGHT)), RowValue::Choice(Some(1)));
+        m.press(A); assert_eq!(visible(&m), ["Low", "Medium", "High"]); m.press(B);
+        m.press(Right); assert_eq!(m.get("eggsercise_strength"), [0, 0, 1]);
+        m.put_one_hot(TRACK, 0); assert_eq!(m.help_row().unwrap().title, "Spawn area");
+        assert!(!m.sub_rows(table::EGG_FLIGHT).any(|r| ROWS[r].id == "eggsercise_strength"));
+        assert_eq!(m.popup_count(area), 3);
+        m.press(B); focus_btt_subrow(&mut m, "egg_progress_chart"); m.press(A);
+        assert_eq!(m.screen(), Some(&Screen::External(Editor::EggProgress)));
+        m.press(B); assert_eq!(m.help_row().unwrap().title, "Progress");
+    }
+}
+
+#[test]
 fn quiz_trial_root_visibility_focus_and_retention() {
     use Button::{A, Down, Right};
     for waiting_room in [false, true] {
         let mut m = Menu::new(Settings::factory(), Env { waiting_room, ..Env::default() });
         on_list(&mut m, Game::Eggs);
         m.press(A);
-        let basic = ["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Target flight", "Run settings"];
+        let basic = ["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Target flight", "Run settings", "Progress"];
         let labels = |m: &Menu| m.sub_rows(table::game_group(Game::Eggs)).map(|r| ROWS[r].title).collect::<Vec<_>>();
         assert_eq!(labels(&m), basic);
         focus_btt_subrow(&mut m, "egg_requirement");
         m.press(Right);
-        assert_eq!(labels(&m), ["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Pin name above P1", "Quiz draw", "Target flight", "Run settings"]);
+        assert_eq!(labels(&m), ["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Pin name above P1", "Quiz draw", "Target flight", "Run settings", "Progress"]);
         presses(&mut m, &[Down, Right, Down, Right]);
         assert_eq!(m.help_row().unwrap().title, "Quiz draw");
         m.put_one_hot("egg_requirement", 2);
@@ -92,7 +134,7 @@ fn review_portrait_names_the_controls_it_offers() {
 fn pictured_roots_and_two_press_start() {
     for waiting_room in [false, true] {
         for (game, labels) in [
-            (Game::Eggs, &["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Target flight", "Run settings"][..]),
+            (Game::Eggs, &["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Target flight", "Run settings", "Progress"][..]),
             (Game::LedgeTrap, &["Start", "CPU level", "Set up…", "Saved set-ups", "Save this set-up…", "Ledge options", "Session", "CPU fighter", "Round rules"]),
             (Game::Tech, &["Start", "Session", "Set up…", "Surface", "Tech point", "Launch settings", "Attempt settings"]),
             (Game::GuardEdge, &["Start", "CPU fighter and mode", "Set up…", "Saved set-ups", "Save this set-up…", "Session", "Start conditions"]),

@@ -2,7 +2,7 @@
 Practise matchups, edit recordings and play training games in Super Smash Bros. Ultimate.<br>
 Stable release: [v0.5.5](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.5) · [Player guide](docs/README.md) · [Docs with playing clips](https://crashbandicode.github.io/TrainingRoomsForUltimate/)
 
-Pre-release: [v0.5.6](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.6) · Eden tested
+Pre-release: [v0.5.7](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.7) · Eden tested
 
 ## Notable features
 

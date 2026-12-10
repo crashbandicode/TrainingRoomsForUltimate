@@ -229,6 +229,7 @@ pub enum Editor {
     RecordTrace,
     ReviewTrace,
     EggNames,
+    EggProgress,
     /// Break the Targets: this stage's saved layouts (a file each, the hot five first).
     Layouts,
     /// Stage tech: close into the surface-snapping placing view.
@@ -337,7 +338,7 @@ const fn delay(group: u8, title: &'static str, id: &'static str, step: u16, rang
 const TOGGLE: Control = Control::Toggle;
 
 /// The rows in page order, then group order, then the order they appear in (MENU-DRAFT §2).
-pub static ROWS: [Row; 222] = [
+pub static ROWS: [Row; 225] = [
     // CPU > Reactions
     r(REACT, "Mash", "mash_state", Control::MultiSelect(&o::ACTIONS),
       "Actions the CPU performs as soon as it can.\nWith several ticked it picks one at random."),
@@ -600,12 +601,18 @@ pub static ROWS: [Row; 222] = [
       "Choose the target, its speed, spawn area and path.\nSet how long an unbroken egg stays up."),
     r(EGGS, "Run settings", "egg_run", Control::SubRows(EGG_RUN),
       "Show a hit streak or keep the CPU visible.\nCPU during a game also applies to Break the Targets."),
+    r(EGGS, "Progress", "egg_progress_chart", Control::Editor(Editor::EggProgress),
+      "See your last 20 tracked sessions and per-cell scores.\nChoose a fighter, hitbox, hit rule and view."),
     r(EGG_FLIGHT, "Target", "eggsercise_target", Control::Dropdown(&o::EGGS_TARGET),
       "Disc: a target appears. CPU: the CPU is the target.\nThe CPU flies like the disc and is reset after each hit."),
     r(EGG_FLIGHT, "Target speed", "eggsercise_speed", Control::Dropdown(&o::EGGS_SPEED),
       "How fast targets fly. Normal is Melee's Eggs-ercise speed.\nSlow: half speed. Fast: one and a half times as fast."),
     r(EGG_FLIGHT, "Spawn area", "eggsercise_area", Control::MultiSelect(&o::EGGS_AREA),
       "Each checked area has the same chance on each spawn.\nIn view is used when none are checked. Applies at the next Start."),
+    r(EGG_FLIGHT, "Adapt to", "eggsercise_adapt_to", Control::Dropdown(&["Speed", "Accuracy"]),
+      "Practice cells where you take longer or hit less accurately.\nAccuracy needs Accuracy tracking in Hitboxes."),
+    r(EGG_FLIGHT, "Adaptive strength", "eggsercise_strength", Control::Dropdown(&["Low", "Medium", "High"]),
+      "Medium uses the limits in adaptive.json.\nLow and High cap the automatic share at 2x or 5x even."),
     r(EGG_FLIGHT, "Off-stage zone…", "eggsercise_zone", Control::Editor(Editor::EggZone),
       "Set top, bottom, inner and outer edges for this stage.\nPress A to edit. Applies to Eggs-ercise at the next Start."),
     r(EGG_FLIGHT, "Moving paths", "eggsercise_paths", Control::MultiSelect(&o::EGGS_PATHS),

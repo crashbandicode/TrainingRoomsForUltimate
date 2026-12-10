@@ -80,9 +80,9 @@ fn eggs_rows_and_help() {
     assert_eq!((GROUPS[g].title, GROUPS[g].page, GROUPS[g].advanced, GROUPS[g].sub), ("Eggs-ercise", Page::FightersStages, false, true));
     assert_eq!(GROUPS[usize::from(crate::model::menu::table::GAMES)].title, "Practice games");
     let ids = |group| ROWS.iter().filter(move |r| r.group == group).map(|r| r.id);
-    assert!(ids(rows[0].group).eq(["", ROW, ROW_BREAK, "eggsercise_hitboxes", "egg_requirement", "eggsercise_quiz_pin", "eggsercise_quiz_draw", "egg_flight", "egg_run"]));
+    assert!(ids(rows[0].group).eq(["", ROW, ROW_BREAK, "eggsercise_hitboxes", "egg_requirement", "eggsercise_quiz_pin", "eggsercise_quiz_draw", "egg_flight", "egg_run", "egg_progress_chart"]));
     for (link, keys) in [
-        ("egg_flight", &[ROW_TARGET, ROW_SPEED, ROW_AREA, "eggsercise_zone", "eggsercise_paths", "eggsercise_expiry"][..]),
+        ("egg_flight", &[ROW_TARGET, ROW_SPEED, ROW_AREA, "eggsercise_adapt_to", "eggsercise_strength", "eggsercise_zone", "eggsercise_paths", "eggsercise_expiry"][..]),
         ("egg_run", &["eggsercise_hit_streak", ROW_PRACTICE_CPU][..]),
     ] {
         let Control::SubRows(group) = ROWS[at(link)].control else { panic!("{link} is not a group") };
@@ -193,11 +193,13 @@ fn eggs_run_start() {
     // The standing notice publishes before the camera, while the target still waits.
     assert_eq!(blind.step(true, 0.0, &[], false, 7), Some(u16::MAX));
     assert!(target(&mut blind).is_none(), "no egg before the draw published the camera");
+    assert_eq!(blind.panel_fallbacks, 0);
     assert!(blind.look(false, || panic!("another layout's tick reads nothing"))[0].is_none());
-    assert!(blind.look(true, || Some(RESET_CENTRE))[0].is_none(), "the draw's tick takes the camera");
+    assert!(blind.look(true, || Some(RESET_CENTRE))[0].is_none());
     settle(&mut blind, RESET_CENTRE);
     assert_eq!(blind.step(true, 0.0, &[], false, 7), None, "the initial minute notice is already shown");
     assert!(target(&mut blind).is_some(), "the next pass spawns the egg");
+    assert_eq!(blind.panel_fallbacks, 1, "admitted without a panel snapshot");
     let mut run = started(TIMED, AERIALS, 7);
     assert!(target(&mut run).is_none(), "the first pass reads the ground before the egg spawns");
     assert_eq!(pass(&mut run, &[], false), Some(u16::MAX), "the standing notice is shown");
@@ -957,6 +959,27 @@ fn eggs_restart_waits_for_camera() {
     pass(&mut run, &[hit(egg, 0.0)], false);
     assert_eq!(run.score, 1);
     assert!(run.egg_at().is_some_and(|next| next != egg), "the next target spawned on the break's pass");
+}
+
+#[test]
+fn reset_birth_replays_baseline_draws_and_coordinates() {
+    // e45c21ed9: (keeper tick after reset, installed centre's f32 bits).
+    for (case, tick, xy) in [(0,11,[3247232664,1082130432]), (1,23,[3256085451,1082130432]), (2,26,[1111267527,1085939116])] {
+        let mut run = Run::IDLE;
+        run.start([FREE,ANY,NORMAL,DISC,IN_VIEW], 7);
+        if case != 2 { settle(&mut run, RESET_CENTRE); }
+        run.reset(11);
+        run.set_floors(&[[[-80.,0.],[80.,0.]]]);
+        pass(&mut run, &[], false); // Fighter pass before the owning layout's first draw.
+        assert!(run.egg.is_none());
+        for t in 1..=tick {
+            let x = match case { 1 => (t-10_i32).clamp(0,3) as f32 * 200., 2 => -600., _ => 0. };
+            run.see(true, || (case != 2 || t > 15).then_some(View([20.;2],[x,0.],BOX,None)));
+            pass(&mut run, &[], false);
+            assert_eq!(run.egg.map(|p| p.map(f32::to_bits)), (t==tick).then_some(xy), "case {case}, tick {t}");
+        }
+        assert_eq!(run.rng, 4223647382);
+    }
 }
 /// V2.1: with Hide CPU On the CPU cannot be the target: Hide CPU wins and the disc is used (SPEC V2.6 row 38).
 fn eggs_target_cpu_hidden() {

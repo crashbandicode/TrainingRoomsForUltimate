@@ -9,28 +9,37 @@ On Fighters & Stages, A opens game settings.
 
 [Eggs-ercise guide](../guide/eggs-ercise.md)
 
+### Game settings
+
+Medium uses the limits in adaptive.json; Low and High set the upper limit to 2x and 5x for the run.
+
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
-| Start, Stop | | Start closes the menu; Stop leaves it open. [A target hit](../media/tut-eggs-hit.mp4) |
+| Start, Stop | | Start closes; Stop stays open. [Hit](../media/tut-eggs-hit.mp4) |
 | Session | **1 minute**, 10 targets, 20 targets, Free practice | Goal or time limit. |
+| Session → Track progress | **Off**, On | Save completed targets at Finish/Stop. [Trend](../guide/eggs-ercise.md#track-one-hitbox-over-several-sessions) |
 | Breaks on | **Any attack**, Aerials, Hits of 12%+ | Filters attacks. |
 | Hitboxes ▸ |  | [Choose the move parts that count](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
-| Hit rule | **Any selected**, Quiz, Any hit | Quiz requests one selected part. Any hit keeps your choices. |
-| Pin name above P1 | **Off**, On | Quiz: moves the cue above P1. |
+| Hit rule | **Any selected**, Quiz, Any hit | Quiz requests one part; Any keeps choices. |
+| Pin name above P1 | **Off**, On | Moves Quiz cue. |
 | Quiz draw | **Any, repeats allowed**, No repeats, Keep until hit | Quiz only. |
 | Target flight ▸ | Target and speed | Off stage reveals Off-stage zone. |
-| Run settings ▸ | | Hit streak and CPU during a game. |
+| Run settings ▸ | | Hit streak, CPU visibility. |
+| Progress | Up/Down fighter, L/R hitbox, X view, Y rule, B back | Last 20 session medians and cell map, even with tracking off. |
 
 | Group setting | Values (default bold) | Use |
 | --- | --- | --- |
-| Target | **Disc**, CPU | CPU flies like a disc. [Hide CPU](cpu.md#hide-cpu) substitutes a disc. |
-| Target speed | **Normal**, Slow, Fast | Slow is ½×. Fast is 1½×. |
-| Spawn area | **In view**, Whole stage, Off stage | Equal chance per checked area. |
-| Off-stage zone… | Opens the zone editor | Set the stage’s off-stage bounds. |
+| Target | **Disc**, CPU | [Hide CPU](cpu.md#hide-cpu) substitutes a disc. |
+| Target speed | **Normal**, Slow, Fast | 1×, ½×, 1½×. |
+| Spawn area | **In view**, Whole stage, Off stage | Permitted areas. |
+| Spawn area → Adaptive | **Off**, On | Favour weaker [cells](../guide/eggs-ercise.md#practise-weaker-spawn-cells); needs tracking. |
+| Adapt to | **Speed**, Accuracy | Accuracy requires counters. |
+| Adaptive strength | Low, **Medium**, High | Automatic share limit. |
+| Off-stage zone… | Zone editor | Sets off-stage bounds. |
 | Moving paths | Axe, Galaxian, Boomerang, Homing Missile, **Pop up** | Equal chance per checked path. |
-| Target expiry | **Off**, 1 to 10 seconds | Replace an unhit target after a delay. |
+| Target expiry | **Off**, 1–10 seconds | Replaces unhit targets. |
 | Hit streak | **Off**, On | Streak and session best. Whiffs reset. |
-| CPU during a game | **Hide**, Show | Hides the opponent unless it is the target. |
+| CPU during a game | **Hide**, Show | Except CPU targets. |
 
 ## Break the Targets
 
@@ -80,7 +89,7 @@ Eggs keeps **Hit rule** on its first screen.
 | Hit streak | **Off**, On. Shows streak and session best. Whiffs reset. |
 | CPU during a game | **Hide**, Show. Shares the [Eggs-ercise setting](#eggs-ercise). |
 
-Layouts saved with Start from save state on bind the save on Load if available, otherwise keeping the current binding.
+Loading restores the saved binding when available, otherwise keeping yours.
 
 ### Course rules
 
@@ -92,7 +101,7 @@ Purple-banded targets with dark rings restart the course when broken.
 
 *A tech lands and is graded Perfect.* [Open the clip](../media/tut-tech-lands.mp4)
 
-Tech a launch at a chosen or random surface ([guide](../guide/tech-practice.md)).
+[Tech practice guide](../guide/tech-practice.md)
 
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
@@ -110,7 +119,7 @@ Tech a launch at a chosen or random surface ([guide](../guide/tech-practice.md))
 
 *Mash out: Good at 30 frames, Poor at 90.* [Open the clip](../media/tut-mash-out.mp4)
 
-Escape a capture, or parry the CPU's recorded move ([Mash out](../guide/mash-out.md), [Parry practice](../guide/parry-practice.md)).
+[Mash out](../guide/mash-out.md) · [Parry practice](../guide/parry-practice.md)
 
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
@@ -118,8 +127,8 @@ Escape a capture, or parry the CPU's recorded move ([Mash out](../guide/mash-out
 | Mash out: Fighter and move | A fighter and its move, or Random; **Mario · Grab, Standing** | The capture to escape. |
 | <a id="parry-practice"></a>Parry practice: Start, Stop | | Play the CPU's macro as usual. Every hit is one attempt. [Clip](../media/tut-parry-lands.mp4) |
 | Parry practice | **10 attempts**, Free practice | Ten attempts end a set with a summary. |
-| Saved parry practices | Opens your saved practices | Use one to start on menu close with its CPU macro and Loop. |
-| Save this parry practice | | Saves the CPU's active macro and Loop as a practice. |
+| Saved parry practices | Saved list | Start on close with its macro and Loop. |
+| Save this parry practice | | Save active CPU macro and Loop. |
 
 ## Guard the Edge and Juggler
 
@@ -127,7 +136,7 @@ Escape a capture, or parry the CPU's recorded move ([Mash out](../guide/mash-out
 
 *Guard the Edge: Set up…, the placing view, three attempts.* [Open the clip](../media/tut-guard-edge-setup-and-score.mp4)
 
-Keep the CPU off stage, or in the air ([Guard the Edge](../guide/guard-the-edge.md), [Juggler](../guide/juggler.md)).
+[Guard the Edge](../guide/guard-the-edge.md) · [Juggler](../guide/juggler.md)
 
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
@@ -135,14 +144,14 @@ Keep the CPU off stage, or in the air ([Guard the Edge](../guide/guard-the-edge.
 | CPU fighter and mode | **Current CPU** or roster fighter; CPU 1–**9**, Perfect, Hero's Zoom | Choose recovery or escape behaviour. |
 | Reaction | Frame-perfect, **Human 12 f**, Custom 1–30 frames | Outside Perfect: hidden in Guard, grey in Juggler. |
 | Set up… ([Clip](../media/tut-place-crosshair.mp4)) | Opens the set-up | Place the CPU first, then yourself. [Juggler](../guide/juggler.md) also asks for CPU percent. |
-| Saved set-ups | Opens this game's set-ups on this stage | Load, rename, duplicate or delete; also made from a replay frame. Loading checks the floor. |
+| Saved set-ups | This game and stage | Load, rename, duplicate, delete or create from replay. Load checks the floor. |
 | Save this set-up… | Opens the name keyboard | In all three games: saves the starts, percent and start options. |
 | Session (Juggler: Attempts) | **10**, 20, Free | How many attempts are scored. |
 | <a id="zoom-landing-window"></a>Zoom landing window | 1–30 frames, **10**; in Guard, below the fighter picker only for Zoom | Hit or grab Hero during descent or within this many frames after landing. |
 | Guard the Edge: Start conditions ▸ | CPU percent, CPU midair jumps, Under the stage | Loading a set-up updates the summary and the editable rows. |
 | Guard the Edge: CPU percent | 0 to 300%, **100%** | The CPU's damage at the start of each attempt. |
 | Guard the Edge: CPU midair jumps | **Kept**, Used | Used: the CPU starts with every midair jump already spent. |
-| Guard the Edge: Under the stage | On, **Off** | On: the CPU's start may be under the stage. |
+| Guard the Edge: Under the stage | On, **Off** | Permit under-stage CPU starts. |
 
 ## Ledge Trap
 

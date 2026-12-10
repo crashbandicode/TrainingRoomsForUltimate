@@ -62,7 +62,11 @@ mod engine {
 
 mod runtime { pub mod clock { pub fn uptime_ms() -> u64 { 42 } }
 pub mod game { pub fn text_base() -> usize { 0x7100_0000 } }
-pub mod scene { pub(crate) fn layout_write_admitted() -> bool { true } }
+pub mod scene { pub(crate) fn layout_write_admitted() -> bool { true }
+    pub fn current() -> Option<crate::model::scene::Scene> { Some(crate::model::scene::Scene::Lobby) }
+    pub use current as receipt;
+}
+pub mod lobby { pub mod training { pub mod lobby { pub fn try_requested() -> Result<bool, ()> { Ok(true) } } } }
 pub mod ui {
     pub(crate) use crate::{pane, thumbs, view};
     pub(crate) use crate::ui_thumb_lifecycle::{effect_texture, texture};
@@ -101,6 +105,26 @@ use runtime::ui::view::Panes;
 
 fn absent() -> Panes {
     Panes { container: core::ptr::null_mut(), all: [core::ptr::null_mut(); p::MENU_COUNT] }
+}
+
+#[test]
+fn progress_filter_and_back_clear_the_shared_chart_panes() {
+    use core::fmt::Write;
+    use model::{egg_progress::plot::BARS, frame::{Frame, View}};
+    let mut p = absent();
+    let mut bar: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    let mut cell: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    let mut label: nn::ui2d::TextBox = unsafe { core::mem::zeroed() };
+    let mut text = [0u16; 28]; label.text_buf = text.as_mut_ptr(); label.text_buf_len = text.len() as u16;
+    p.all[p::IDX_TILE_STRIPE] = &mut bar.pane; p.all[p::IDX_TILE_STRIPE+BARS+4] = &mut cell.pane;
+    p.all[p::IDX_TILE_LABEL+4] = &mut label.pane;
+    let mut f = Frame::default(); f.view = View::EggProgress;
+    f.tile_n.fill(0); f.tile_n[1] = (120f32.to_bits() >> 16) as u16; f.tiles[4].write_str("12.0f").unwrap();
+    unsafe { p.draw(&f); }
+    assert_eq!((bar.pane.size_y, bar.pane.flags & 1, cell.pane.flags & 1, label.pane.flags & 1), (120., 1, 1, 1));
+    f.tiles[4].clear(); unsafe { p.draw(&f); }
+    assert_eq!((bar.pane.flags & 1, cell.pane.flags & 1, label.pane.flags & 1), (1, 0, 0));
+    f.reset(); unsafe { p.draw(&f); } assert_eq!(bar.pane.flags & 1, 0);
 }
 
 #[test]
@@ -928,10 +952,17 @@ fn quiz_review_rename_during_run_keeps_question_and_score() {
     use model::{practice_games::Game, settings::parse};
     let mut snapshot = parse(r#"{"menu":{"eggsercise_precision":{"selections":[{"key":{"kind":1,"motion":123,"slot":1,"part":0,"line":17},"number":4}],"options":{"random":true,"counters":true}},"eggsercise_quiz_pin":[0,1]}}"#).settings.menu;
     let rules = snapshot.egg_precision(); let c = rules.selections[0];
-    quiz_choice::publish(&snapshot); quiz_choice::latch_eggs();
+    quiz_choice::publish(&snapshot); assert!(quiz_choice::latch_eggs().is_none());
     target_precision::prepare();
     let mut run = target_precision::PRECISION.get().unwrap().lock();
-    quiz_choice::with_egg_run(|r| run.prepare_egg(2, 1, r.unwrap()));
+    quiz_choice::with_egg_run(|r| {
+        let rules = r.unwrap();
+        assert_eq!(run.reserve_birth(2, 1, rules), Some(0));
+        run.prepare_egg(2, 1, rules);
+        let g = run.grade(1).unwrap();
+        assert_eq!((g.serial, g.requested, g.winner, g.wrong), (1, Some(0), None, 0));
+        assert!(run.grade(2).is_none());
+    });
     // A missing CPU contact is already in flight when the name is edited.
     run.begin_native_hit(); run.native_key(&rules, (model::eggs::ANY, false), 9, 1, None);
     unsafe { run.egg_frame(0, &rules, (model::eggs::ANY, false), None, (&[], true)) };
@@ -1007,6 +1038,60 @@ fn a_still_running_egg_only_observes_the_owning_layout() {
         }));
         assert_eq!(reads, expected, "view read in {game:?}, active {active}");
     }
-    assert!(include_str!("../src/runtime/features/hitbox.rs")
-        .contains("owner.eggs(|| RUN.lock().run.see(active, || view()))"));
+    let hitbox = include_str!("../src/runtime/features/hitbox.rs");
+    assert_eq!(hitbox.matches(".see(").count(), 1, "only the owning draw samples the egg view");
+    let Some((_, body)) = hitbox.split_once("unsafe fn draw_orbs_at(") else { panic!("missing hitbox draw owner") };
+    let Some((mut rest, _)) = body.split_once("let board = match") else { panic!("missing board draw after camera admission") };
+    for fence in ["if !INSTALLED.load(", "let Ok(scene) = overlay_layout_scene(name) else { return",
+        "if crate::runtime::scene::receipt() != origin { return", "let active = scene.is_some()", "if layout.is_null() || late.is_some() && !active",
+        "if late.is_none() {", "owner.eggs(|| RUN.lock().run.see(active, || view()));"] {
+        let Some((_, tail)) = rest.split_once(fence) else { panic!("missing or out-of-order camera fence: {fence}") };
+        rest = tail;
+    }
+    assert!(!include_str!("../src/runtime/ui/tick.rs").contains("observe_egg_hud("));
+}
+
+mod egg_draw_contention {
+    use crate::{model::{eggs::{self, Run}, late_hud::{Decline,DrillMarks}, practice_games::TargetHudOwner, scene::Scene},runtime::scene};
+    use std::sync::{atomic::{AtomicBool, Ordering},mpsc,OnceLock};
+    static INSTALLED: AtomicBool=AtomicBool::new(true);
+    struct State { run:Run }
+    struct Observed(hos_lock::Mutex<State>);
+    static RUN: Observed=Observed(hos_lock::Mutex::new(State {run:Run::IDLE}));
+    static BUSY: OnceLock<mpsc::SyncSender<()>>=OnceLock::new();
+    impl Observed {
+        fn lock(&self)->hos_lock::MutexGuard<'_,State> {
+            if let Some(g)=self.0.try_lock() { return g; }
+            // Only the draw uses this adapter. Receipt means it actually found the keeper's lock held.
+            BUSY.get().unwrap().send(()).unwrap(); self.0.lock()
+        }
+    }
+    enum HookId { HitboxOrbs }
+    struct HookScope;
+    impl HookScope { fn enter_hook(_:HookId)->Self { Self } }
+    struct Plan { drill: Option<()> } struct Late { plan:Plan }
+    enum Pass { Walk(DrillMarks<()>), Late(Late) }
+    unsafe fn view()->Option<eggs::View> { Some(eggs::View([20.;2],[0.;2],[-60.,60.],None)) }
+    fn draw(pass:Pass,owner:TargetHudOwner)->Result<(),Decline> {
+        let layout=std::ptr::dangling::<u8>(); let name=b"info_training"; let origin=scene::receipt();
+        // The production view callback is unsafe; the native stand-in returns a fixed camera.
+        unsafe { include!(concat!(env!("OUT_DIR"),"/egg_draw_prefix.rs")) }
+    }
+    #[test]
+    fn contended_regular_draw_in_lobby_still_admits_on_draw_eleven() {
+        let walk=||draw(Pass::Walk(DrillMarks::Planned(None)),TargetHudOwner::Eggs).unwrap();
+        let keeper=|| { let mut g=RUN.0.lock(); let r=&mut g.run; let tick=r.keeper(0x1000); r.step(tick,0.,&[],false,7); r.target_id() };
+        { let mut g=RUN.0.lock(); g.run.start([eggs::FREE,eggs::ANY,eggs::NORMAL,eggs::DISC,eggs::IN_VIEW],7); }
+        walk(); { let mut g=RUN.0.lock(); g.run.reset(11); g.run.set_floors(&[[[-80.,0.],[80.,0.]]]); }
+        assert_eq!(keeper(),0); let (tx,rx)=mpsc::sync_channel(1); BUSY.set(tx).unwrap();
+        for frame in 1..=11 {
+            draw(Pass::Late(Late{plan:Plan{drill:None}}),TargetHudOwner::Eggs).unwrap();
+            if frame==5 { std::thread::scope(|s| {
+                let held=RUN.0.lock(); let drawing=s.spawn(walk);
+                let observed=rx.recv_timeout(std::time::Duration::from_secs(4)); drop(held);
+                observed.expect("draw did not wait on the held run lock"); drawing.join().unwrap();
+            }); } else { walk(); }
+            assert_eq!(keeper(),u32::from(frame==11),"draw {frame}");
+        }
+    }
 }

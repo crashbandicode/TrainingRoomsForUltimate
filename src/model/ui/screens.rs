@@ -161,7 +161,7 @@ fn lines_window(frame: &mut Frame, cursor: usize, total: usize, mut line: impl F
 fn list_frame(menu: &Menu, screen: &Screen, row: usize, cursor: usize, frame: &mut Frame) {
     base(menu, screen, frame);
     let r = &ROWS[row];
-    let total = menu.option_count(row);
+    let total = menu.popup_count(row);
     let current = menu.settings().menu.get(r.id).map(<[u8]>::to_vec).unwrap_or_default();
     let (first, step) = match r.control {
         Control::Number { first, step } => (first, step),
@@ -172,6 +172,7 @@ fn list_frame(menu: &Menu, screen: &Screen, row: usize, cursor: usize, frame: &m
     // A game's mode lists its stored options from index 1; a stored Off is the first mode.
     let mode_at = (super::practice_games::retired(r.id) > 0).then(|| menu.value(row));
     lines_window(frame, cursor, total, |i, line| {
+        if switch_line(menu, row, i, line) { return; }
         let (label, tone) = list_option(menu, row, i, first, step);
         line.label = label;
         line.label_tone = tone;
@@ -193,12 +194,21 @@ fn list_frame(menu: &Menu, screen: &Screen, row: usize, cursor: usize, frame: &m
     let _ = frame.hint.write_str(HINT_LIST);
 }
 
+fn switch_line(menu: &Menu, row: usize, i: usize, line: &mut RowLine) -> bool {
+    let Some((label, on)) = menu.popup_switch(row, i) else { return false };
+    let _ = line.label.write_str(label);
+    let _ = line.value.write_str(if on { "On" } else { "Off" });
+    line.value_tone = if on { Tone::On } else { Tone::Normal };
+    true
+}
+
 fn checklist_frame(menu: &Menu, screen: &Screen, row: usize, cursor: usize, frame: &mut Frame) {
     base(menu, screen, frame);
     let r = &ROWS[row];
-    let total = menu.option_count(row);
+    let total = menu.popup_count(row);
     let current = menu.settings().menu.get(r.id).map(<[u8]>::to_vec).unwrap_or_default();
     lines_window(frame, cursor, total, |i, line| {
+        if switch_line(menu, row, i, line) { return; }
         line.label = option_label(menu, row, i, 0, 1);
         let weight = current.get(super::legend::option_slot(r.id, i)).copied().unwrap_or(0);
         let (text, tone) = mark(weight != 0);

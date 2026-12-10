@@ -392,6 +392,7 @@ struct Session {
     setup_note: Option<String>,
     combos: combos::Ui,
     layouts: layouts::Ui,
+    progress: super::progress_chart::Ui,
     frame_question: Option<super::drill_saved::FrameQuestion>,
     stage_context: Option<crate::runtime::lobby::practice_stage_request::MenuContext>,
     /// The stage picked to go to: requested when the menu has closed (`close_session`).
@@ -421,6 +422,7 @@ impl Session {
         if self.setups.watching() { return true; }
         if self.menu.as_ref().is_some_and(|menu| menu.env().course_revision != Some(crate::runtime::features::btt::course_revision())) { return true; }
         if self.pending_close.is_some() { return true; }
+        if self.progress.pending() { return true; }
         self.phase != Phase::Menu || self.menu.as_ref().is_some_and(|m| matches!(m.screen(), Some(Screen::External(Editor::MiiList(_)))))
     }
 }
@@ -516,6 +518,7 @@ fn run() {
             }
         }
         sync_panels(&mut session);
+        if session.progress.sync(session.menu.as_ref(), menu_session()) { publish_frame(&session); }
         sync_drill_preview(&mut session);
         let developer_pending = developer_reload.step();
         #[cfg(feature = "diag")]
@@ -907,6 +910,8 @@ fn press(button: Button, s: &mut Session) {
             } else {
                 external::press_panel(button);
             }
+        } else if matches!(m.screen(), Some(Screen::External(Editor::EggProgress))) && button != Button::B {
+            s.progress.history_button(button);
         } else if matches!(m.screen(), Some(Screen::External(Editor::MiiList(_)))) && button != Button::B {
             if let Some(list) = s.mii.as_mut() {
                 if button == Button::A {
@@ -1632,6 +1637,8 @@ fn publish_frame(s: &Session) {
         } else {
             panel_frame(menu, &view.title, &view.footer, &view.labels, view.selected, &mut next);
         }
+    } else if matches!(menu.screen(), Some(Screen::External(Editor::EggProgress))) {
+        s.progress.paint(&mut next);
     } else if matches!(menu.screen(), Some(Screen::External(Editor::MiiList(_)))) {
         if let Some(list) = s.mii.as_ref() {
             list.frame(menu, &mut next);

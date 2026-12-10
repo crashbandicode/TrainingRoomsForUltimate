@@ -512,6 +512,24 @@ impl Panes {
         self.draw_buff_card(frame, &mut divider);
         self.draw_conn_div(divider);
         self.draw_mashout_pop(frame);
+        if frame.view == View::EggProgress { self.draw_egg_progress(frame); }
+    }
+
+    // draw_tiles/draw_roster_badges already hid every unused stripe and label. The next
+    // ordinary frame restores those panes through the same paths, including on a filter change.
+    unsafe fn draw_egg_progress(&self, f: &Frame) {
+        use crate::model::egg_progress::{plot::{Plot, BARS}, CELLS};
+        self.hide(IDX_DIVIDER);
+        for i in 0..BARS {
+            if let Some(a) = Plot::bar_area(f, i) { self.rect_at(IDX_TILE_STRIPE+i, a.x, a.y, a.w, a.h, TEXT_ON); }
+        }
+        for i in 0..CELLS {
+            if f.tiles[i].is_empty() { continue; }
+            let a = Plot::menu_cell(i);
+            // Stripes may paint after the tile text. Keep the cell's rule below its value.
+            self.rect_at(IDX_TILE_STRIPE+BARS+i, a.x, a.y-a.h/2., a.w, 3., RULE);
+            self.label(IDX_TILE_LABEL+i, f.tiles[i].units(), a.x, a.y, a.w, TEXT);
+        }
     }
 
     /// Green row plates, the hot outline, the hairline and the white cursor. Hidden until a recording screen asks.

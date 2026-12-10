@@ -62,6 +62,7 @@ mod hitbox {
 
     pub fn practice_started() {}
     pub fn eggs_start() {}
+    pub fn stop_progress(owner: crate::runtime::scene::Session) { assert!(crate::runtime::scene::PRACTICE.owns(owner)); }
     pub fn eggs_running() -> bool { false }
     pub fn eggs_finished() -> bool { false }
     pub fn egg_cpu_target() -> bool { CPU_TARGET.load(Ordering::Relaxed) }

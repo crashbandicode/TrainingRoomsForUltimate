@@ -309,7 +309,7 @@ fn a_game_row_opens_its_sub_screen_on_start() {
 /// Today's rows of each game, labels, controls and order, from `c212bc50`'s table: Start, then these.
 #[test]
 fn each_sub_screen_has_start_first_then_todays_rows() {
-    let eggs = ["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Pin name above P1", "Quiz draw", "Target flight", "Run settings"];
+    let eggs = ["Start", "Session", "Breaks on", "Hitboxes", "Hit rule", "Pin name above P1", "Quiz draw", "Target flight", "Run settings", "Progress"];
     let btt = ["Start", "Place targets", "Paths", "Hitboxes", "Saved layouts", "Run settings"];
     let tech = ["Start", "Session", "Set up…", "Surface", "Tech point", "Launch settings", "Attempt settings"];
     for (game, want) in [(Game::Eggs, &eggs[..]), (Game::Btt, &btt[..]), (Game::Tech, &tech[..])] {
@@ -809,7 +809,7 @@ fn mode_rows_have_no_off_and_a_stored_off_reads_as_the_first_mode() {
     m.activate(eggs);
     assert_eq!(m.screen(), Some(&Screen::List { row: eggs, cursor: 0 }));
     let f = frame(&m);
-    assert_eq!((f.row_count, f.rows[0].label.string_lossy(), f.rows[0].value.string_lossy()), (4, "1 minute".into(), "(current)".into()));
+    assert_eq!((f.row_count, f.rows[0].label.string_lossy(), f.rows[0].value.string_lossy()), (5, "1 minute".into(), "(current)".into()));
     m.press(Button::A);
     assert_eq!(m.get("eggsercise"), &[0, 1, 0, 0, 0]);
     m.activate(tech);
@@ -1048,7 +1048,7 @@ fn sub_screen_keys_match_the_page() {
     let mut m = opened(Game::Eggs);
     // Up from Start wraps to the last row; Down comes back.
     m.press(Button::Up);
-    assert_eq!(m.help_row().map(|r| r.title), Some("Run settings"));
+    assert_eq!(m.help_row().map(|r| r.title), Some("Progress"));
     m.press(Button::Down);
     m.press(Button::Down);
     m.press(Button::Down);

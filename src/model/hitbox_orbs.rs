@@ -807,8 +807,7 @@ pub fn plan_pill(ends: [[f32; 2]; 2], edges: [[[f32; 2]; 2]; 2], half: [f32; 2],
         return None;
     }
     let [a, b] = ends.map(|e| to_canvas(e, half));
-    let radius = |c: [f32; 2], edges: [[f32; 2]; 2]| edges.map(|e| to_canvas(e, half)).iter().fold(0.0f32, |r, e| r.max((e[0] - c[0]).hypot(e[1] - c[1])));
-    let size = radius(a, edges[0]) + radius(b, edges[1]);
+    let size = projected_radius(a, edges[0], half) + projected_radius(b, edges[1], half);
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let length = dx.hypot(dy);
     if !(length.is_finite() && size.is_finite() && a[0].is_finite() && a[1].is_finite()) || size < 1.0 {
@@ -863,6 +862,11 @@ pub fn plan_wind_box(
     }
     let centre = [min[0] + width / 2.0, min[1] + height / 2.0];
     Some((centre, [width, height.min(MAX_PANE)]))
+}
+
+/// The ring's radius in canvas units, measured at its actual projected endpoints.
+pub fn projected_radius(c: [f32; 2], edges: [[f32; 2]; 2], half: [f32; 2]) -> f32 {
+    edges.map(|e| to_canvas(e, half)).iter().fold(0.0f32, |r, e| r.max((e[0] - c[0]).hypot(e[1] - c[1])))
 }
 
 /// The two world points one radius from `centre` that `plan_pill` takes an end's projected radius from.

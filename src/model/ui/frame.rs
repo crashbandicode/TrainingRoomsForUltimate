@@ -129,6 +129,8 @@ pub enum View {
     Overrides,
     /// The replay window's clip editor: its text lines over a timeline (the crop window and the playhead).
     Clip,
+    /// Historical session bars and birth-cell scores, using the roster's flat stripes and labels.
+    EggProgress,
 }
 
 /// What a frame writes to the CONNECTIONS divider's pane (`panes::IDX_CONN_DIV`). The roster grid's popup has no box pane of its own

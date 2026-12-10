@@ -13,20 +13,33 @@ pub struct QuizDeal {
     order: Vec<usize>,
     remaining: usize,
     current: Option<usize>,
+    serial: Option<u32>,
 }
 
 impl QuizDeal {
-    pub const EMPTY: Self = Self { policy: QuizDraw::Any, order: Vec::new(), remaining: 0, current: None };
+    pub const EMPTY: Self = Self { policy: QuizDraw::Any, order: Vec::new(), remaining: 0, current: None, serial: None };
 
     /// Only the worker creates storage. Retry makes the entire permutation available again.
     pub fn prepare(policy: QuizDraw, count: usize) -> Self {
         let order = if policy == QuizDraw::Bag { (0..count).collect() } else { Vec::new() };
-        Self { policy, remaining: order.len(), order, current: None }
+        Self { policy, remaining: order.len(), order, current: None, serial: None }
     }
 
-    pub fn restart(&mut self) { self.current = None; self.remaining = self.order.len(); }
+    pub fn restart(&mut self) { self.current = None; self.serial = None; self.remaining = self.order.len(); }
 
     pub fn current(&self) -> Option<usize> { self.current }
+
+    /// Called before choosing coordinates, and again when the live scoring slot is installed.
+    /// Geometry retries and installation share one deal. The old scoring slot remains readable
+    /// through replacement, so the old target's wrong count is never taken from the new slot.
+    pub fn for_birth(&mut self, serial: u32, rules: &CoursePrecision, broken: bool, rng: &mut Rng) -> Option<usize> {
+        if !rules.options.random || rules.required_hits().is_empty() { return None; }
+        if self.serial != Some(serial) {
+            self.next(rules.required_hits().len(), broken, rng);
+            self.serial = Some(serial);
+        }
+        self.current
+    }
 
     fn next(&mut self, count: usize, broken: bool, rng: &mut Rng) -> usize {
         if self.policy == QuizDraw::Keep && !broken {
@@ -113,6 +126,7 @@ struct Target {
     rule: Option<NumberedRule>,
     serial: Option<u32>,
     flash: Option<u32>,
+    wrong_at_birth: u32,
 }
 
 struct PartState {
@@ -239,7 +253,7 @@ impl Attempt {
     /// number, contact history and feedback. Its replacement starts with a fresh slot.
     pub fn ensure_target(&mut self, index: usize, serial: u32, rule: impl FnOnce() -> Option<NumberedRule>) {
         if !self.is_red(index) || self.targets[index].serial == Some(serial) { return; }
-        self.targets[index] = Target { serial: Some(serial), rule: rule(), flash: None };
+        self.targets[index] = Target { serial: Some(serial), rule: rule(), flash: None, wrong_at_birth: self.summary.wrong };
         let bit = 1 << index;
         self.broken &= !bit;
         for part in &mut self.parts {
@@ -251,9 +265,7 @@ impl Attempt {
     pub fn assign_egg(&mut self, serial: u32, rules: &CoursePrecision, deal: &mut QuizDeal, rng: &mut Rng) {
         let broken = self.broken & 1 != 0;
         self.ensure_target(0, serial, || {
-            let choices = rules.required_hits();
-            if !rules.options.random || choices.is_empty() { return None; }
-            let picked = choices[deal.next(choices.len(), broken, rng)];
+            let picked = rules.required_hits()[deal.for_birth(serial, rules, broken, rng)?];
             Some(NumberedRule { key: picked.key, number: picked.number })
         });
     }
@@ -263,6 +275,14 @@ impl Attempt {
     pub fn requirement(&self, target: usize) -> Option<NumberedRule> {
         self.targets.get(target)?.rule
     }
+
+    /// Read before dealing for the replacement. A delayed native contact cannot borrow its total.
+    pub fn egg_wrong(&self, serial: u32) -> Option<u32> {
+        let target = self.targets.first()?;
+        (target.serial == Some(serial)).then(|| self.summary.wrong.saturating_sub(target.wrong_at_birth))
+    }
+
+    pub fn egg_broken(&self) -> bool { self.broken & 1 != 0 }
 
     pub fn accepts(
         &self,
@@ -416,6 +436,7 @@ pub struct ScoringFrame {
     active: Vec<ObservedPart>,
     slots: Vec<SlotContacts>,
     best: [Option<(u32, f32)>; MAX],
+    egg_choice: Option<u32>,
     capacity: usize,
     overflow: bool,
 }
@@ -426,6 +447,7 @@ impl ScoringFrame {
             active: Vec::with_capacity(max_parts),
             slots: Vec::with_capacity(max_parts),
             best: [None; MAX],
+            egg_choice: None,
             capacity: max_parts,
             overflow: false,
         }
@@ -435,6 +457,7 @@ impl ScoringFrame {
         self.active.clear();
         self.slots.clear();
         self.best.fill(None);
+        self.egg_choice = None;
         self.overflow = false;
     }
 
@@ -452,13 +475,16 @@ impl ScoringFrame {
         let slot = self.track(part, clock, candidate.rehit);
         if !eggs::counts(breaks_on, aerial, candidate.pill.3) { return; }
         let rules = definition.required_hits();
-        let selected = rules.is_empty() || rules.iter().any(|entry| entry.key.matches(candidate.key));
+        let choice = super::egg_progress::matched_choice(rules, candidate.key);
+        let selected = rules.is_empty() || choice.is_some();
         for (index, target) in targets {
             let depth = target.depth(&candidate);
             let accepted = depth.is_some() && attempt.accepts(index, candidate.key, |_| selected);
             observed(index, depth, accepted);
             if let Some(depth) = depth {
-                self.overlap(index, slot, candidate.object, depth, accepted);
+                if self.overlap(index, slot, candidate.object, depth, accepted) && index == 0 {
+                    self.egg_choice = choice.map(|i| i as u32);
+                }
             }
         }
     }
@@ -508,18 +534,24 @@ impl ScoringFrame {
         object: u32,
         depth: f32,
         approved: bool,
-    ) {
+    ) -> bool {
         let Some(best) = self.best.get_mut(target) else {
-            return;
+            return false;
         };
         if approved {
             if best.is_none_or(|(_, previous)| depth > previous) {
                 *best = Some((object, depth));
+                if target == 0 { self.egg_choice = None; }
+                return true;
             }
         } else if let Some(slot) = slot.and_then(|i| self.slots.get_mut(i)) {
             slot.wrong |= 1 << target;
         }
+        false
     }
+
+    /// The index follows the same winning receipt as object and depth; it is not chosen after a score change.
+    pub fn egg_choice(&self) -> Option<u32> { self.egg_choice }
 
     pub fn observe(&self, attempt: &mut Attempt, tick: u32, sample: u32, complete: bool) {
         attempt.observe_frame(tick, sample, complete && !self.overflow, &self.active);

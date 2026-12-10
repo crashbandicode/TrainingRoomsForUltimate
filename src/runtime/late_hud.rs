@@ -155,6 +155,11 @@ unsafe fn camera() -> Option<Camera> {
     Some(Camera::new(columns(view), columns(projection + m::PROJECTION_COLUMNS), words, SCREEN_HALF_DEFAULT))
 }
 
+/// Called by the installed Hitbox owner at birth, with a local fighter in practice.
+pub(crate) unsafe fn birth_camera() -> Option<Camera> {
+    code_matches().then(|| camera()).flatten()
+}
+
 /// Deluxe's Draw job, before the Training pass is drawn. Outside practice (an online match, the menus) it disarms and
 /// returns before anything else.
 unsafe extern "C" fn begin(frame: u64) -> u32 {

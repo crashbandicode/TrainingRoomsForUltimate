@@ -115,6 +115,7 @@ fn run() {
     let mut pending_settings = None;
     let mut pending_capture = None;
     let mut pending_shortcuts = None;
+    let mut progress = super::egg_progress::FileWorker::default();
     loop {
         BUSY.store(pending_settings.is_some() || pending_capture.is_some() || pending_shortcuts.is_some(), Ordering::Release);
         std::thread::sleep(POLL);
@@ -123,6 +124,8 @@ fn run() {
         diag_requests();
         // rc.14 Break the Targets: the saved layouts' reads and writes (tt_files).
         super::btt::service(&mut course_sweep);
+        progress.service();
+        crate::runtime::ui::progress_chart::service();
         let shortcuts = SHORTCUTS.lock().take();
         if let Err(error) = pending_write::service(&mut pending_shortcuts, shortcuts, |value| write_shortcuts(*value)) {
             report_failure("button_config.ini", "Menu shortcuts", error);

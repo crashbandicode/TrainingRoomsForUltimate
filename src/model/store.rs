@@ -651,9 +651,15 @@ pub(crate) fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, StoreError>
     payload_read()?;
     let file = fs::File::open(path)?;
     let len = file.metadata()?.len();
+    read_bounded_stream(file, len, max)
+}
+
+/// Also accepts an already opened progress file; double-check the actual bytes if it grows.
+pub(crate) fn read_bounded_stream(reader: impl Read, len: u64, max: u64) -> Result<Vec<u8>, StoreError> {
     check_len(len, max)?;
-    let mut bytes = Vec::with_capacity(usize::try_from(len.saturating_add(1)).unwrap_or(0));
-    file.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(usize::try_from(len.saturating_add(1)).unwrap_or(usize::MAX)).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    reader.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
     check_len(bytes.len() as u64, max)?;
     Ok(bytes)
 }
@@ -849,6 +855,13 @@ pub(crate) fn restore_backup(backup: &Path, dest: &Path) -> io::Result<bool> {
     }
     fs::rename(backup, dest)?;
     Ok(true)
+}
+
+/// Execute a worker's file transaction with recoverable Horizon FS errors (including a full card).
+pub(crate) fn with_file_errors<T>(work: impl FnOnce() -> T) -> T {
+    #[cfg(target_os = "switch")]
+    let _return_fs_errors = fs_errors::Scope::enter();
+    work()
 }
 
 #[cfg(target_os = "switch")]

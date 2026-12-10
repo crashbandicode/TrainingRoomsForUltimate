@@ -48,7 +48,7 @@ pub const LRA_RESET: usize = 1;
 pub const STAGE_HAZARDS: usize = 2;
 
 /// Number of rows.
-pub const COUNT: usize = 195;
+pub const COUNT: usize = 199;
 
 /// The rows this build knows, in menu order of their first appearance in SPEC-core-02 §2.7. The
 /// first three keep the indices the earlier packages use.
@@ -285,6 +285,10 @@ pub static DEFS: [Def; COUNT] = [
 
     row!("btt_projectiles", Single, 2, [1]),
     row!("eggsercise_projectiles", Single, 2, [1]),
+    row!("eggsercise_progress", Single, 2, [0]),
+    row!("eggsercise_adaptive", Single, 2, [0]),
+    row!("eggsercise_adapt_to", Single, 2, [0]),
+    row!("eggsercise_strength", Single, 3, [1]),
     row!("eggsercise_quiz_draw", Single, 3, [0]),
     row!("eggsercise_quiz_pin", Single, 2, [0]),
     row!("spacing_grader", Single, 2, [1]),

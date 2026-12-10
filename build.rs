@@ -78,6 +78,14 @@ fn main() {
     println!("cargo:rustc-env=TR_BUILD_SHA={tag}");
     println!("cargo:rustc-env=TR_BUILD_NAME={BUILD_NAME}");
     guard_tables(dir);
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("switch") {
+        // Native UI test: compile the real walk up to the board read against its native shims.
+        let hitbox = std::fs::read_to_string(dir.join("src/runtime/features/hitbox.rs")).expect("hitbox hook");
+        let scene = hitbox.split_once("fn overlay_layout_scene(").unwrap().1.split_once("\n}\n").unwrap().0;
+        let draw = hitbox.split_once("unsafe fn draw_orbs_at(").unwrap().1.split_once("use crate::runtime::ui::{pane, tick};").unwrap().1.split_once("let board = match").unwrap().0;
+        let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+        std::fs::write(out.join("egg_draw_prefix.rs"), format!("{{ fn overlay_layout_scene({scene}\n}}\n{draw} let _ = (&mut late, drill); Ok(()) }}")).unwrap();
+    }
 }
 
 /// The guard tables (rc.10 S1, `tools/rows_tsv.py`): each `data/tables/<name>.tsv` becomes the array literal
@@ -129,4 +137,3 @@ fn guard_tables(dir: &Path) {
         std::fs::write(out.join(format!("{name}.rs")), code).expect("write table");
     }
 }
-
