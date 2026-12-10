@@ -3722,3 +3722,11 @@ ceiling = 251031
 date = "2026-12-10"
 reason = "Eggs-ercise drawn-panel birth clearance and Adaptive strength: XPS gate-a7058f17a, size stage a7058f17-20261210T0623Z-3d36196d: total 251,031/251,031 (+504 vs e45c21ed9: +424 product, +80 counted test including 23 host-only build-script lines for draw contention)"
 approved_by = "tr-primary-4, 2026-12-10 05:09:29Z (exact measured count)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 251090
+date = "2026-12-10"
+reason = "Random target placement groups collision segments, samples connected floors equally, and prefers the admitted floor and air class behind panels. Changed-file rustfmt-sloc4: +59 product, +0 counted test vs 627d0e1fc."
+approved_by = "tr-primary-4, 2026-12-10 15:16:00Z and 15:18:39Z (exact measured count)"

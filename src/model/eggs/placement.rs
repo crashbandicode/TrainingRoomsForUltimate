@@ -146,9 +146,10 @@ pub(super) struct Onstage<'a> {
 }
 
 impl Onstage<'_> {
-    pub fn populate(&self, places: &mut Places, fit: impl Fn(Floor) -> Option<Rect>, rng: &mut u32, panels: &Panels) {
+    pub fn populate(&self, places: &mut Places, fit: impl Fn(Floor) -> Option<Rect>, rng: &mut u32, panels: &Panels, preferred: impl Fn(usize,bool) -> bool) {
         let can_fit = self.spans.iter().any(|s| fit(s.1).is_some());
-        for &(span, floor) in self.spans {
+        let mut matched = false;
+        for (j, &(span, floor)) in self.spans.iter().enumerate() {
             let bounds = fit(floor);
             if can_fit && bounds.is_none() { continue; }
             for right in [true, false] {
@@ -196,7 +197,10 @@ impl Onstage<'_> {
                             let vx = (2.0 * unit(rng) - 1.0) * DRIFT_SPEED * SPEEDS[usize::from(self.speed)];
                             let birth = Birth { disc, motion, perch: motion.is_some() || disc[1] > bottom, vx };
                             if panels.covers(birth,self.top,self.speed,self.body) { continue; }
-                            places.offer(i, birth, short, next(rng));
+                            let same = preferred(j,disc[1] > bottom);
+                            if same && !matched { *places = Places::new(); matched = true; }
+                            let tie = next(rng);
+                            if same == matched { places.offer(i, birth, short, tie); }
                             if short == 0.0 { break; }
                         }
                     }
@@ -316,13 +320,11 @@ mod tests {
                 assert_eq!((normal.panel_fallbacks,fallback.panel_fallbacks),(0,1),"adaptive={adaptive} path={path} seed={seed}");
             }
         }}
-        // Independently replayed e45c21ed9 seed, centre (f32 bits), RNG after 32 floor trials.
-        for (seed,x,y,rng) in [(0,3250438278,1082130432,3319058727),(7,3250328556,1100644242,244259884),
-            (100,3248609576,1082130432,696520683),(56789,3250045349,1082130432,1465228251)] {
-            for plates in [[None;8],[Some([900.,490.,958.,536.]);8]] {
-                let (run,_)=spawn(false,0,plates,seed,90.);
-                assert_eq!((run.egg_at().unwrap().map(f32::to_bits),run.rng,run.panel_fallbacks),([x,y],rng,0));
-            }
+        // A clear original takes no substitute draw, even with visible plates.
+        for seed in [0,7,100,56789] {
+            let (base,_)=spawn(false,0,[None;8],seed,90.);
+            let (run,_)=spawn(false,0,[Some([900.,490.,958.,536.]);8],seed,90.);
+            assert_eq!((run.egg_at(),run.rng,run.panel_fallbacks),(base.egg_at(),base.rng,0));
         }
         // e45c21ed9, floor only: three reachable cells, manual weight on the middle one.
         for (seed,rng) in [(0,927463856),(7,1556770654),(100,1394320132),(56789,2850209972)] {
@@ -395,7 +397,7 @@ mod tests {
         let grid = spawn_bounds(&spans, 100.);
         let mut places = Places::new();
         Onstage { spans: &spans, grid, top: 100., last: None, body: [0.;2], spacing: MIN_GAP, lift: 0., path: None, speed: NORMAL }
-            .populate(&mut places, |_| None, &mut 1, &Panels::EMPTY);
+            .populate(&mut places, |_| None, &mut 1, &Panels::EMPTY, |_,_| false);
         let legal = places.legal();
         assert!(legal[0] && legal[8]);
         for i in [1,2,4,6,7,9,10] { assert!(!legal[i], "no floor or reachable air for cell {i}"); }

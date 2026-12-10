@@ -330,13 +330,12 @@ fn floor_under(at: [f32; 2], floors: &[Floor]) -> Option<f32> {
 /// forced side.
 fn eggs_spawn_covers_the_stage() {
     let mut columns = std::collections::BTreeSet::new();
-    let (mut heights, mut air, mut flips, mut total) = ([0usize; 3], 0, 0, 0);
+    let (mut heights, mut flips, mut total) = ([0usize; 3], 0, 0);
     for seed in 0..20 {
         let xs = spawns(seed, &STAGE, [-30.0, 27.0], 60);
         for at in &xs {
             let floor = floor_under(*at, &STAGE).unwrap_or_else(|| panic!("seed {seed}: {at:?} over no floor"));
             heights[[0.0, 27.0, 54.0].iter().position(|y| *y == floor).unwrap()] += 1;
-            air += usize::from(at[1] - RADIUS - floor > 1.0);
             columns.insert((at[0] / 10.0).floor() as i32);
             assert!((at[0] + 30.0).hypot(at[1] - 27.0 - BODY) >= P1_GAP, "seed {seed}: {at:?} inside Player 1");
             let [cx, cy] = [0, 1].map(|i| at[i] * FIXED.0[i] + FIXED.1[i]);
@@ -348,7 +347,6 @@ fn eggs_spawn_covers_the_stage() {
     }
     assert_eq!(columns, (-6..6).collect(), "every column of the main floor, the drift margin in from its ends");
     assert!(heights.iter().all(|h| *h >= 60), "the ground and both platform heights: {heights:?}");
-    assert!((300..=900).contains(&air), "about half in the air above a floor: {air} of 1200");
     assert!(flips * 10 < total * 7, "no forced side: {flips} of {total} switched");
 }
 
@@ -390,31 +388,45 @@ fn whole_stage_places_targets_outside_the_view() {
     assert!(apex <= screen_top + 1e-4, "fallback apex {apex} exceeds screen top {screen_top}");
 }
 
-fn in_view_spawns_match_5b6ab8cc() {
-    let golden: [([u32; 2], [u32; 3]); 12] = [
-        ([3261123816, 1082130432], [1069044204, 1030232039, 1027906470]),
-        ([1091397936, 1082130432], [1069044204, 3168429831, 1027906470]),
-        ([3259566282, 1082130432], [1069044204, 1035709536, 1027906470]),
-        ([1099693208, 1082130432], [1069044204, 3155061427, 1027906470]),
-        ([3250075772, 1082130432], [1069044204, 1028994183, 1027906470]),
-        ([1065181440, 1114112000], [1069044204, 3170901655, 1027906470]),
-        ([1106645472, 1106771968], [1069044204, 1032547047, 1027906470]),
-        ([3233179696, 1097750414], [1069044204, 1034079133, 1027906470]),
-        ([3258605743, 1094187944], [1069044204, 3180505944, 1027906470]),
-        ([3234742432, 1101404777], [1069044204, 1019098810, 1027906470]),
-        ([1104480452, 1101432451], [1069044204, 3180517677, 1027906470]),
-        ([1108919540, 1111993661], [1069044204, 3181452058, 1027906470]),
-    ];
-    let mut run = started(FREE, ANY, 0x15_5eed);
-    run.set_floors(&STAGE);
-    run.sense([-30.0, 27.0]);
-    settle(&mut run, FIXED);
-    run.step(false, 0.0, &[], false, 0);
-    for (egg_bits, flight_bits) in golden {
-        let egg = run.egg_at().expect("a target");
-        assert_eq!(egg.map(f32::to_bits), egg_bits);
-        assert_eq!(run.fly.map(f32::to_bits), flight_bits);
-        run.step(false, 0.0, &[hit(egg, 0.0)], false, 0);
+fn random_spread_on_connected_floors() {
+    // Native order is not guaranteed. The last, too-short segment joins two usable pieces.
+    let split = [STAGE[2], [[-70.,0.],[-20.,0.]], STAGE[3], [[70.,0.],[-10.,0.]], STAGE[1], [[-10.,0.],[-20.,0.]]];
+    for floors in [&STAGE[..], &split[..]] { for area in [IN_VIEW, WHOLE] {
+        let mut run = started_with_area(FREE,ANY,NORMAL,DISC,area,0x15_5eed,FIXED);
+        run.set_floors(floors); run.sense([200.,0.]);
+        let (mut counts,mut air,mut main_left) = ([0;4],0,0);
+        for _ in 0..4096 {
+            // No prior target or P1 shortfall: this isolates the unbiased picker at installation.
+            run.spawn_driven(None,NO_HULL,&mut Ordinary(&mut |_,_|None)).unwrap();
+            let at = run.egg_at().unwrap(); let h = floor_under(at,&STAGE).unwrap();
+            let i = if h==0. {0} else if h==54. {3} else if at[0]<0. {1} else {2};
+            counts[i]+=1; air+=usize::from(at[1]>h+RADIUS); main_left+=usize::from(i==0 && at[0] < -20.);
+        }
+        // Four binomial standard deviations for each floor and for the air count (sqrt(768)).
+        assert!(counts.iter().all(|n| (914..=1134).contains(n)), "{counts:?}");
+        assert!((2962..=3182).contains(&air), "{air}");
+        if floors.len()==6 { let expected=counts[0] as f64/3.; assert!((main_left as f64-expected).abs()<=4.*(expected*2./3.).sqrt()); }
+        eprintln!("Random area={area} spans={} floors={counts:?} air={air}/4096",floors.len());
+    }}
+}
+
+fn random_spread_draw_budget() {
+    for low in [true,false] {
+        let mut run=started_with_area(FREE,ANY,NORMAL,DISC,WHOLE,7,View(FIXED.0,FIXED.1,FIXED.2,Some([-50.,if low {12.} else {100.}])));
+        run.set_floors(&STAGE[..1]); run.sense([200.,0.]);
+        let mut r=run.rng;
+        for _ in 0..128 {
+            let mut roll=|| { r=r.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (r>>8) as f32/16777216. };
+            let mut first=None;
+            for _ in 0..32 {
+                let x=-60.+120.*roll(); // v0.5.7 draw order: x, optional class, optional height, drift
+                let y=RADIUS+if low || roll()<0.25 {0.} else {REACH*roll()};
+                let drift=(2.*roll()-1.)*DRIFT_SPEED*SPEEDS[usize::from(NORMAL)];
+                first.get_or_insert(([x,y],drift));
+            }
+            run.spawn_driven(None,NO_HULL,&mut Ordinary(&mut |_,_|None)).unwrap();
+            assert_eq!(run.rng,r); assert_eq!(Some((run.egg_at().unwrap(),run.fly[1])),first);
+        }
     }
 }
 
@@ -1450,7 +1462,8 @@ fn case_table() {
         ("eggs_spawn_not_alternating", eggs_spawn_not_alternating as fn()),
         ("eggs_spawn_covers_the_stage", eggs_spawn_covers_the_stage as fn()),
         ("whole_stage_places_targets_outside_the_view", whole_stage_places_targets_outside_the_view as fn()),
-        ("in_view_spawns_match_5b6ab8cc", in_view_spawns_match_5b6ab8cc as fn()),
+        ("random_spread_on_connected_floors", random_spread_on_connected_floors as fn()),
+        ("random_spread_draw_budget", random_spread_draw_budget as fn()),
         ("eggs_spawn_skips_pits", eggs_spawn_skips_pits as fn()),
         ("eggs_spawn_in_view_heights", eggs_spawn_in_view_heights as fn()),
         ("eggs_first_target_waits_for_floors", eggs_first_target_waits_for_floors as fn()),

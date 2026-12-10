@@ -108,10 +108,11 @@ pub const DRIFT_SPEED: f32 = 0.1;
 pub const DRIFT: f32 = 10.0;
 /// rc.15 (the operator's card report, 11-18; the primary's ruling 15:30Z): targets appear at random places across the stage,
 /// like Melee's Eggs-ercise, not on Player 1's ground alone. A spawn takes a random point of one of the stage's floors (its
-/// main-stage tops and platforms, read from the game's collision: `set_floors`), chosen by length, and rests on it or in the
+/// main-stage tops and platforms, read from the game's collision: `set_floors`), and rests on it or in the
 /// air above it, up to `REACH` (within a jump).
 pub type Floor = [[f32; 2]; 2];
 pub const FLOORS: usize = 24;
+const ON_FLOOR_CHANCE: f32 = 0.25;
 pub const REACH: f32 = 25.0;
 /// A new target keeps this far from Player 1's body centre (`BODY` above its `top` joint): never inside P1.
 pub const P1_GAP: f32 = 16.0;
@@ -471,6 +472,7 @@ pub struct Run {
     /// The stage's floors (`set_floors`), whether this run has asked for them, Player 1's spot (`sense`), and whether the last
     /// break was the fighter's own attack (not an article's: only then does it freeze, `melee`).
     floors: [Option<Floor>; FLOORS],
+    surface: [u8; FLOORS],
     scanned: bool,
     pending: bool,
     p1: [f32; 2],
@@ -523,6 +525,7 @@ impl Run {
         best_group: 0,
         filtered_best: [None; 16],
         floors: [None; FLOORS],
+        surface: [0; FLOORS],
         scanned: false,
         pending: false,
         p1: [0.0; 2],
@@ -549,6 +552,14 @@ impl Run {
     /// The stage's floors, as the game's collision has them (none when it could not be read: the run's ground is used).
     pub fn set_floors(&mut self, floors: &[Floor]) {
         self.floors = core::array::from_fn(|i| floors.get(i).copied());
+        // Group before view clipping: even a segment too short to spawn on can join two others.
+        self.surface = core::array::from_fn(|i| i as u8);
+        for (i, f) in floors.iter().take(FLOORS).enumerate() {
+            for (j, _) in floors[..i].iter().enumerate().filter(|(_, g)| f.iter().any(|p| g.contains(p))) {
+                let (old, joined) = (self.surface[j], self.surface[i]);
+                if old != joined { self.surface[..i].iter_mut().filter(|s| **s == old).for_each(|s| *s = joined); }
+            }
+        }
         (self.scanned, self.pending) = (true, false);
     }
 
@@ -893,8 +904,8 @@ impl Run {
     }
 
     /// A new target, launched (§2.3b) from a random spot of the stage's floors (`set_floors`; the run's ground when none was
-    /// read), chosen by length and the selected spawn area. In view uses the screen bounds; Whole stage uses the full stage
-    /// range and its vertical bounds when valid. It keeps `spacing` from `last` and `P1_GAP` from Player 1; when sixteen tries
+    /// read), chosen equally among usable surfaces in the selected area. In view uses the screen bounds; Whole stage uses the full stage
+    /// range and its vertical bounds when valid. It keeps `spacing` from `last` and `P1_GAP` from Player 1; when 32 tries
     /// all fall short, it uses the try that falls least short (a random spot, never a fixed side).
     /// Screen bounds are usable on the first draw after Start. A fighter reset waits for its camera glide before
     /// using screen bounds. Complete Whole stage bounds are in world coordinates.
@@ -914,8 +925,9 @@ impl Run {
             (last.is_some() || self.still >= SETTLE || (area == WHOLE && view.3.is_some())).then_some(())?;
             Some(view)
         };
-        let try_pick=|run: &mut Self, driver: &mut dyn TargetDriver, panels: &Panels, prefer| {
-            if let Some(view) = onstage { run.pick_onstage((view,area),last,clear,driver,panels,prefer) }
+        let mut spread = None;
+        let mut try_pick=|run: &mut Self, driver: &mut dyn TargetDriver, panels: &Panels, prefer| {
+            if let Some(view) = onstage { run.pick_onstage((view,area),last,clear,driver,panels,(prefer,&mut spread)) }
             else if run.adaptive {
                 let mut places=Places::new(); run.offstage_places(last,clear,&mut places,panels);
                 run.take_place(places,driver,run.ground,prefer)
@@ -942,7 +954,7 @@ impl Run {
         Some(())
     }
 
-    fn pick_onstage(&mut self, (View(s,o,range,vertical),area): (View,u8), last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver, panels: &Panels, prefer: Option<u8>) -> Option<Pick> {
+    fn pick_onstage(&mut self, (View(s,o,range,vertical),area): (View,u8), last: Option<Point>, clear: &Clearance<'_>, driver: &mut dyn TargetDriver, panels: &Panels, (prefer,spread): (Option<u8>, &mut Option<(u8,bool)>)) -> Option<Pick> {
         let whole = area == WHOLE;
         let edge = |i: usize, c: f32| (c * CANVAS_HALF[i] - o[i]) / s[i] - c * RADIUS;
         let (mut x0, mut x1, mut top, mut bottom) = if whole {
@@ -988,12 +1000,16 @@ impl Run {
         let lift = [0.0, -RADIUS][usize::from(self.rows[3] == CPU)];
         let mut spans = [([0.0f32; 2], [[0.0f32; 2]; 2]); FLOORS];
         let mut total = 0.0;
+        let mut groups = [0u8; FLOORS];
+        let mut widths = [0.0; FLOORS];
         let mut n = 0;
-        for f in self.floors.iter().flatten() {
+        for (i,f) in self.floors.iter().flatten().enumerate() {
             let [a, b] = if f[0][0] <= f[1][0] { *f } else { [f[1], f[0]] };
             let (lo, hi) = ((a[0] + DRIFT).max(x0), (b[0] - DRIFT).min(x1));
             let height = a[1].max(b[1]) + RADIUS;
             if hi > lo && height >= bottom && height <= top {
+                groups[n] = self.surface[i];
+                widths[usize::from(groups[n])] += hi - lo;
                 (spans[n], total, n) = (([lo, hi], [a, b]), total + hi - lo, n + 1);
             }
         }
@@ -1002,6 +1018,7 @@ impl Run {
             let ground = self.ground.max(bottom - RADIUS).min(top - RADIUS);
             let flat = [[x0, ground], [x1, ground]];
             (spans[0], total, n) = (([x0, x1.max(x0)], flat), (x1 - x0).max(0.0), 1);
+            widths[0] = total;
         }
         let spans = &spans[..n];
         let speed = SPEEDS[usize::from(self.rows[2].min(FAST))];
@@ -1020,7 +1037,7 @@ impl Run {
             path: self.path, speed:self.rows[2].min(FAST) };
         if self.adaptive || panels.any() {
             let mut places = Places::new();
-            geometry.populate(&mut places, fit, &mut self.rng, panels);
+            geometry.populate(&mut places, fit, &mut self.rng, panels, |i, air| *spread == Some((groups[i], air)));
             if !self.adaptive { return self.take_place(places,&mut Ordinary(&mut |_,_|None),top,None); }
             if self.available_areas() & (1 << OFF_STAGE) != 0 {
                 self.offstage_places(last, clear, &mut places, panels);
@@ -1031,35 +1048,41 @@ impl Run {
             self.rng = 1_013_904_223u32.wrapping_add(self.rng.wrapping_mul(1_664_525));
             (self.rng >> 8) as f32 / (1u32 << 24) as f32
         };
+        let count = widths.iter().filter(|w| **w > 0.).count();
         let mut pick = || {
-            let mut u = random() * total;
-            let ([lo, hi], [a, b]) = *spans.iter().find(|s| {
-                let fits = u <= s.0[1] - s.0[0];
-                u -= (s.0[1] - s.0[0]) * f32::from(!fits);
-                fits
-            }).unwrap_or(&spans[n - 1]);
+            let draw = random() * count as f32;
+            let g = widths.iter().enumerate().filter(|(_,w)| **w > 0.).nth(draw as usize).map_or(0, |(i,_)| i);
+            let mut u = draw.fract() * widths[g];
+            let mut index = 0;
+            for (i, &([lo,hi],_)) in spans.iter().enumerate().filter(|(i,_)| usize::from(groups[*i]) == g) {
+                index = i;
+                if u <= hi-lo { break; }
+                u -= hi-lo;
+            }
+            let ([lo, hi], [a, b]) = spans[index];
             let x = (lo + u).min(hi);
             let on = floor_at([a, b], x);
-            // In the air half the time, the disc kept a radius under the screen's top (its launch is lowered to fit below).
+            // Keep the disc a radius under the screen's top (its launch is lowered to fit below).
             let room = (top - on - 2.0 * RADIUS).max(0.0);
-            let air = if room < 2.0 * RADIUS || random() < 0.5 { 0.0 } else { random() * REACH.min(room) };
-            ([x, on + RADIUS + air], air > 0.0, (2.0 * random() - 1.0) * DRIFT_SPEED * speed, [a, b])
+            let air = if room < 2.0 * RADIUS || random() < ON_FLOOR_CHANCE { 0.0 } else { random() * REACH.min(room) };
+            ([x, on + RADIUS + air], air > 0.0, (2.0 * random() - 1.0) * DRIFT_SPEED * speed, index)
         };
         let dist = |p: [f32; 2], q: [f32; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
         let short = |disc: [f32; 2]| {
             let from_last = last.map_or(0.0, |l| spacing - dist([disc[0], disc[1] + lift], l));
             from_last.max(P1_GAP - dist(disc, body)).max(0.0)
         };
-        let (disc, perch, vx, line) = (0..32)
+        let (disc, perch, vx, index) = (0..32)
             .map(|_| pick())
-            .min_by(|p, q| fit(q.3).is_some().cmp(&fit(p.3).is_some()).then_with(|| short(p.0).total_cmp(&short(q.0))))?;
+            .min_by(|p, q| fit(spans[q.3].1).is_some().cmp(&fit(spans[p.3].1).is_some()).then_with(|| short(p.0).total_cmp(&short(q.0))))?;
+        *spread = Some((groups[index], perch));
         let motion = if let Some((path, _)) = flown {
             let right = if matches!(path, Path::Missile) {
                 self.p1[0] >= disc[0]
             } else {
                 self.next_random() >> 31 == 0
             };
-            fit(line).map(|bounds| {
+            fit(spans[index].1).map(|bounds| {
                 let mut motion = Motion::new(self.path, disc, bounds, None, right);
                 motion.at = [0, 1].map(|axis| motion.at[axis].min(bounds[1][axis]));
                 motion
