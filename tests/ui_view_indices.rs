@@ -1071,10 +1071,11 @@ mod egg_draw_contention {
     impl HookScope { fn enter_hook(_:HookId)->Self { Self } }
     struct Plan { drill: Option<()> } struct Late { plan:Plan }
     enum Pass { Walk(DrillMarks<()>), Late(Late) }
-    fn view()->Option<eggs::View> { Some(eggs::View([20.;2],[0.;2],[-60.,60.],None)) }
+    unsafe fn view()->Option<eggs::View> { Some(eggs::View([20.;2],[0.;2],[-60.,60.],None)) }
     fn draw(pass:Pass,owner:TargetHudOwner)->Result<(),Decline> {
         let layout=std::ptr::dangling::<u8>(); let name=b"info_training"; let origin=scene::receipt();
-        include!(concat!(env!("OUT_DIR"),"/egg_draw_prefix.rs"))
+        // The production view callback is unsafe; the native stand-in returns a fixed camera.
+        unsafe { include!(concat!(env!("OUT_DIR"),"/egg_draw_prefix.rs")) }
     }
     #[test]
     fn contended_regular_draw_in_lobby_still_admits_on_draw_eleven() {

@@ -3720,5 +3720,5 @@ scope = "total"
 basis = "rustfmt-sloc4"
 ceiling = 251031
 date = "2026-12-10"
-reason = "Eggs-ercise drawn-panel birth clearance and Adaptive strength: 424 product lines and 80 counted test lines, including 23 host-only build-script lines for the draw contention test"
+reason = "Eggs-ercise drawn-panel birth clearance and Adaptive strength: XPS gate-a7058f17a, size stage a7058f17-20261210T0623Z-3d36196d: total 251,031/251,031 (+504 vs e45c21ed9: +424 product, +80 counted test including 23 host-only build-script lines for draw contention)"
 approved_by = "tr-primary-4, 2026-12-10 05:09:29Z (exact measured count)"
