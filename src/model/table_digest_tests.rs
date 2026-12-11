@@ -121,8 +121,7 @@ const EDGE_JUGGLE_DIGEST: &str = "e2f841548afadaa39460582c2df3cc5ec6d78090b78c38
 // Partner input history uses two Relied rows for its native writer and follow link.
 // Mapped CPU reactions retire the two replacement hooks for aerial kind and stick direction.
 const SITE_ROWS: usize = 300;
-// 0.5.9 changes only damage_record_dealt from a read dependency to a guarded inline observer.
-const SITE_DIGEST: &str = "aaf95bd5f802b99ff6361898c66ca2dc60ccaa0edf6b21abc3ac1ca1387f8a35";
+const SITE_DIGEST: &str = "425f0c5cb80708aa77f42d4e7816da4965f062cc6ab060e446a71937b5d716c9";
 const UI_ROWS: usize = 6;
 const UI_DIGEST: &str = "35ddb9f164a3ac26ba2e5c45c35066ee738e796589d58e2c697c82e486567b15";
 const COMMON_ROWS: usize = 4;

@@ -3048,6 +3048,28 @@ fn projectile_breaks_stops_at_first_when_boolean() {
     assert_eq!(projectile_breaks(Search::Deepest, eggs::ANY, false, [22.0, 15.0], pool, no_articles, read), Some(greatest));
 }
 
+#[test]
+fn projectile_contact_keeps_native_identity_and_order() {
+    let pooled = usize::try_from(0x71_0001_0000u64).unwrap_or(0x1_0000);
+    let instance = pooled + 8;
+    let spot = [22.0, 15.0];
+    let hit = Hit([20.0, 15.0, 0.0], [24.0, 15.0, 0.0], 1.0, 1.0);
+    let depth = eggs::depth(&hit, spot).unwrap();
+    for search in [Search::First, Search::Deepest] {
+        let mut visited = Vec::new();
+        let get = |k, n| {
+            assert_eq!(search, Search::Deepest, "First must stop before instance discovery");
+            if (k, n) == (0, 0) { instance } else { 0 }
+        };
+        let winner = projectile_contact(search, eggs::ANY, false, spot, [pooled], get, |article| {
+            visited.push(article);
+            Some(([hit; crate::model::hitbox::SLOTS as usize], 1))
+        });
+        assert_eq!(winner, Some((pooled, depth)), "an equal-depth instance must not replace the pool winner");
+        assert_eq!(visited.as_slice(), &[pooled, instance][..if search == Search::First { 1 } else { 2 }]);
+    }
+}
+
 fn projectile_grade_needs_owner() {
     let owner = |kind, ordinal| {
         if kind == 2 && ordinal < 2 { 0x1_0000 + ordinal as usize * 8 } else { 0 }

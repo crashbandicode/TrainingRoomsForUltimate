@@ -162,15 +162,15 @@ fn filtered_cpu_contacts() -> bool {
 
 /// Called only for the published receiver in ordinary Training. The event owns its collision entry
 /// and stack until return. Qualify the source now: scalar polling later cannot separate two hits.
-pub(super) unsafe fn helper_transaction(origin: scene::Session, target: u64, module: usize, entry: usize, sp: usize) -> Option<()> {
+pub(super) unsafe fn helper_transaction(origin: scene::Session, (revision, target): (u64, u64), module: usize, entry: usize, sp: usize) -> Option<()> {
     if !INSTALLED.load(Ordering::Acquire) || EGG_START.load(Ordering::Acquire) || RESET_PENDING.load(Ordering::Acquire)
         || hitbox_choice::egg_rules_needed() || egg_input_held() || super::states::is_loading() { return None; }
-    let mut guard = RUN.try_lock()?;
-    let EggState { run, streak, .. } = &mut *guard;
-    (Run::running(run) && !run.cpu_target() && run.egg_at().is_some() && lockon_key(run.target_id()) == target).then_some(())?;
     let record = trace_fields::child(module, sites_hitbox::damage_record::RECORDS)?;
     let (before, increment) = (trace_fields::read(record, 4)?, trace_fields::read(sp, 0xc)?);
-    crate::model::hit_streak::HelperReceipt::positive(before, increment).then_some(())?;
+    let damage = crate::model::hit_streak::PositiveDamage::checked(before, increment)?;
+    let mut guard = super::lockon::EGG_OBSERVATION.capture(revision, &RUN)?;
+    let EggState { run, streak, .. } = &mut *guard;
+    (Run::running(run) && !run.cpu_target() && run.egg_at().is_some() && lockon_key(run.target_id()) == target).then_some(())?;
     let source: u32 = trace_fields::read(entry, 0x24)?;
     let p1 = natives::module_accessor(0)?;
     let (owner, from) = if source >> 28 == 0 { let from = egg_player_body(source, p1)?; (from, from) } else {
@@ -190,10 +190,14 @@ pub(super) unsafe fn helper_transaction(origin: scene::Session, target: u64, mod
     } else { 0.0 };
     (eggs::counts(run.rule(), motion.status == eggs::ATTACK_AIR, power) && actor.collision_live()).then_some(())?;
     let partner = natives::fighter_kind(owner)? == *smash::lib::lua_const::FIGHTER_KIND_NANA;
+    (super::lockon::EGG_OBSERVATION.revision() == revision).then_some(())?;
     let index = streak.begin_disc(partner, actor.life.bits(), RESTORE_EPOCH.load(Ordering::Acquire), motion, source == actor.life.id);
-    streak.helper_damage(target, index, source, (before, increment));
+    streak.validate_helper(target, &FIGHTER_GENERATIONS);
+    streak.helper_damage(target, index, source, damage);
     Some(())
 }
+
+pub(super) fn egg_target_ticket() -> u32 { EGG_POST_TARGET.load(Ordering::Acquire) }
 
 fn egg_keys_needed() -> bool {
     super::practice::is(Game::Eggs) && hitbox_choice::egg_rules_needed() && !eggs_finished()
@@ -510,11 +514,23 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
             contact: &mut |_, _, serial, egg| {
                 let (_, body) = owner?;
                 let key = lockon_key(serial);
-                let native = streak.read_helper(super::lockon::observes_damage(), key, body,
-                    || super::lockon::hit(origin, at, 0, key, rule, aerial, projectiles).map(|(id, _)| id));
+                streak.validate_helper(key, &FIGHTER_GENERATIONS);
+                let native = streak.read_helper(super::lockon::observed_pass(key), key, |streak| {
+                    let mut issuer = body;
+                    let (id, _) = super::lockon::poll_hit(origin, 0, key, rule, projectiles, |root| {
+                        if root == actor.life.id { return Some(aerial); }
+                        let other = egg_player_body(root, natives::module_accessor(0)?)?;
+                        let partner = natives::fighter_kind(other)? == *smash::lib::lua_const::FIGHTER_KIND_NANA;
+                        let other = CollisionFighter::capture(origin, other)?;
+                        let motion = super::btt_projectiles::practice_motion(other)?;
+                        issuer = streak.begin_disc(partner, other.life.bits(), RESTORE_EPOCH.load(Ordering::Acquire), motion, false);
+                        Some(motion.status == eggs::ATTACK_AIR)
+                    })?;
+                    Some((issuer, id))
+                });
                 let (issuer, melee, depth) = streak.plain_disc(body, || disc(serial, egg).deepest(rule, aerial, hits, trails), native, grader,
-                    |deepest, available| super::btt_projectiles::hit(actor, egg, rule, aerial, projectiles,
-                        if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First }, false, available))?;
+                    |deepest| super::btt_projectiles::hit(actor, egg, rule, aerial, projectiles,
+                        if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First }, false))?;
                 source = Some(issuer);
                 Some((melee, depth))
             }};
@@ -529,7 +545,7 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     let event = run.event();
     let contact = matches!(event, TargetEvent::Hit | TargetEvent::Pending);
     if run.cpu_target() { egg_streak(streak, event, None); } else {
-        streak.finish_disc(lockon_key(run.target_id()), event, owner.and_then(|(_, body)| source.map(|s| (body, s))));
+        streak.finish_disc(lockon_key(run.target_id()), event, source);
     }
     if let Some((_, body)) = owner {
         if run.cpu_target() { streak.end(body); } else { streak.end_disc(body, |id| state_natives::object_is_active(id)); }

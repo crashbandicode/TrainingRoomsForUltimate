@@ -4,6 +4,12 @@ Stable release: [v0.5.8](https://git.syntaxbyexample.com/intpa/TrainingRoomsForU
 
 Pre-release: [v0.5.9](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.9) · Eden verification pending
 
+| Eggs-ercise in v0.5.9 | Disc scoring |
+|---|---|
+| Body or projectile | One break per fighter move |
+| Shot lands after the move ends | Counts as a new attack |
+| Earlier trap lands during your next move | Uses that move’s break |
+
 ## Notable features
 
 <video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/60f800c375ce9c29174e296182c4e07a3512a364" autoplay muted loop playsinline controls></video>

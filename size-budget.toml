@@ -3770,3 +3770,11 @@ ceiling = 251773
 date = "2026-12-11"
 reason = "One-hit successor: role-bound fighter records, one positive-damage helper receipt, and spending inside ordinary and ruled selection. Measured +380 normalized lines vs 174c69044."
 approved_by = "tr-primary-4, 2026-12-11 14:38:52Z (exact final count; full-fix ruling, subject to independent review)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 251959
+date = "2026-12-11"
+reason = "Eggs contact-time move allowance; partner receipt before expiry, one-pass busy fallback and independent reader/observer guards. Measured normalized total."
+approved_by = "tr-primary-4, 2026-12-11 15:26:13Z (final measured ceiling, subject to review)"

@@ -415,31 +415,58 @@ fn core06_install_report_distinguishes_visualizer_and_spacing_writes() {
     }
     let boot = include_str!("../src/runtime/boot.rs");
     assert!(boot.contains("let spacing_installed = input_display::install_damage_hook(damage_readers);"));
+    assert!(boot.contains("let helper_observer = sites_hitbox::helper_observer(lockon_on, &hb_found, game::granted);"));
+    assert!(boot.contains("lockon::install_observer(helper_observer);"));
     assert!(boot.contains("hitbox::reports(&hb_found, hitbox_on, spacing_installed, helper_observer)"));
     assert_eq!(sites_hitbox::reported_write(site("damage_record_dealt"), usable, false, false, true), Written::Near);
 }
 
 #[test]
 fn optional_observer_falls_back_to_polled_helper() {
-    use model::guard::GuardOutcome;
+    use model::guard::GuardOutcome::{Foreign, HookedByOther, Stock};
     use model::hit_streak::{Motion, Streak};
+    use model::install_line::Written;
     let i = SITES.iter().position(|s| s.name == "damage_record_dealt").unwrap();
-    let mut guards = [GuardOutcome::Stock; SITES.len()];
-    assert!(sites_hitbox::helper_observer(true, &guards));
-    assert!(!sites_hitbox::helper_observer(false, &guards));
-    for offset in [0, 60] {
-        let mut seen = SITES[i].guard;
-        seen[offset] ^= 1;
-        guards[i] = SITES[i].outcome(&seen);
-        let observes = sites_hitbox::helper_observer(true, &guards);
-        assert!(!observes);
-        let usable = |s: &model::sites::Site| s.offset != SITES[i].offset;
-        for unit in [Feature::Hitbox, Feature::Lockon] { assert!(capabilities::unit_usable(unit, &usable)); }
+    let site = &SITES[i];
+    let stock = site.guard;
+    let branch = |at: usize| {
+        let mut seen = stock;
+        seen[at..at + 4].copy_from_slice(&(model::guard::B_OPCODE | 0x1000).to_le_bytes());
+        seen
+    };
+    let foreign = |at: usize| { let mut seen = stock; seen[at] ^= 1; seen };
+    // Same capture for both consumers. Poison only the *named* State accessor, not its Lockon alias.
+    for (seen, expected, accessor, display, observer) in [
+        (stock, Stock, true, true, true),
+        (branch(4), HookedByOther { at: 4, usable: true }, true, true, false),
+        (branch(0), HookedByOther { at: 0, usable: false }, true, false, false),
+        (foreign(0), Foreign { first_diff: 0 }, true, false, false),
+        (foreign(60), Foreign { first_diff: 60 }, true, false, false),
+        (stock, Stock, false, true, false),
+    ] {
+        let mut guards = [Stock; SITES.len()];
+        guards[i] = site.outcome(&seen);
+        assert_eq!(guards[i], expected);
+        let usable = |s: &model::sites::Site| (s.name != site.name || guards[i].usable()) && (s.name != "state_object_module_accessor" || accessor);
+        let grants = capabilities::Granted::from_usable(&usable);
+        let allowed = |offset| grants.allows(offset);
+        assert_eq!(allowed(model::sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET), accessor);
+        assert_eq!(capabilities::unit_usable(Feature::InputDisplay, &usable), display);
+        let lockon = [Feature::CpuCore, Feature::Hitbox, Feature::Lockon].iter().all(|&u| capabilities::unit_usable(u, &usable));
+        assert!(lockon);
+        let observes = sites_hitbox::helper_observer(lockon, &guards, allowed);
+        assert_eq!(observes, observer);
+        assert!(!sites_hitbox::helper_observer(false, &guards, allowed));
+        assert_eq!(sites_hitbox::reported_write(site, guards[i], true, false, observes), if observer { Written::Near } else { Written::Skipped });
+
+        // No geometry and no observed receipt. Only fallback can award the helper's article hit.
         let mut streak = Streak::EMPTY;
         let body = streak.begin_disc(false, 5, 0, Motion { kind: 3, status: 1, frame: 4. }, true);
-        let native = streak.read_helper(observes, 7, body, || Some(5));
-        assert_eq!(streak.plain_disc(body, || None, native, false, |_,_| None).unwrap().0.source, 5);
-        assert!(!streak.egg_available(body, 5, false));
+        let article = 0x1000_0005;
+        let native = streak.read_helper(observes, 7, |_| { assert!(!observer); Some((body, article)) });
+        let source = streak.plain_disc(body, || None, native, false, |_| None).map(|hit| hit.0.source);
+        assert_eq!(source, (!observer).then_some(article));
+        assert_eq!(streak.egg_available(body), observer);
     }
 }
 
@@ -447,10 +474,10 @@ fn optional_observer_falls_back_to_polled_helper() {
 fn core06_site_guards() {
     // The fifteen called natives include indexed article lookup and TeamModule ownership.
     // Fourteen main relied windows cover layout, camera, damage and hitbox reads; spacing-grader rows are optional.
-    let hooks: Vec<&str> = SITES.iter().filter(|s| matches!(s.kind, SeamKind::Hook { .. })).map(|s| s.name).collect();
+    let hooks: Vec<&str> = SITES.iter().filter(|s| capabilities::writes_code(s)).map(|s| s.name).collect();
     assert_eq!(hooks, sites_hitbox::HOOK_ROWS);
     assert_eq!(SITES.iter().filter(|s| matches!(s.kind, SeamKind::Called)).count(), 15);
-    assert_eq!(SITES.iter().filter(|s| matches!(s.kind, SeamKind::Relied)).count(), 22);
+    assert_eq!(SITES.iter().filter(|s| matches!(s.kind, SeamKind::Relied)).count(), 23);
     for site in SITES.iter() {
         assert_eq!(site.guard.len(), 64, "{}: a 64-byte guard", site.name);
         assert_eq!(site.feature, Feature::Hitbox);
@@ -461,7 +488,7 @@ fn core06_site_guards() {
     for site in SITES.iter() {
         for other in capabilities::all_sites() {
             // Only a write changes what another row's check reads, so two rows that are both only called or relied on may share bytes.
-            let writes = |s: &model::sites::Site| matches!(s.kind, SeamKind::Hook { .. });
+            let writes = capabilities::writes_code;
             let spacing_entry = matches!(
                 (site.name, other.name),
                 ("spacing_hit_handler", "spacing_hit_entry") | ("spacing_hit_entry", "spacing_hit_handler")

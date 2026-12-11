@@ -1902,7 +1902,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()
                     rule,
                     aerial,
                     projectiles(),
-                    if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First }, true, &mut |_| true,
+                    if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First }, true,
                 );
                 let (projectile, depth) = if deepest || stock.is_none() {
                     post_sim_projectile_hit(post_sim, spot, rule, aerial, deepest, stock)

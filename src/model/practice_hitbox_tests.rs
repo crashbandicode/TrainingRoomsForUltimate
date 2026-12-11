@@ -145,18 +145,17 @@ fn disc_routes_against_no_contact() {
             let slot = asked.map_or(1, |r| r.key.slot);
             // First break, repeat with wrong slot, repeat with right slot, new attack.
             let offset = if !overlap && (2..=3).contains(&tick) { 1000. } else { 0. };
-            let fresh_body = tick == 4 && !article_finish;
+            let fresh_body = tick == 4;
             let mut hit = body(if tick == 2 { 3-slot } else { slot });
             let [x,y] = game.egg_at().unwrap();
             hit.pill = eggs::Hit([x+offset,y,0.], [x+offset,y,0.], 2., 14.);
             let motion = Motion { status: 3, kind: 4, frame: if fresh_body { 1. } else { 6. + tick as f32 } };
             let index = streak.begin_disc(false, fighter.into(), 0, motion, true);
-            let mut candidates = vec![hit];
-            if article_finish && tick == 4 {
+            let candidates = if article_finish {
                 let article = TraceHit { object: 0x10000003, ..hit };
                 streak.projectile(index, article.object, || true);
-                candidates.push(article);
-            }
+                vec![article]
+            } else { vec![hit] };
             let mut winner = None;
             let pass = eggs::Pass { tick: true, y: 0., hits: &[], air: false, kind: 6 };
             game.pass_contact(pass, |_, at| {
@@ -169,21 +168,21 @@ fn disc_routes_against_no_contact() {
                     frame.observe(&mut attempt, tick, tick, true);
                     winner = frame.resolve(&mut attempt,0).0.map(|w| streak.ruled_disc(index, w));
                 } else {
-                    winner = streak.plain_disc(index, || disc.deepest(eggs::ANY,false,&[hit.pill],0), None, true, |deepest, available| {
+                    winner = streak.plain_disc(index, || (!article_finish).then(|| disc.deepest(eggs::ANY,false,&[hit.pill],0)).flatten(), None, true, |deepest| {
                         let mut best = None;
                         let search = if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First };
-                        for h in candidates.iter().skip(1) {
-                            if available(h.object) && search.consider(&mut best, h.object, &[h.pill], at, eggs::ANY, false) { break; }
+                        for h in candidates.iter().filter(|h| h.object != fighter) {
+                            if search.consider(&mut best, h.object, &[h.pill], at, eggs::ANY, false) { break; }
                         }
                         best
                     });
                 }
                 winner.map(|(_,melee,d)| (melee,d))
             }, &|_,_,_,_| false);
-            streak.finish_disc(game.target_id().into(), game.event(), winner.map(|w| (index,w.0)));
+            streak.finish_disc(game.target_id().into(), game.event(), winner.map(|w| w.0));
             streak.end_disc(index, |_| true);
             let broken = tick == 1 || tick == 4;
-            assert_eq!(winner.map(|w| w.0.source), broken.then_some(if article_finish && tick==4 { 0x10000003 } else { fighter }));
+            assert_eq!(winner.map(|w| w.0.source), broken.then_some(if article_finish { 0x10000003 } else { fighter }));
             assert_eq!(game.event(), if broken { eggs::TargetEvent::Hit } else { eggs::TargetEvent::None });
             let score = 1 + u32::from(tick == 4);
             assert_eq!((game.score, attempt.summary(), attempt.flash_mask()),

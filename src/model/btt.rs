@@ -982,7 +982,7 @@ pub enum Search {
 
 impl Search {
     /// Visit one native article in enumeration order. Returning true ends a First search.
-    pub fn consider(self, best: &mut Option<(u32, f32)>, id: u32, hits: &[eggs::Hit], spot: [f32; 2], rule: u8, aerial: bool) -> bool {
+    pub fn consider<I: Copy>(self, best: &mut Option<(I, f32)>, id: I, hits: &[eggs::Hit], spot: [f32; 2], rule: u8, aerial: bool) -> bool {
         for hit in hits {
             if hit.3 <= 0.0 || !eggs::counts(rule, aerial, hit.3) { continue; }
             if let Some(depth) = eggs::depth(hit, spot) {
@@ -1017,19 +1017,7 @@ pub fn projectile_contact(
             continue;
         }
         let Some((hits, n)) = read(article) else { continue };
-        for hit in &hits[..n] {
-            if hit.3 <= 0.0 || !eggs::counts(rule, aerial, hit.3) {
-                continue;
-            }
-            if let Some(depth) = eggs::depth(hit, spot) {
-                match search {
-                    Search::Off => return None,
-                    Search::First => return Some((article, depth)),
-                    Search::Deepest if best.is_none_or(|(_, previous)| depth > previous) => best = Some((article, depth)),
-                    Search::Deepest => {}
-                }
-            }
-        }
+        if search.consider(&mut best, article, &hits[..n], spot, rule, aerial) { break; }
     }
     best
 }

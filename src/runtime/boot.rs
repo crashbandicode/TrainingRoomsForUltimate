@@ -316,7 +316,7 @@ fn run_inner() {
     crate::runtime::features::btt_projectiles::set_ready(btt_projectiles_on);
     let lockon_on = hitbox_on && capabilities::unit_usable(Feature::Lockon, &usable);
     crate::runtime::features::lockon::set_usable(lockon_on);
-    let helper_observer = sites_hitbox::helper_observer(lockon_on, &hb_found);
+    let helper_observer = sites_hitbox::helper_observer(lockon_on, &hb_found, game::granted);
     crate::runtime::features::lockon::install_observer(helper_observer);
     // Package 6: the roster cycle (hot swap, preload, Kirby hats, items), the Mii files and the waiting-room practice engine. The cycle
     // starts only when every game function its code calls through `smash::` passed its guard (`roster::CALLED_ROWS`); each of its

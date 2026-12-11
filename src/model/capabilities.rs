@@ -18,9 +18,10 @@ use super::sites_pkg3::STATE_SITES;
 use super::sites_ui::UI_SITES;
 use super::{sites_pkg4, sites_pkg6, sites_u4, sites_u4b};
 
-/// Whether a row is a site this plugin writes in code: a compared hook row inside `main`'s `.text`.
+/// Potential code writes, including the optional stock-only observer on the damage reader's row.
 pub const fn writes_code(site: &Site) -> bool {
-    matches!(site.kind, SeamKind::Hook { .. }) && site.compared() && matches!(super::guard::region_of(site.offset), Some(super::guard::MainRegion::Text))
+    (matches!(site.kind, SeamKind::Hook { .. }) || site.offset == super::sites_hitbox::DAMAGE_DEALT_OFFSET)
+        && site.compared() && matches!(super::guard::region_of(site.offset), Some(super::guard::MainRegion::Text))
 }
 
 const fn writing(rows: &[Site]) -> usize {

@@ -208,11 +208,10 @@ unsafe fn observe_articles(streak: &mut Streak, owner: hitbox::CollisionFighter,
 /// The damaging object and depth of a qualifying hit among the owner's live articles.
 /// # Safety
 /// Called on the game thread with a live fighter accessor.
-pub(super) unsafe fn hit(owner: hitbox::CollisionFighter, spot: [f32; 2], rule: u8, aerial: bool, enabled: bool, search: Search, nested: bool, available: &mut dyn FnMut(u32) -> bool) -> Option<(u32, f32)> {
+pub(super) unsafe fn hit(owner: hitbox::CollisionFighter, spot: [f32; 2], rule: u8, aerial: bool, enabled: bool, search: Search, nested: bool) -> Option<(u32, f32)> {
     if !READY.load(Ordering::Acquire) || !enabled || search == Search::Off { return None; }
     let mut best = None;
     let _ = visit_articles(owner.accessor, nested, false, &|| owner.collision_live(), &mut |id, at, live| {
-        if !available(id) { return false; }
         let (hits, n) = hits(at, nested, live);
         #[cfg(feature = "diag")]
         if hits[..n].iter().any(|h| h.3 > 0.0 && eggs::breaks(eggs::ANY, false, h, spot)) {

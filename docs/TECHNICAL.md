@@ -64,7 +64,7 @@ Build tag in the menu footer <video width="640" src="https://git.syntaxbyexample
 
 ### Eggs-ercise helper hits
 
-In native Training, the optional `damage_record_dealt` inline hook at `main+0x4028e0` observes a damage increase on the current disc’s helper. The receipt keeps the issuing move or article until scoring. If the 64-byte guard differs from stock, the helper uses its polled damage record.
+In native Training, the optional `damage_record_dealt` hook at `main+0x4028e0` records the issuing fighter and move when the disc’s helper takes damage. A nonstock 64-byte window disables the hook; a busy scorer lock uses the last damage source for that target on the next pass.
 
 ### Break the Targets terrain
 

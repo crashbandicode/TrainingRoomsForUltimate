@@ -1,7 +1,7 @@
 //! A native search target for each breakable target in ordinary Training.
 
 use core::cell::RefCell;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use smash::app::{self, lua_bind::*, sv_battle_object, BattleObjectModuleAccessor as Accessor};
 use smash::lib::lua_const::*;
 use smash::phx::Vector3f;
@@ -24,22 +24,30 @@ const _: () = assert!(PICTURE_RADIUS == eggs::RADIUS);
 
 static USABLE: AtomicBool = AtomicBool::new(false);
 static OBSERVES: AtomicBool = AtomicBool::new(false);
-static EGG_MODULE: AtomicUsize = AtomicUsize::new(0);
-static EGG_KEY: AtomicU64 = AtomicU64::new(0);
+mod observation;
+pub(super) static EGG_OBSERVATION: observation::Observation = observation::Observation::new();
 
 pub(super) fn observes_damage() -> bool { OBSERVES.load(Ordering::Acquire) }
+pub(super) fn observed_pass(key: u64) -> bool {
+    observes_damage() && !EGG_OBSERVATION.take_missed(key, super::hitbox::egg_target_ticket())
+}
 pub fn install_observer(stock: bool) {
     if stock { skyline::install_hook!(egg_damage_add); OBSERVES.store(true, Ordering::Release); }
 }
 
 #[skyline::hook(offset = crate::model::sites_hitbox::DAMAGE_DEALT_OFFSET, inline)]
 unsafe fn egg_damage_add(ctx: &mut skyline::hooks::InlineCtx) {
-    let module = EGG_MODULE.load(Ordering::Acquire);
-    if module == 0 || ctx.registers[19].x() as usize != module || !super::practice::is(Game::Eggs) { return; }
+    let module = ctx.registers[19].x() as usize;
+    let Some((revision, key, id)) = EGG_OBSERVATION.receiver(module, super::hitbox::egg_target_ticket) else { return; };
+    if !super::practice::is(Game::Eggs) { return; }
     let Some(origin) = scene::receipt().filter(|s| s.scene() == crate::model::scene::Scene::Training && s.serial() == HELPER_OWNER.load(Ordering::Acquire)) else { return; };
     if ctx.registers[26].x() != 0 || HELPER_SCENE.load(Ordering::Acquire) != lra_reset::GENERATION.load(Ordering::Acquire) { return; }
+    // The address alone is not an item lifetime: the game can reuse it before our next refresh.
+    if !sv_battle_object::is_active(id) { return; }
+    let at = sv_battle_object::module_accessor(id) as usize;
+    if !btt::pointer_ok(at) || crate::engine::seams::native_fields::child(at, sites_hitbox::damage_record::MODULE) != Some(module) { return; }
     let _scope = crate::runtime::alloc::HookScope::enter_hook(crate::runtime::alloc::HookId::EggDamage);
-    super::hitbox::helper_transaction(origin, EGG_KEY.load(Ordering::Acquire), module, ctx.registers[25].x() as usize, ctx.sp.x() as usize);
+    super::hitbox::helper_transaction(origin, (revision, key), module, ctx.registers[25].x() as usize, ctx.sp.x() as usize);
 }
 
 #[derive(Clone, Copy)]
@@ -80,7 +88,7 @@ pub fn is_helper(id: u32) -> bool {
         && scene::receipt() == Some(origin)
 }
 
-pub(super) fn end_practice() { EGG_MODULE.store(0, Ordering::Release); ANY_HELPER.store(false, Ordering::Release); }
+pub(super) fn end_practice() { EGG_OBSERVATION.revoke(); ANY_HELPER.store(false, Ordering::Release); }
 
 pub fn set_usable(usable: bool) {
     USABLE.store(usable, Ordering::Release);
@@ -93,6 +101,12 @@ pub fn set_usable(usable: bool) {
 pub unsafe fn hit(
     origin: scene::Session, owner: usize, slot: usize, key: u64, rule: u8, aerial: bool, projectiles: bool,
 ) -> Option<(u32, Option<[f32; 2]>)> {
+    poll_hit(origin, slot, key, rule, projectiles, |root| (root == (*(owner as *const Accessor)).battle_object_id).then_some(aerial))
+}
+
+/// Resolve the last damage's root once. In Eggs the body taking this pass may be its partner.
+pub(super) unsafe fn poll_hit(origin: scene::Session, slot: usize, key: u64, rule: u8, projectiles: bool,
+    owner_air: impl FnOnce(u32) -> Option<bool>) -> Option<(u32, Option<[f32; 2]>)> {
     if !USABLE.load(Ordering::Acquire) || super::states::is_loading() {
         return None;
     }
@@ -112,8 +126,8 @@ pub unsafe fn hit(
             key, crate::runtime::diag_reload::pack_floats([previous, damage]));
     }
     let (root, source) = damage_source(at)?;
-    let p1 = (*(owner as *const Accessor)).battle_object_id;
-    (root == p1 && (source == p1 || projectiles && matches!(source >> 28, 1 | 4))).then_some(())?;
+    (source == root || projectiles && matches!(source >> 28, 1 | 4)).then_some(())?;
+    let aerial = owner_air(root)?;
     let power = if rule >= eggs::STRONG {
         let (attacker, attack, _) = super::input_display::struck_record(at)?;
         (attacker == source && i32::from(attack) < hitbox::SLOTS).then_some(())?;
@@ -292,9 +306,14 @@ fn wanted(game: Option<Game>) -> Option<[Option<Target>; COUNT]> {
 /// P1's non-Nana game-thread pass, after the practice games and save-state step.
 pub unsafe fn update_practice_items(fighter: usize, origin: Option<scene::Session>) {
     if !USABLE.load(Ordering::Acquire) { return; }
+    let mut revision = EGG_OBSERVATION.revision();
     let Some(origin) = origin.filter(|&s| scene::receipt() == Some(s)) else { return; };
     let active = super::practice::active().filter(|g| matches!(g, Game::Eggs | Game::Btt));
-    EGG_MODULE.store(0, Ordering::Release);
+    let generation = lra_reset::GENERATION.load(Ordering::Acquire);
+    let ticket = super::hitbox::egg_target_ticket();
+    let eligible = active == Some(Game::Eggs) && observes_damage() && !super::hitbox_choice::egg_rules_needed();
+    if revision & 1 != 0 && (!eligible || HELPER_OWNER.load(Ordering::Acquire) != origin.serial()
+        || HELPER_SCENE.load(Ordering::Acquire) != generation) { revision = EGG_OBSERVATION.revoke(); }
     let Ok(mut tracker) = LIVE.0.try_borrow_mut() else {
         return;
     };
@@ -311,14 +330,10 @@ pub unsafe fn update_practice_items(fighter: usize, origin: Option<scene::Sessio
     if !facts.native_training || facts.busy || facts.waiting_room {
         return;
     }
-    let targets = if super::states::is_loading() {
-        [None; COUNT]
-    } else {
-        let Some(targets) = wanted(active) else {
-            return;
-        };
-        targets
-    };
+    let snapshot = if super::states::is_loading() { Some([None; COUNT]) } else { wanted(active) };
+    let Some((targets, revision)) = EGG_OBSERVATION.refresh(revision, snapshot, |ts, key| {
+        ts[0].is_some_and(|t| t.key == key)
+    }) else { return; };
     let manager = native::item_manager();
     if manager == 0 {
         return;
@@ -351,14 +366,12 @@ pub unsafe fn update_practice_items(fighter: usize, origin: Option<scene::Sessio
         published.store(id, Ordering::Relaxed);
     }
     HELPER_SCENE.store(tracker.scene(), Ordering::Relaxed);
-    if let Some(t) = targets[0].filter(|_| observes_damage() && !super::hitbox_choice::egg_rules_needed()) {
-        let generation = tracker.scene();
-        if let Some((item, _)) = tracker.item_mut(generation, 0, t.key) {
-            if item.live() && scene::receipt() == Some(origin) {
-                EGG_KEY.store(t.key, Ordering::Relaxed);
-                EGG_MODULE.store(crate::engine::seams::native_fields::child(item.accessor as usize, sites_hitbox::damage_record::MODULE).unwrap_or(0), Ordering::Release);
-            }
-        }
+    if let Some(t) = targets[0].filter(|_| eligible) {
+        let module = tracker.item_mut(generation, 0, t.key).filter(|(item, _)| item.live()).and_then(|(item, _)|
+            crate::engine::seams::native_fields::child(item.accessor as usize, sites_hitbox::damage_record::MODULE));
+        let current = scene::receipt() == Some(origin) && lra_reset::GENERATION.load(Ordering::Acquire) == generation
+            && super::practice::is(Game::Eggs) && super::hitbox::egg_target_ticket() == ticket;
+        EGG_OBSERVATION.publish(revision, t.key, ticket, module.filter(|_| current).unwrap_or(0), ids[0]);
     }
     ANY_HELPER.store(ids.iter().any(|&id| id != 0), Ordering::Release);
 }

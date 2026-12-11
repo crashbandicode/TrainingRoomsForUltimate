@@ -168,7 +168,7 @@ const BOUNDARIES: &[Boundary] = &[
     // camera unit's `change_active_camera` row, so it stands behind its flag (boot sets it from that unit's closure) and a rejected
     // row turns off only this camera, never the hitbox visualizer or Eggs-ercise that the pass belongs to.
     Boundary { function: "lockon::update_practice_items", owner: Some(Feature::Lockon), gate: Gate::Flag("USABLE") },
-    Boundary { function: "lockon::hit", owner: Some(Feature::Lockon), gate: Gate::Flag("USABLE") },
+    Boundary { function: "lockon::poll_hit", owner: Some(Feature::Lockon), gate: Gate::Flag("USABLE") },
     // Mash's native-touching call-ins share the final boot admission, independent of CPU Defence.
     Boundary { function: "mashout::frame", owner: Some(Feature::Mashout), gate: Gate::Flag("READY") },
     Boundary { function: "mashout::seed_token", owner: Some(Feature::Mashout), gate: Gate::Flag("READY") },
@@ -678,7 +678,7 @@ fn a_poisoned_row_disables_every_entry_point_that_can_reach_it_and_no_installed_
                 if f.key() == "lockon::egg_damage_add" {
                     let guards = model::sites_hitbox::SITES.map(|s| if usable(&s) { model::guard::GuardOutcome::Stock }
                         else { model::guard::GuardOutcome::Foreign { first_diff: 0 } });
-                    assert!(!model::sites_hitbox::helper_observer(true, &guards));
+                    assert!(!model::sites_hitbox::helper_observer(true, &guards, |offset| granted.allows(offset)));
                 } else { assert!(unit_blocked(unit), "{}: its own row {} is rejected", f.key(), poisoned.name); }
             }
             if !unit_blocked(unit) {
