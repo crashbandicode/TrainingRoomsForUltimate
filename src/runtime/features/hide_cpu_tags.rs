@@ -128,7 +128,7 @@ unsafe fn with_record(owner: FrameOwner, action: impl FnOnce(&mut Tags) -> Optio
         Some(old) => { old.return_body_fields(slot); new_record() }
         None => new_record(),
     };
-    let current = owner.current();
+    let current = owner.hide_frame_current();
     let result = if super::hide::current_body(&mut record.hidden, epoch.load(Ordering::Acquire) == entry_epoch, current) {
         action(&mut record)
     } else { None };

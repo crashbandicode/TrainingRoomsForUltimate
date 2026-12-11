@@ -960,11 +960,14 @@ impl FrameOwner {
 
     #[inline(never)]
     pub(crate) fn accessor(self) -> Option<usize> {
-        self.current()?.then_some(self.accessor)
+        if crate::runtime::scene::receipt() != Some(self.session) { return None; }
+        let current = CPU.try_lock().is_some_and(|guard| guard.as_ref().is_some_and(|cpu|
+            cpu.roles.owns_accessor(self.frame, self.accessor)));
+        (current && crate::runtime::scene::PRACTICE.owns(self.session)).then_some(self.accessor)
     }
 
     /// None is contention, not evidence that this frame's body was replaced.
-    pub(super) fn current(self) -> Option<bool> {
+    pub(super) fn hide_frame_current(self) -> Option<bool> {
         if crate::runtime::scene::receipt() != Some(self.session) { return Some(false); }
         let current = CPU.try_lock()?.as_ref().is_some_and(|cpu| cpu.roles.owns_accessor(self.frame, self.accessor));
         Some(current && crate::runtime::scene::PRACTICE.owns(self.session))
