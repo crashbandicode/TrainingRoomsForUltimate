@@ -153,4 +153,60 @@ fn final_sample_can_credit_native_hit_before_projectile_expiry() {
     streak.end(body);
     assert_eq!(streak.counts(), (1, 1));
 }
+
+#[test]
+fn disc_spends_only_the_winning_issuer() {
+    for enabled in [false, true] {
+        let mut s = Streak::EMPTY;
+        s.restart(enabled);
+        let tilt = Motion { status: 3, kind: 4, frame: 7.0 };
+        let body = s.begin(P1, tilt, true);
+        s.projectile(body, WEAPON, || true);
+        s.projectile(body, WEAPON2, || true);
+        // Both projectiles overlap. Looking at both must not spend the runner-up.
+        for id in [WEAPON, WEAPON2] { assert!(s.egg_available(body, id, false)); }
+        assert!(s.egg_available(body, WEAPON2, true));
+        assert!(s.egg_available(body, P1, true));
+        assert!(!s.egg_available(body, WEAPON2, false));
+        assert!(s.egg_available(body, WEAPON, true));
+        s.end_disc(body, |_| true);
+        s.begin(P1, Motion { frame: 13.0, ..tilt }, false);
+        s.end_disc(body, |_| true); // Live article with no observed damaging slot.
+        s.begin(P1, Motion { frame: 21.0, ..tilt }, true);
+        for id in [P1, WEAPON, WEAPON2] { assert!(!s.egg_available(body, id, false)); }
+        s.begin(P1, Motion { frame: 1.0, ..tilt }, true);
+        assert!(s.egg_available(body, P1, false));
+        s.end_disc(body, |id| id != WEAPON);
+        assert!(s.egg_available(body, WEAPON, false));
+        assert!(!s.egg_available(body, WEAPON2, false));
+        assert_eq!(s.counts(), (0, 0)); // The disc allowance never awards a streak.
+    }
+}
+
+#[test]
+fn disc_identity_lifecycle() {
+    let mut s = live();
+    let tilt = Motion { status: 3, kind: 4, frame: 7.0 };
+    for (life, restore) in [(1, 0), (1, 1), (1 + (1 << 32), 1)] {
+        let body = s.begin(P1, tilt, true);
+        s.egg_life(body, life, restore);
+        for id in [P1, WEAPON] { assert!(s.egg_available(body, id, true)); }
+        s.egg_life(body, life, restore);
+        for id in [P1, WEAPON] { assert!(!s.egg_available(body, id, false)); }
+    }
+    s.restart(false);
+    let body = s.begin(P1, tilt, true);
+    for id in [P1, WEAPON] { assert!(s.egg_available(body, id, false)); }
+}
+
+#[test]
+fn a_full_streak_sample_does_not_spend_a_new_article() {
+    let mut s = live();
+    let index = s.begin(P1, Motion { status: 3, kind: 4, frame: 7. }, true);
+    for n in 0..128 { s.projectile(index, WEAPON+n, || false); }
+    // None of the observed objects has hit a disc. Only the last one should spend.
+    assert!(s.egg_available(index, WEAPON+128, true));
+    assert!(!s.egg_available(index, WEAPON+128, false));
+    assert!(s.egg_available(index, WEAPON, false));
+}
 }

@@ -82,6 +82,7 @@ impl PrecisionRun {
     pub(super) unsafe fn egg_frame(
         &mut self, at: usize, rules: &CoursePrecision, breaks_on: (u8, bool),
         position: Option<crate::model::eggs::Disc>, projectiles: (&[TraceHit], bool),
+        mut available: impl FnMut(u32) -> bool,
     ) {
         self.tick = self.tick.wrapping_add(1);
         // Native CPU contacts have already been submitted at the collision. For
@@ -91,7 +92,7 @@ impl PrecisionRun {
             self.finish_egg_frame();
         }
         let complete = rules.required_hits().is_empty() || visit_candidates(at, position.is_some(), projectiles.0, |candidate, trail| {
-            let target = position.map(|disc| (0, ContactTarget::practice(disc, trail)));
+            let target = position.filter(|_| available(candidate.object)).map(|disc| (0, ContactTarget::practice(disc, trail)));
             self.frame.candidate(&self.attempt, rules, candidate, breaks_on, target, |_, _, _| {});
         });
         self.frame.observe(&mut self.attempt, self.tick, sample,

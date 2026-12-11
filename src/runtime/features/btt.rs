@@ -1527,7 +1527,7 @@ unsafe fn pass(actor: super::hitbox::CollisionFighter, facts: crate::model::scen
                 publish_path_input(&mode, false);
             }
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
-                super::btt_projectiles::sample(&mut mode.streak, actor, hits.iter().any(|h| h.3 > 0.0), true)
+                super::btt_projectiles::sample(&mut mode.streak, actor, hits.iter().any(|h| h.3 > 0.0), true, false)
             } else {
                 None
             };
@@ -1902,7 +1902,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()
                     rule,
                     aerial,
                     projectiles(),
-                    if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First }, true,
+                    if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First }, true, &mut |_| true,
                 );
                 let (projectile, depth) = if deepest || stock.is_none() {
                     post_sim_projectile_hit(post_sim, spot, rule, aerial, deepest, stock)

@@ -117,6 +117,97 @@ fn practice_games_share_hitbox_choices() {
 }
 
 #[test]
+fn disc_routes_against_no_contact() {
+    use crate::model::{egg_progress as p, hit_streak::{Motion, Streak}};
+    // Same active slots and ticks in both runs. Only the repeat pills' coordinates differ.
+    let flight = |ruled: bool, overlap: bool, article_finish: bool| {
+        let mut game = eggs::Run::IDLE;
+        game.start([eggs::FREE, eggs::ANY, eggs::NORMAL, eggs::DISC, eggs::WHOLE], 19);
+        game.track_progress(true);
+        game.see(true, || Some(eggs::View([14.;2], [0.;2], [-70.,70.], Some([-50.,70.]))));
+        game.step(true, 0., &[], false, 6);
+        let fighter = body(1).object;
+        let mut streak = Streak::EMPTY;
+        streak.restart(true);
+        let rules = CoursePrecision { selections: [1,2].map(|n| CourseSelection { key: body(n).key, number: n.into() }).to_vec(),
+            options: CourseOptions { random: true, counters: true, flash: true, ..Default::default() } };
+        let mut deal = QuizDeal::prepare(QuizDraw::Bag, 2);
+        let mut rng = Rng::new(17);
+        let mut attempt = Attempt::new(4);
+        attempt.start(0, false, 1, 0, |_| unreachable!());
+        let mut frame = ScoringFrame::new(4);
+        let mut saved = p::Batch::prepare().unwrap();
+        let mut journal = Vec::new();
+        for tick in 1..=4 {
+            let serial = game.target_id();
+            if ruled { attempt.assign_egg(serial, &rules, &mut deal, &mut rng); }
+            let asked = attempt.requirement(0);
+            let slot = asked.map_or(1, |r| r.key.slot);
+            // First break, repeat with wrong slot, repeat with right slot, new attack.
+            let offset = if !overlap && (2..=3).contains(&tick) { 1000. } else { 0. };
+            let fresh_body = tick == 4 && !article_finish;
+            let mut hit = body(if tick == 2 { 3-slot } else { slot });
+            let [x,y] = game.egg_at().unwrap();
+            hit.pill = eggs::Hit([x+offset,y,0.], [x+offset,y,0.], 2., 14.);
+            let motion = Motion { status: 3, kind: 4, frame: if fresh_body { 1. } else { 6. + tick as f32 } };
+            let index = streak.begin(fighter, motion, true);
+            let mut candidates = vec![hit];
+            if article_finish && tick == 4 {
+                let article = TraceHit { object: 0x10000003, ..hit };
+                streak.projectile(index, article.object, || true);
+                candidates.push(article);
+            }
+            let mut winner = None;
+            let pass = eggs::Pass { tick: true, y: 0., hits: &[], air: false, kind: 6 };
+            game.pass_contact(pass, |_, at| {
+                frame.begin();
+                let disc = eggs::Disc(at, None);
+                if ruled {
+                    for &h in &candidates {
+                        let target = streak.egg_available(index, h.object, false).then_some((0,ContactTarget::practice(disc,false)));
+                        frame.candidate(&attempt, &rules, h, (eggs::ANY,false), target, |_,_,_| {});
+                    }
+                    frame.observe(&mut attempt, tick, tick, true);
+                    winner = frame.resolve(&mut attempt,0).0;
+                } else {
+                    winner = candidates.iter().filter(|h| streak.egg_available(index,h.object,false))
+                        .find_map(|h| disc.deepest(eggs::ANY,false,&[h.pill],0).map(|d| (h.object,d)));
+                }
+                winner.map(|(id,d)| (id == fighter,Some(d)))
+            }, &|_,_,_,_| false);
+            if let Some((id,_)) = winner {
+                assert!(streak.egg_available(index,id,true));
+                streak.hit(fighter,id);
+            }
+            streak.end_disc(index, |_| true);
+            let broken = tick == 1 || tick == 4;
+            assert_eq!(winner.map(|w| w.0), broken.then_some(if article_finish && tick==4 { 0x10000003 } else { fighter }));
+            assert_eq!(game.event(), if broken { eggs::TargetEvent::Hit } else { eggs::TargetEvent::None });
+            let score = 1 + u32::from(tick == 4);
+            assert_eq!((game.score, attempt.summary(), attempt.flash_mask()),
+                (score, Summary { valid: if ruled {score} else {0}, wrong:0 }, 0));
+            let credit = if article_finish {1} else {score};
+            assert_eq!(streak.counts(), (credit,credit));
+            let completed = game.take_completed();
+            assert_eq!(completed.is_some(), broken);
+            if let Some(t) = completed {
+                assert_eq!((t.serial,t.frames,t.expired,t.incomplete), (score,if tick==1 {1} else {3},false,false));
+                let choice = p::attribution(if ruled {p::Rule::Quiz} else {p::Rule::Any}, 2,deal.current().map(|i| i as u32),frame.egg_choice());
+                saved.record(p::TargetRow::new(t.cell,choice,p::Sample { frames:t.frames, expired:t.expired, wrong:attempt.egg_wrong(serial).unwrap_or(0) }));
+            }
+            journal.push((game.target_id(), game.egg_at(), game.score, completed, asked, rng.clone(), streak.counts()));
+        }
+        let records: Vec<_> = saved.rows().iter().map(|r| (r.cell,r.sample(),r.choice_index(),r.incomplete)).collect();
+        (journal,records)
+    };
+    for article in [true,false] {
+        for ruled in [true,false] { assert_eq!(flight(ruled,true,article),flight(ruled,false,article)); }
+        let scores = |ruled| flight(ruled,true,article).0.into_iter().map(|(id,at,score,row,_,_,s)| (id,at,score,row,s)).collect::<Vec<_>>();
+        assert_eq!(scores(false),scores(true));
+    }
+}
+
+#[test]
 fn weak_selected_cpu_hit_cannot_borrow_power_from_another_damaging_slot() {
     let mut weak = body(1);
     weak.pill.3 = 9.0;

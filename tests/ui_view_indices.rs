@@ -965,7 +965,7 @@ fn quiz_review_rename_during_run_keeps_question_and_score() {
     });
     // A missing CPU contact is already in flight when the name is edited.
     run.begin_native_hit(); run.native_key(&rules, (model::eggs::ANY, false), 9, 1, None);
-    unsafe { run.egg_frame(0, &rules, (model::eggs::ANY, false), None, (&[], true)) };
+    unsafe { run.egg_frame(0, &rules, (model::eggs::ANY, false), None, (&[], true), |_| true) };
     let clocks = (run.tick, run.signature);
     let group = quiz_choice::egg_best_group();
     for (alias, expected) in [("tip","tip · #4"),("","move 1 · #4")] {

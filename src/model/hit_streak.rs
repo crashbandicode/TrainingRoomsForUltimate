@@ -24,6 +24,7 @@ const WEAPONS: usize = 128;
 #[derive(Clone, Copy)]
 struct Projectile {
     id: u32,
+    egg_spent: bool,
     motion: u32,
     seen: bool,
     attack: bool,
@@ -31,11 +32,13 @@ struct Projectile {
 }
 
 impl Projectile {
-    const EMPTY: Self = Self { id: 0, motion: 0, seen: false, attack: false, hit: false };
+    const EMPTY: Self = Self { id: 0, motion: 0, seen: false, attack: false, hit: false, egg_spent: false };
 }
 
 struct Body {
     owner: Option<u32>,
+    egg_spent: bool,
+    egg_life: (u64, u32),
     motion: Motion,
     serial: u32,
     attack: bool,
@@ -46,6 +49,8 @@ struct Body {
 impl Body {
     const EMPTY: Self = Self {
         owner: None,
+        egg_spent: false,
+        egg_life: (0, 0),
         motion: Motion::EMPTY,
         serial: 1,
         attack: false,
@@ -62,6 +67,7 @@ impl Body {
         if !motion.follows(self.motion) {
             missed = self.attack && !self.hit && !self.has_weapon(self.serial);
             self.serial = self.serial.wrapping_add(1).max(1);
+            self.egg_spent = false;
             (self.attack, self.hit) = (false, false);
         }
         self.motion = motion;
@@ -80,17 +86,22 @@ impl Body {
         }
     }
 
-    fn expired_miss(&mut self) -> bool {
+    fn weapon_slot(&self, id: u32) -> Option<usize> {
+        self.weapons.iter().position(|w| (w.motion != 0 || w.egg_spent) && w.id == id)
+            .or_else(|| self.weapons.iter().position(|w| w.motion == 0 && !w.egg_spent))
+    }
+
+    fn expired_miss(&mut self, mut live: impl FnMut(u32) -> bool) -> bool {
         let mut missed = false;
         for i in 0..self.weapons.len() {
             let weapon = self.weapons[i];
-            if weapon.motion == 0 {
+            if weapon.motion == 0 && !weapon.egg_spent {
                 continue;
             }
             if weapon.seen {
                 self.weapons[i].seen = false;
             } else {
-                self.weapons[i] = Projectile::EMPTY;
+                self.weapons[i] = Projectile { id: weapon.id, egg_spent: weapon.egg_spent && live(weapon.id), ..Projectile::EMPTY };
                 missed |= weapon.attack && !weapon.hit && weapon.motion != self.serial && !self.has_weapon(weapon.motion);
             }
         }
@@ -167,15 +178,12 @@ impl Streak {
         let index = self.bodies.iter().position(|body| body.owner == Some(owner))
             .or_else(|| self.bodies.iter().position(|body| body.owner.is_none()))
             .unwrap_or(0);
-        if !self.enabled {
-            return index;
-        }
         let body = &mut self.bodies[index];
         if body.owner != Some(owner) {
             *body = Body::EMPTY;
             body.owner = Some(owner);
         }
-        if body.begin(motion, attack) {
+        if body.begin(motion, attack && self.enabled) && self.enabled {
             self.current = 0;
         }
         index
@@ -188,12 +196,11 @@ impl Streak {
             return;
         }
         let body = &mut self.bodies[index];
-        let index = body.weapons.iter().position(|weapon| weapon.motion != 0 && weapon.id == id)
-            .or_else(|| body.weapons.iter().position(|weapon| weapon.motion == 0));
+        let index = body.weapon_slot(id);
         let Some(index) = index else { return };
         let weapon = &mut body.weapons[index];
         if weapon.motion == 0 {
-            *weapon = Projectile { id, motion: body.serial, seen: true, attack: body.attack, hit: body.hit };
+            *weapon = Projectile { id, motion: body.serial, seen: true, attack: body.attack, hit: body.hit, egg_spent: weapon.egg_spent };
         }
         weapon.seen = true;
         let serial = weapon.motion;
@@ -203,9 +210,36 @@ impl Streak {
     }
 
     pub fn end(&mut self, index: usize) {
-        if self.enabled && self.bodies[index].expired_miss() {
+        if self.enabled { self.end_disc(index, |_| false); }
+    }
+
+    pub fn end_disc(&mut self, index: usize, live: impl FnMut(u32) -> bool) {
+        if self.bodies[index].expired_miss(live) && self.enabled {
             self.current = 0;
         }
+    }
+
+    pub fn egg_life(&mut self, index: usize, fighter: u64, restore: u32) {
+        let b = &mut self.bodies[index];
+        if b.egg_life != (fighter, restore) {
+            b.egg_life = (fighter, restore);
+            b.egg_spent = false;
+            for w in &mut b.weapons { w.egg_spent = false; }
+        }
+    }
+
+    /// Query during selection; spend only the winning issuer, independently of streak-family credit.
+    pub fn egg_available(&mut self, index: usize, source: u32, spend: bool) -> bool {
+        let b = &mut self.bodies[index];
+        let mark = if b.owner == Some(source) { &mut b.egg_spent } else {
+            let Some(i) = b.weapon_slot(source) else { return false; };
+            let w = &mut b.weapons[i];
+            if spend { w.id = source; }
+            &mut w.egg_spent
+        };
+        let available = !*mark;
+        *mark |= spend;
+        available
     }
 
     fn credit(&mut self, owner: u32, source: u32) -> bool {

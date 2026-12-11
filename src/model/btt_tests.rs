@@ -1987,6 +1987,16 @@ fn countdown(btt: &mut Btt) {
     assert_eq!(btt.phase(), Phase::Ready);
 }
 
+#[test]
+fn one_swing_still_breaks_two_btt_targets() {
+    let mut s = ready_with_three();
+    s.tap(&[A]);
+    let tilt = Hit([-20.,15.,0.], [0.,15.,0.], 1., 9.);
+    assert_eq!(pass(&mut s.btt, &[tilt]), [[-20.,15.], [0.,15.]]);
+    assert_eq!(s.btt.practice_fields().score, Some(2));
+    assert_eq!(s.btt.phase(), Phase::Running);
+}
+
 /// A whole run of three targets in `frames` game frames: the first input, then the targets on the last three passes.
 fn run_three(s: &mut Sim, frames: u32) {
     s.tap(&[A]);
