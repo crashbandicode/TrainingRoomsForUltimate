@@ -724,6 +724,8 @@ fn body_teardown_calls_the_measured_show_vector_only_with_current_identity() {
     assert!(native.contains("call(self.accessor, a, b)"));
     let step = native.split("unsafe fn body_step(").nth(1).unwrap();
     assert!(step.find("call(owner.accessor()?, a, b)").unwrap() < step.find("record.hidden |= 1 << i").unwrap());
+    let wake = step.find("record.shield(false)").unwrap();
+    for before in ["call(owner.accessor()?, a, b)", "set_flag(record, owner", "owner.hide_frame_current()", "natives::battle_object_id(record.accessor)"] { assert!(step.find(before).unwrap() < wake); }
     assert!(native.contains("let current = owner.hide_frame_current();\n    let result = if super::hide::current_body(&mut record.hidden, epoch.load(Ordering::Acquire) == entry_epoch, current) {\n        action(&mut record)\n    } else { None };"));
 }
 

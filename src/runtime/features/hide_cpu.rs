@@ -164,6 +164,6 @@ pub(crate) fn refuses_play() -> bool {
 pub(super) unsafe fn apply(owner: FrameOwner, step: Option<bool>, tag: [i32; 2]) -> Option<()> {
     let base = BASE.load(Ordering::Acquire);
     if base == 0 { return Some(()); }
-    let Some(hidden) = step else { let _ = tags::retry_wake(owner); return Some(()); };
-    tags::body_step(owner, base, hidden, tag)
+    if step.is_none() { let _ = tags::retry_show(owner, base, tag); return Some(()); }
+    tags::body_step(owner, base, step, tag)
 }

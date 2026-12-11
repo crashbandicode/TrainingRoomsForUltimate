@@ -503,20 +503,26 @@ fn busy_while_hidden_defers_the_loan_but_replacement_drops_it() {
 
 #[test]
 fn busy_show_retains_one_wake_until_a_free_visible_pass() {
-    let (mut away, mut mask) = (false, 0);
+    let (mut away, mut mask, mut visible, mut asleep) = (false, 0, true, false);
     let mut pass = |hidden, current| {
         let edge = hide::step(&mut away, hidden, false);
-        if (edge.is_some() || mask & 0x80 != 0) && hide::current_body(&mut mask, true, current) {
-            let byte = u8::from(mask != 0);
-            hide::shield_step(&mut mask, edge.unwrap_or(false), Some(byte))
-        } else { None }
+        let mut writes = Vec::new();
+        if let Some(hidden) = hide::body_action(mask, edge).filter(|_| hide::current_body(&mut mask, true, current)) {
+            visible = !hidden;
+            writes.push(if visible { "show" } else { "hide" });
+            if hidden { mask |= hide::SHOW_DUE; } else { mask &= !hide::SHOW_DUE; }
+            if let Some(sleep) = hide::shield_step(&mut mask, hidden, Some(u8::from(asleep))) {
+                asleep = sleep; writes.push(if asleep { "sleep" } else { "wake" });
+            }
+        }
+        (visible, asleep, writes)
     };
-    assert_eq!(pass(true, Some(true)), Some(true));
-    assert_eq!(pass(false, None), None);
-    assert_eq!(pass(true, Some(true)), None); // new hide keeps the loan
-    assert_eq!(pass(false, None), None);
-    assert_eq!(pass(false, Some(true)), Some(false));
-    assert_eq!(pass(false, Some(true)), None);
+    assert_eq!(pass(true, Some(true)), (false, true, vec!["hide", "sleep"]));
+    assert_eq!(pass(false, None), (false, true, vec![]));
+    assert_eq!(pass(true, Some(true)), (false, true, vec!["hide"]));
+    assert_eq!(pass(false, None), (false, true, vec![]));
+    assert_eq!(pass(false, Some(true)), (true, false, vec!["show", "wake"]));
+    assert_eq!(pass(false, Some(true)), (true, false, vec![]));
 }
 
 #[test]

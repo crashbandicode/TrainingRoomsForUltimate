@@ -94,8 +94,14 @@ pub const SHIELD_SLEEP: Site = Site { name: "hide_shield_sleep", offset: 0x20753
 
 /// A busy frame table defers action; only a confirmed replacement forfeits the shield loan.
 pub fn current_body(mask: &mut u8, same_epoch: bool, current: Option<bool>) -> bool {
-    if !same_epoch || current == Some(false) { *mask &= 0x7f; }
+    if !same_epoch || current == Some(false) { *mask &= !(0x80 | SHOW_DUE); }
     same_epoch && current == Some(true)
+}
+
+// The attacks row (index 5) is a clear, not a canonical field; its mask bit is free.
+pub const SHOW_DUE: u8 = 1 << 5;
+pub fn body_action(mask: u8, edge: Option<bool>) -> Option<bool> {
+    edge.or_else(|| (mask & SHOW_DUE != 0).then_some(false))
 }
 
 /// Bit seven is a loan. An unreadable stock shield or invalid byte forfeits it.

@@ -122,7 +122,7 @@ unsafe fn with_record(owner: FrameOwner, action: impl FnOnce(&mut Tags) -> Optio
     let accessor = owner.accessor()?;
     let object = natives::battle_object_id(accessor);
     let new_record = || Tags { session: owner.session, entry_epoch, object, accessor, flags: [None; 2], hidden: 0 };
-    let previous = body.held.try_lock().and_then(|slot| *slot);
+    let previous = *body.held.try_lock()?;
     let mut record = match previous {
         Some(old) if old.session == owner.session && old.entry_epoch == entry_epoch && old.object == object && old.accessor == accessor => old,
         Some(old) => { old.return_body_fields(slot); new_record() }
@@ -150,20 +150,21 @@ pub(super) unsafe fn set(owner: FrameOwner, index: usize, flag: i32, shown: bool
     let _ = with_record(owner, |record| set_flag(record, owner, index, flag, shown));
 }
 
-pub(super) unsafe fn retry_wake(owner: FrameOwner) -> Option<()> {
+pub(super) unsafe fn retry_show(owner: FrameOwner, base: usize, flags: [i32; 2]) -> Option<()> {
     let held = *BODIES[owner.body_slot()?].held.try_lock()?;
-    if held.is_some_and(|r| r.session == owner.session && r.hidden & 0x80 != 0) {
-        with_record(owner, |record| { record.shield(false); Some(()) })?;
+    if held.is_some_and(|r| r.session == owner.session && r.hidden & super::hide::SHOW_DUE != 0) {
+        body_step(owner, base, None, flags)?;
     }
     Some(())
 }
 
-pub(super) unsafe fn body_step(owner: FrameOwner, base: usize, hidden: bool, flags: [i32; 2]) -> Option<()> {
+pub(super) unsafe fn body_step(owner: FrameOwner, base: usize, edge: Option<bool>, flags: [i32; 2]) -> Option<()> {
     with_record(owner, |record| {
-        // with_record just qualified the live frame, accessor, object and entry epoch; no intervening native call.
-        record.shield(hidden);
+        let Some(hidden) = super::hide::body_action(record.hidden, edge) else { return Some(()) };
+        if hidden { record.hidden |= super::hide::SHOW_DUE; record.shield(true); }
         super::HIDDEN.post(&scene::PRACTICE, owner.session, u8::from(hidden));
         for (i, (name, offset, hid, vis)) in super::NATIVES.into_iter().enumerate() {
+            if edge.is_none() && (!super::hide::canonical(name) || record.hidden & (1 << i) == 0) { continue; }
             let [a, b] = if hidden { hid } else { vis };
             let call: extern "C" fn(usize, usize, usize) = std::mem::transmute(base + offset);
             call(owner.accessor()?, a, b);
@@ -173,6 +174,14 @@ pub(super) unsafe fn body_step(owner: FrameOwner, base: usize, hidden: bool, fla
         }
         for (index, flag) in flags.into_iter().enumerate() {
             if flag != UNRESOLVED { set_flag(record, owner, index, flag, !hidden)?; }
+        }
+        if !hidden {
+            let slot = owner.body_slot()?;
+            let current = owner.hide_frame_current();
+            if !super::hide::current_body(&mut record.hidden, EPOCH[slot / 2].load(Ordering::Acquire) == record.entry_epoch, current) { return None; }
+            if natives::battle_object_id(record.accessor) != record.object { record.hidden &= !(0x80 | super::hide::SHOW_DUE); return None; }
+            record.shield(false);
+            record.hidden &= !super::hide::SHOW_DUE;
         }
         Some(())
     })
