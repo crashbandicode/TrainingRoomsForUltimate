@@ -17,6 +17,11 @@ impl Observation {
 
     pub(crate) fn revision(&self) -> u64 { self.stamp.load(SeqCst) & !2 }
 
+    pub(crate) fn forget_missed(&self) {
+        // Keep the live receiver. A capture racing retirement cannot restore its old missed mark.
+        let _ = self.stamp.fetch_update(SeqCst, SeqCst, |s| (s & 1 != 0).then(|| (s | 3).wrapping_add(1) | 1));
+    }
+
     pub(crate) fn revoke(&self) -> u64 {
         let advance = |s: u64| (s | 3).wrapping_add(1);
         advance(self.stamp.fetch_update(SeqCst, SeqCst, |s| Some(advance(s))).unwrap())

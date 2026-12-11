@@ -119,3 +119,24 @@ fn retained_receipt_precedes_missed_last_source() {
     assert_eq!(winner.0.source, ARTICLE);
     assert!(!g.egg_available(body));
 }
+
+#[test]
+fn reinitialised_issuer_does_not_inherit_busy_damage() {
+    use crate::model::hitbox::FighterGenerations;
+    let (obs, run, body) = setup();
+    let lives = FighterGenerations::new(); let old = lives.stamp(5).unwrap();
+    let layout = run.lock(); let (s, _, _) = obs.receiver(MODULE, || TICKET).unwrap();
+    assert!(obs.capture(s, &run).is_none()); // Old body's native damage, positive while busy.
+    lives.retire(5); obs.forget_missed();
+    assert!(obs.capture(s, &run).is_none()); // Also reject an in-flight pre-retirement publisher.
+    drop(layout);
+    let mut g = run.lock(); let new = lives.stamp(5).unwrap(); assert_ne!(old, new);
+    assert_eq!(body, g.begin_disc(false, new.bits(), 2, Motion {status:3,kind:6,frame:7.}, true));
+    let h = g.read_helper(!obs.take_missed(KEY,TICKET), KEY, |_| panic!("old baseline cannot charge new life"));
+    assert!(g.plain_disc(body, || None, h, false, |_| None).is_none()); assert!(g.egg_available(body));
+    let (fresh, _, _) = obs.receiver(MODULE, || TICKET).unwrap(); assert_ne!(s,fresh);
+    assert!(obs.capture(fresh,&run).is_none()); // A genuine later positive hit from the new body.
+    let h = g.read_helper(!obs.take_missed(KEY,TICKET),KEY, |_| Some((body,5)));
+    assert_eq!(g.plain_disc(body, || None, h, false, |_| None).unwrap().0.source,5);
+    assert!(!g.egg_available(body)); assert!(!obs.take_missed(KEY,TICKET));
+}

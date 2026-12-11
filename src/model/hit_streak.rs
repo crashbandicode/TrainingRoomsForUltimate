@@ -157,6 +157,27 @@ pub struct Streak {
 #[derive(Clone, Copy)]
 pub struct DiscIssuer { pub source: u32, body: usize, serial: u32, family: u32 }
 
+/// Practice identity and allowance when the geometry existed (not when the keeper reads it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RuledSample { body: usize, life: (u64, u32), serial: u32, fresh: bool }
+
+#[derive(Clone, Copy)]
+pub struct RuledMoves { current: RuledSample, article: Option<u32> }
+
+impl RuledSample {
+    pub fn with_articles(self, prior: Option<Self>) -> RuledMoves {
+        let article = prior.filter(|p| p.body == self.body && p.life == self.life && p.fresh
+            && (p.serial != self.serial || self.fresh)).map(|p| p.serial);
+        RuledMoves { current: self, article }
+    }
+}
+
+impl RuledMoves {
+    pub fn serial(self, source: u32) -> Option<u32> {
+        if source == self.current.life.0 as u32 { self.current.fresh.then_some(self.current.serial) } else { self.article }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct HelperReceipt { target: u64, life: (u64, u32), issuer: DiscIssuer, credit: bool }
 
@@ -179,10 +200,18 @@ impl Streak {
         if self.helper.is_some_and(|h| h.target != target || !lives.is_current(super::hitbox::FighterLife::from_bits(h.life.0))) { self.helper = None; }
     }
 
+    pub fn observe_helper(&mut self, (partner, fighter, restore): (bool, u64, u32), motion: Motion, target: u64,
+        source: u32, damage: PositiveDamage, lives: &super::hitbox::FighterGenerations) {
+        let body = self.begin_disc(partner, fighter, restore, motion, false);
+        self.validate_helper(target, lives);
+        self.helper_damage(target, body, source, damage);
+    }
+
     pub fn helper_damage(&mut self, target: u64, body: usize, source: u32, _: PositiveDamage) {
         if self.bodies[body].owner != Some(source) { self.sample_projectile(body, source, true, || true); }
         if self.helper.is_some() || !self.egg_available(body) { return; }
-        let b = &self.bodies[body];
+        let b = &mut self.bodies[body];
+        if self.enabled && b.owner == Some(source) && !b.attack { b.arm(b.serial); }
         let (family, credit) = b.family(source).unwrap_or_default();
         self.helper = Some(HelperReceipt { target, life: b.egg_life, issuer: DiscIssuer { body, source, serial: b.serial, family }, credit: self.enabled && credit });
     }
@@ -319,6 +348,10 @@ impl Streak {
     /// Query during selection; spend only the winning issuer, independently of streak-family credit.
     pub fn egg_available(&self, body: usize) -> bool { !self.bodies[body].egg_spent }
 
+    pub fn bound_egg_body(&self, life: super::hitbox::FighterLife, restore: u32) -> Option<(usize, bool)> {
+        self.bodies.iter().enumerate().find(|(_, b)| b.owner == Some(life.id) && b.egg_life == (life.bits(), restore)).map(|(i,b)| (i, b.motion.status == super::eggs::ATTACK_AIR))
+    }
+
     fn issuer(&self, body: usize, source: u32) -> DiscIssuer {
         let b = &self.bodies[body];
         DiscIssuer { source, body, serial: b.serial, family: b.family(source).map_or(0, |f| f.0) }
@@ -330,9 +363,21 @@ impl Streak {
         (issuer, melee, depth)
     }
 
-    pub fn ruled_disc(&mut self, body: usize, contact: (u32, f32)) -> (DiscIssuer, bool, Option<f32>) {
-        let (id, depth) = contact;
-        self.accept_disc(self.issuer(body, id), self.bodies[body].owner == Some(id), Some(depth))
+    pub fn ruled_sample(&self, body: usize) -> RuledSample {
+        let b = &self.bodies[body];
+        RuledSample { body, life: b.egg_life, serial: b.serial, fresh: !b.egg_spent }
+    }
+
+    pub fn ruled_articles(&mut self, partner: bool, fighter: u64, restore: u32, motion: Motion, ids: impl Iterator<Item=u32>) -> RuledSample {
+        let body = self.begin_disc(partner, fighter, restore, motion, false);
+        for id in ids { self.projectile(body, id, || true); }
+        self.ruled_sample(body)
+    }
+
+    pub fn ruled_disc(&mut self, moves: RuledMoves, (id, depth): (u32, f32)) -> Option<(DiscIssuer, bool, Option<f32>)> {
+        let serial = moves.serial(id)?;
+        let issuer = DiscIssuer { serial, ..self.issuer(moves.current.body, id) };
+        Some(self.accept_disc(issuer, id == moves.current.life.0 as u32, Some(depth)))
     }
 
     /// Preserve body, helper, article priority. A helper may carry the preceding move's serial.

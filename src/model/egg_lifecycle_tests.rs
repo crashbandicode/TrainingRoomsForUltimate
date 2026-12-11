@@ -102,6 +102,33 @@ fn partner_helper_at_expiry() {
 }
 
 #[test]
+fn refused_accessor_polls_the_bound_partner() {
+    use crate::model::{capabilities::Granted, guard::GuardOutcome::Stock, hit_streak::{Motion,Streak}, hitbox::FighterGenerations, sites_hitbox};
+    let grants = Granted::from_usable(&|s| s.name != "state_object_module_accessor");
+    let observing = sites_hitbox::helper_observer(true,&[Stock; sites_hitbox::SITES.len()],|off| grants.allows(off));
+    assert!(!observing);
+    let lives = FighterGenerations::new(); let (popo,nana)=(5u32,0x10005u32);
+    for reinit in [false,true] {
+        let mut run = deadline(1,true); let mut streak = Streak::EMPTY;
+        let p = streak.begin_disc(false,lives.stamp(popo).unwrap().bits(),2,Motion {status:0,kind:1,frame:4.},false);
+        let n = streak.begin_disc(true,lives.stamp(nana).unwrap().bits(),2,Motion {status:ATTACK_AIR,kind:3,frame:8.},true);
+        for _ in 0..59 { assert!(run.keeper(popo as usize)); run.step(true,0.,&[],false,0); }
+        if reinit { lives.retire(nana); }
+        assert!(streak.bound_egg_body(lives.stamp(nana).unwrap(),3).is_none());
+        assert!(streak.bound_egg_body(lives.stamp(0x20005).unwrap(),2).is_none());
+        run.pass_contact(Pass {tick:true,y:0.,hits:&[],air:false,kind:0}, |serial,_| {
+            let helper = streak.read_helper(observing,u64::from(serial),|streak| {
+                let (slot,air) = streak.bound_egg_body(lives.stamp(nana)?,2)?;
+                assert!(air); Some((slot,nana))
+            });
+            let (_,melee,depth) = streak.plain_disc(p,|| None,helper,false,|_| None)?; Some((melee,depth))
+        },&|_,_,_,_| false);
+        assert_eq!(run.score,u32::from(!reinit));assert!(streak.egg_available(p));assert_eq!(streak.egg_available(n),reinit);
+        let row=run.take_completed().unwrap();assert_eq!(row.expired,reinit);
+    }
+}
+
+#[test]
 fn three_shots_share_the_contact_move() {
     use crate::model::hit_streak::{Motion, PositiveDamage, Streak};
     for enabled in [true,false] {

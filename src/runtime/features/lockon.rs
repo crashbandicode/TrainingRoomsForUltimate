@@ -119,15 +119,16 @@ pub(super) unsafe fn poll_hit(origin: scene::Session, slot: usize, key: u64, rul
     #[cfg(feature = "diag")]
     let previous = item.damage;
     if scene::receipt() != Some(origin) { return None; }
+    let issuer = (damage.is_finite() && damage > item.damage).then(|| damage_source(at)).flatten()
+        .filter(|(root, source)| root == source || projectiles && matches!(source >> 28, 1 | 4))
+        .and_then(|(root, source)| Some((source, owner_air(root)?)));
     take_damage(&mut item.damage, damage).then_some(())?;
     #[cfg(feature = "diag")]
     if crate::runtime::diag_reload::path_requested() {
         crate::runtime::diag_reload::path_event(7, u64::from(item.id), helper_center(item.accessor),
             key, crate::runtime::diag_reload::pack_floats([previous, damage]));
     }
-    let (root, source) = damage_source(at)?;
-    (source == root || projectiles && matches!(source >> 28, 1 | 4)).then_some(())?;
-    let aerial = owner_air(root)?;
+    let (source, aerial) = issuer?;
     let power = if rule >= eggs::STRONG {
         let (attacker, attack, _) = super::input_display::struck_record(at)?;
         (attacker == source && i32::from(attack) < hitbox::SLOTS).then_some(())?;

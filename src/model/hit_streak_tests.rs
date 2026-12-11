@@ -243,6 +243,58 @@ fn helper_rollover() {
 }
 
 #[test]
+fn ignored_helper_body_matches_no_contact_through_rollover() {
+    use crate::model::{eggs::TargetEvent::Hit, hitbox::FighterGenerations};
+    let lives = FighterGenerations::new();
+    let life = lives.stamp(P1).unwrap().bits();
+    let m = Motion { status: 3, kind: 6, frame: 4. };
+    let history = |contact| {
+        let mut s = live();
+        let b = s.begin_disc(false, life, 0, Motion { kind: 5, ..m }, false);
+        s.projectile(b, WEAPON, || true);
+        s.begin_disc(false, life, 0, m, false);
+        let old = s.plain_disc(b, || None, None, false, |_| Some((WEAPON, 1.))).unwrap().0;
+        s.finish_disc(8, Hit, Some(old));
+        assert_eq!(s.counts(), (1, 1));
+        assert!(!s.egg_available(b));
+        if contact {
+            s.observe_helper((false, life, 0), m, 8, P1, PositiveDamage::checked(0., 1.).unwrap(), &lives);
+        }
+        let h = s.read_helper(true, 8, |_| unreachable!());
+        assert!(h.is_none());
+        assert!(s.plain_disc(b, || None, h, false, |_| None).is_none());
+        s.begin_disc(false, life, 0, Motion { frame: 5., ..m }, false);
+        s.end(b);
+        s.begin_disc(false, life, 0, Motion { kind: 7, ..m }, false);
+        assert!(s.egg_available(b));
+        s.counts()
+    };
+    let miss = history(false);
+    assert_eq!(miss, (1, 1));
+    assert_eq!(history(true), miss);
+}
+
+#[test]
+fn eligible_helper_body_credits_unsampled_slot() {
+    use crate::model::{eggs::TargetEvent::Hit, hitbox::FighterGenerations};
+    let lives = FighterGenerations::new();
+    let life = lives.stamp(P1).unwrap().bits();
+    let m = Motion { status: 3, kind: 6, frame: 4. };
+    let mut s = live();
+    let b = s.begin_disc(false, life, 0, m, true);
+    let first = s.plain_disc(b, || Some(1.), None, false, |_| None).unwrap().0;
+    s.finish_disc(8, Hit, Some(first));
+    assert!(!s.egg_available(b));
+    // The native event is the first observation of the next move, and its only damaging slot.
+    s.observe_helper((false, life, 0), Motion { kind: 7, ..m }, 8, P1, PositiveDamage::checked(0., 1.).unwrap(), &lives);
+    let h = s.read_helper(true, 8, |_| unreachable!());
+    let winner = s.plain_disc(b, || None, h, false, |_| None).unwrap().0;
+    s.finish_disc(9, Hit, Some(winner));
+    assert!(!s.egg_available(b));
+    assert_eq!(s.counts(), (2, 2));
+}
+
+#[test]
 fn rolled_article_cannot_spend_the_move_at_read() {
     use crate::model::eggs::TargetEvent::Hit;
     let mut s = live();

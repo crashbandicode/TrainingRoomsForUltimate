@@ -162,11 +162,13 @@ fn disc_routes_against_no_contact() {
                 frame.begin();
                 let disc = eggs::Disc(at, None);
                 if ruled {
+                    let sample = streak.ruled_sample(index);
+                    let moves = sample.with_articles(article_finish.then_some(sample));
                     for &h in &candidates {
-                        frame.egg_candidate(&attempt, &rules, h, (eggs::ANY,false), (Some(disc), false), Some((&mut streak,index)));
+                        frame.egg_candidate(&attempt, &rules, h, (eggs::ANY,false), (Some(disc), false), Some(moves));
                     }
                     frame.observe(&mut attempt, tick, tick, true);
-                    winner = frame.resolve(&mut attempt,0).0.map(|w| streak.ruled_disc(index, w));
+                    winner = frame.resolve(&mut attempt,0).0.and_then(|w| streak.ruled_disc(moves, w));
                 } else {
                     winner = streak.plain_disc(index, || (!article_finish).then(|| disc.deepest(eggs::ANY,false,&[hit.pill],0)).flatten(), None, true, |deepest| {
                         let mut best = None;
@@ -206,6 +208,71 @@ fn disc_routes_against_no_contact() {
         let scores = |ruled| flight(ruled,true,article).0.into_iter().map(|(id,at,score,row,_,_,s)| (id,at,score,row,s)).collect::<Vec<_>>();
         assert_eq!(scores(false),scores(true));
     }
+}
+
+#[test]
+fn fresh_post_sim_article_scores_without_spending_next_move() { post_sim_article_rollover(false); }
+
+#[test]
+fn spent_post_sim_article_cannot_score_after_rollover() { post_sim_article_rollover(true); }
+
+fn post_sim_article_rollover(spend_m: bool) {
+    use crate::model::{hit_streak::{Motion, RuledSample, Streak}, trace_hit::{PostSimFrame, PostSimStamp, Source}};
+    let mut game = eggs::Run::IDLE;
+    game.start([eggs::FREE, eggs::ANY, eggs::NORMAL, eggs::DISC, eggs::WHOLE], 19);
+    game.see(true, || Some(eggs::View([14.;2], [0.;2], [-70.,70.], Some([-50.,70.]))));
+    game.step(true, 0., &[], false, 6);
+    let fighter = body(1).object;
+    let mut streak = Streak::EMPTY;
+    let motion = Motion { status: 3, kind: body(1).key.motion, frame: 6. };
+    let role = streak.begin_disc(false, fighter.into(), 0, motion, true);
+    let mut attempt = Attempt::new(2);
+    attempt.start(0, false, 1, 0, |_| unreachable!());
+    let mut frame = ScoringFrame::new(2);
+    let shot = TraceKey { kind: !1, ..body(1).key };
+    let rules = CoursePrecision { selections: vec![CourseSelection { key: body(1).key, number: 1 }, CourseSelection { key: shot, number: 2 }], options: Default::default() };
+    let mut deal = QuizDeal::prepare(QuizDraw::Bag, 2);
+    let mut rng = Rng::new(17);
+    let hit_at = |object, [x,y]: [f32;2]| TraceHit { object, pill: eggs::Hit([x,y,0.], [x,y,0.], 2., 14.), ..body(1) };
+    let mut score = |game: &mut eggs::Run, streak: &mut Streak, prior: Option<RuledSample>, hit: TraceHit, tick| {
+        let moves = streak.ruled_sample(role).with_articles(prior);
+        game.pass_contact(eggs::Pass { tick: true, y: 0., hits: &[], air: false, kind: 6 }, |serial, at| {
+            attempt.assign_egg(serial, &rules, &mut deal, &mut rng);
+            frame.begin();
+            frame.egg_candidate(&attempt, &rules, hit, (eggs::ANY,false), (Some(eggs::Disc(at,None)), false), Some(moves));
+            frame.observe(&mut attempt, tick, tick, true);
+            let (winner, verdict) = frame.resolve(&mut attempt,0);
+            assert_eq!(verdict, if winner.is_some() { Verdict::Valid } else { Verdict::None });
+            let (_, melee, depth) = streak.ruled_disc(moves, winner?)?;
+            Some((melee, depth))
+        }, &|_,_,_,_| false);
+        assert_eq!(attempt.summary(), Summary { valid:game.score, wrong:0 });
+    };
+    if spend_m {
+        let hit = hit_at(fighter, game.egg_at().unwrap());
+        score(&mut game, &mut streak, None, hit, 1);
+        assert_eq!(game.score, 1);
+    }
+    let source = Source { object: fighter, accessor: 0x1000, epoch: 0 };
+    let stamp = PostSimStamp { source, attempt: game.target_id() * 2, tick: 2 };
+    let mut batch = PostSimFrame::new();
+    let articles = [TraceHit { key: shot, ..hit_at(0x10000003, game.egg_at().unwrap()) }];
+    let binding = streak.ruled_articles(false, fighter.into(), 0, motion, articles.iter().map(|h| h.object));
+    batch.publish(stamp, &articles, true, Some(binding));
+    // The pill ends and the fighter restarts before the keeper consumes the batch.
+    streak.begin_disc(false, fighter.into(), 0, Motion { frame: 1., ..motion }, false);
+    let next = PostSimStamp { tick: 3, ..stamp };
+    let mut out = [TraceHit::EMPTY];
+    let (count, complete, sampled) = batch.take(next, &mut out).unwrap();
+    assert_eq!((count, complete), (1,true));
+    assert!(batch.take(next, &mut out).is_none());
+    score(&mut game, &mut streak, sampled, out[0], 3);
+    assert_eq!(game.score, 1);
+    streak.begin_disc(false, fighter.into(), 0, Motion { frame: 2., ..motion }, true);
+    let hit = hit_at(fighter, game.egg_at().unwrap());
+    score(&mut game, &mut streak, None, hit, 4);
+    assert_eq!(game.score, 2);
+    assert!(!streak.egg_available(role));
 }
 
 #[test]

@@ -3778,3 +3778,11 @@ ceiling = 251959
 date = "2026-12-11"
 reason = "Eggs contact-time move allowance; partner receipt before expiry, one-pass busy fallback and independent reader/observer guards. Measured normalized total."
 approved_by = "tr-primary-4, 2026-12-11 15:26:13Z (final measured ceiling, subject to review)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 252115
+date = "2026-12-11"
+reason = "Eggs delayed article identity, eligible helper arming, bound partner poll and retirement fence. Measured normalized total."
+approved_by = "tr-primary-4, 2026-12-11 16:19:51Z; exact measured ceiling per 15:26:13Z"

@@ -36,6 +36,7 @@ use crate::model::egg_zone::{Side, Zone};
 use crate::runtime::features::{btt, egg_progress, hitbox_choice, target_precision};
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::guard::GuardOutcome;
+use crate::model::hit_streak::RuledSample;
 use crate::model::hitbox::{self, layout, AttackReader, Cell, Counts, FighterGenerations, FighterLife, FrameFacts, Indices, SetTable, Sphere, StatusIds};
 use crate::model::panes::EggLook;
 use crate::model::hitbox_orbs::{self as orbs, Board, Orb, OrbSink};
@@ -191,9 +192,8 @@ pub(super) unsafe fn helper_transaction(origin: scene::Session, (revision, targe
     (eggs::counts(run.rule(), motion.status == eggs::ATTACK_AIR, power) && actor.collision_live()).then_some(())?;
     let partner = natives::fighter_kind(owner)? == *smash::lib::lua_const::FIGHTER_KIND_NANA;
     (super::lockon::EGG_OBSERVATION.revision() == revision).then_some(())?;
-    let index = streak.begin_disc(partner, actor.life.bits(), RESTORE_EPOCH.load(Ordering::Acquire), motion, source == actor.life.id);
-    streak.validate_helper(target, &FIGHTER_GENERATIONS);
-    streak.helper_damage(target, index, source, damage);
+    streak.observe_helper((partner, actor.life.bits(), RESTORE_EPOCH.load(Ordering::Acquire)), motion,
+        target, source, damage, &FIGHTER_GENERATIONS);
     Some(())
 }
 
@@ -469,13 +469,11 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
         let generation = EGG_GENERATION.load(Ordering::Acquire);
         let cpu = run.cpu_target();
         let mut post_sim = [TraceHit::EMPTY; trace_hit::POST_SIM_HITS];
-        let (count, complete) = if tick && !cpu {
+        let (count, complete, sampled) = if tick && !cpu {
             egg_post_sim_attempt().and_then(|attempt| take_btt_projectiles(at, attempt, &mut post_sim))
-                .unwrap_or((0, !projectiles))
-        } else { (0, false) };
-        for hit in &post_sim[..count] {
-            if let Some((_, body)) = owner { streak.projectile(body, hit.object, || true); }
-        }
+                .unwrap_or((0, !projectiles, None))
+        } else { (0, false, None) };
+        let moves = owner.map(|(_, body)| streak.ruled_sample(body).with_articles(sampled));
         hitbox_choice::with_egg_run(|rules| {
             let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
             let busy = tracking && (rules.is_none() || tracker.is_none());
@@ -488,13 +486,11 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
                 let tracker = tracker?;
                 tracker.prepare_egg(generation, serial, rules);
                 // A target created inside this pass did not exist when the preceding sample was taken.
-                let articles = if serial == previous_target { (&post_sim[..count], complete) } else { (&[][..], !projectiles) };
-                tracker.egg_frame(at, &rules.definition, (rule, aerial), Some(disc(serial, position)), articles,
-                    owner.map(|(_,body)| (&mut *streak, body)));
+                let articles = if serial == previous_target { (&post_sim[..count], complete && (count == 0 || sampled.is_some())) } else { (&[][..], !projectiles) };
+                tracker.egg_frame(at, &rules.definition, (rule, aerial), Some(disc(serial, position)), articles, moves);
                 let contact = tracker.resolve_egg(position);
                 tracker.finish_egg_frame();
-                let (_, body) = owner?;
-                let (issuer, melee, depth) = streak.ruled_disc(body, contact?);
+                let (issuer, melee, depth) = streak.ruled_disc(moves?, contact?)?;
                 source = Some(issuer);
                 Some((melee, depth))
             }};
@@ -519,6 +515,10 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
                     let mut issuer = body;
                     let (id, _) = super::lockon::poll_hit(origin, 0, key, rule, projectiles, |root| {
                         if root == actor.life.id { return Some(aerial); }
+                        if !actor_accessor_granted() {
+                            let (slot, air) = streak.bound_egg_body(FIGHTER_GENERATIONS.stamp(root)?, RESTORE_EPOCH.load(Ordering::Acquire))?;
+                            issuer = slot; return Some(air);
+                        }
                         let other = egg_player_body(root, natives::module_accessor(0)?)?;
                         let partner = natives::fighter_kind(other)? == *smash::lib::lua_const::FIGHTER_KIND_NANA;
                         let other = CollisionFighter::capture(origin, other)?;
@@ -678,6 +678,8 @@ unsafe fn eggs_floors(run: &mut eggs::Run, at: usize) {
     }
 }
 
+fn actor_accessor_granted() -> bool { game::granted(crate::model::sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET) }
+
 /// Secondary bodies and articles need a separate ID-to-accessor getter. The
 /// primary fighter remains available from the already admitted fighter manager.
 unsafe fn optional_actor_accessor(id: u32) -> Option<usize> {
@@ -806,8 +808,8 @@ unsafe fn eggs_cpu(
                     let (live, rules) = tracker.as_mut().zip(rules.as_deref_mut())?;
                     let owner = natives::module_accessor(0)?;
                     live.prepare_egg(generation, run.target_id(), rules);
-                    let (count, complete) = egg_post_sim_attempt().and_then(|attempt| take_btt_projectiles(owner, attempt, &mut post_sim))
-                        .unwrap_or((0, !projectiles));
+                    let (count, complete, _) = egg_post_sim_attempt().and_then(|attempt| take_btt_projectiles(owner, attempt, &mut post_sim))
+                        .unwrap_or((0, !projectiles, None));
                     let missed = MISSED_CPU_SAMPLE.swap(u64::MAX, Ordering::AcqRel);
                     let lost = missed != u64::MAX && missed >> 32 == u64::from(generation)
                         && trace_tick().wrapping_sub(missed as u32) <= 1;
@@ -1237,7 +1239,7 @@ unsafe fn visit_trace_slots(owner: usize, include_body: bool, current: &dyn Fn()
 }
 
 /// Copy from the preceding overlay only after proving this is the live P1.
-pub(super) unsafe fn take_btt_projectiles(owner: usize, attempt: u32, out: &mut [TraceHit]) -> Option<(usize, bool)> {
+pub(super) unsafe fn take_btt_projectiles(owner: usize, attempt: u32, out: &mut [TraceHit]) -> Option<(usize, bool, Option<RuledSample>)> {
     if !trace_scene_live() || super::btt::post_sim_attempt().or_else(egg_post_sim_attempt) != Some(attempt)
         || natives::module_accessor(0) != Some(owner)
     {
@@ -1245,7 +1247,7 @@ pub(super) unsafe fn take_btt_projectiles(owner: usize, attempt: u32, out: &mut 
     }
     let source = trace_source(owner)?;
     let stamp = PostSimStamp { source, attempt, tick: trace_tick() };
-    let (n, complete) = BTT_PROJECTILES.get()?.try_lock()?.take(stamp, out)?;
+    let (n, complete, ruled) = BTT_PROJECTILES.get()?.try_lock()?.take(stamp, out)?;
     #[cfg(feature = "diag")]
     if n != 0 {
         crate::runtime::diag_log::enqueue_diagnostic(format_args!(
@@ -1253,12 +1255,12 @@ pub(super) unsafe fn take_btt_projectiles(owner: usize, attempt: u32, out: &mut 
             stamp.tick.wrapping_sub(1), stamp.tick, source.object,
         ));
     }
-    Some((n, complete))
+    Some((n, complete, ruled))
 }
 
-fn publish_btt_projectiles(stamp: PostSimStamp, hits: &[TraceHit], complete: bool) {
+fn publish_btt_projectiles(stamp: PostSimStamp, hits: &[TraceHit], complete: bool, ruled: Option<RuledSample>) {
     if let Some(mut frame) = BTT_PROJECTILES.get().and_then(Mutex::try_lock) {
-        frame.publish(stamp, hits, complete);
+        frame.publish(stamp, hits, complete, ruled);
     }
 }
 
@@ -1377,12 +1379,27 @@ unsafe fn sample_target_trace(queued: &[Option<QueuedFighter>; hitbox::FIGHTER_S
         let stamp = PostSimStamp { source, attempt, tick: trace_tick() };
         let n = len - body;
         let end = body + n.min(trace_hit::POST_SIM_HITS);
-        publish_btt_projectiles(stamp, &hits[body..end], projectile_complete && n <= trace_hit::POST_SIM_HITS);
+        let hits = &hits[body..end];
+        let ruled = if attempt & 1 == 0 && !hits.is_empty() { sample_ruled_articles(fighter, hits) } else { None };
+        publish_btt_projectiles(stamp, hits, projectile_complete && n <= trace_hit::POST_SIM_HITS, ruled);
     }
     if let Some(capture) = capture {
         let hits = if complete && len <= trace_hit::POST_SIM_HITS { Some(&hits[..len]) } else { None };
         super::target_trace::sample(fighter, capture, hits);
     }
+}
+
+/// Observe the practice boundary while the article pills still exist. A missing binding
+/// leaves their clocks observable but cannot authorize a disc contact on the next pass.
+unsafe fn sample_ruled_articles(fighter: QueuedFighter, hits: &[TraceHit]) -> Option<RuledSample> {
+    if egg_cpu_target() || super::states::is_loading() { return None; }
+    let mut state = RUN.try_lock()?;
+    state.run.egg_at()?;
+    let actor = CollisionFighter { origin: fighter.origin, accessor: fighter.accessor, life: fighter.life };
+    let motion = super::btt_projectiles::practice_motion(actor)?;
+    let partner = natives::fighter_kind(actor.accessor)? == *smash::lib::lua_const::FIGHTER_KIND_NANA;
+    if !fighter.trace_player_live() { return None; }
+    Some(state.streak.ruled_articles(partner, actor.life.bits(), RESTORE_EPOCH.load(Ordering::Acquire), motion, hits.iter().map(|h| h.object)))
 }
 
 /// One guarded P1 height sample for a live Perfect recovery plan when the visualizer does not read fighter hurtboxes.
@@ -2334,6 +2351,7 @@ static RESTORE_EPOCH: AtomicU32 = AtomicU32::new(0);
 /// A save state finished loading (package 3's restore completion calls this; no game call here).
 pub fn on_state_restored() {
     RESTORE_EPOCH.fetch_add(1, Ordering::AcqRel);
+    super::lockon::EGG_OBSERVATION.forget_missed();
     expire_trace_receipts();
 }
 
@@ -2351,6 +2369,7 @@ pub fn forget_fighter(fighter: usize) {
     // SAFETY: this accessor belongs to the fighter the game just initialized.
     let id = unsafe { (*(accessor as *const smash::app::BattleObjectModuleAccessor)).battle_object_id };
     FIGHTER_GENERATIONS.retire(id);
+    super::lockon::EGG_OBSERVATION.forget_missed();
 }
 
 /// One raw game-memory read for `hitbox::GameHurt` (the per-frame pass's hurt reader, route B; the diag census uses the
