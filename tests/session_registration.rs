@@ -623,7 +623,7 @@ fn cpu_native_writes_revalidate_the_pre_original_frame_and_practice() {
         "hitbox::frame(a0, origin, &mut kept_cursor)", "(kept_cursor, receipt, origin)", "write_kept_cursor(FrameOwner { session, frame, accessor }"]);
     ordered(fun(&graph, "hitbox::eggs_cpu"), &["scene::receipt() != Some(origin)", "*kept_cursor = eggs::keeps_cursor"]);
     ordered(fun(&graph, "hide_cpu::write_kept_cursor"), &["tags::set(owner, 0, flag, true)"]);
-    ordered(fun(&graph, "hide_cpu::apply"), &["tags::body_step(owner, base, hidden, tag)"]);
+    ordered(fun(&graph, "hide_cpu::apply"), &["step.is_none()", "tags::retry_show(owner, base, tag)", "tags::body_step(owner, base, step, tag)"]);
     let body = include_str!("../src/runtime/features/hide_cpu_tags.rs");
     assert!(body.contains("call(owner.accessor()?, a, b);"));
     assert!(body.contains("set_flag(record, owner, index, flag, !hidden)?;"));
