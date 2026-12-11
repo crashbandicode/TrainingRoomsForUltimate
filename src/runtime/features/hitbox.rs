@@ -478,8 +478,8 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
             contact: &mut |_, _, serial, egg| {
                 let (fighter, body) = owner?;
                 let mut available = |id| streak.egg_available(body, id, false);
-                if available(fighter) {
-                    if let Some(depth) = disc(serial, egg).deepest(rule, aerial, hits, trails) { return Some((true, Some(depth))); }
+                if let Some(depth) = available(fighter).then(|| disc(serial, egg).deepest(rule, aerial, hits, trails)).flatten() {
+                    return Some((true, Some(depth)));
                 }
                 let helper = super::lockon::hit(origin, at, 0, target, rule, aerial, projectiles).map(|(source, _)| source).filter(|id| available(*id));
                 source = helper;
@@ -511,10 +511,8 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
         if run.melee() { Some((owner, owner)) } else { source.map(|source| (owner, source)) }
     });
     egg_streak(streak, event, credit);
-    if let Some(((_, body), (_, issuer))) = owner.zip(credit).filter(|_| contact && !run.cpu_target()) {
-        streak.egg_available(body, issuer, true);
-    }
     if let Some((_, body)) = owner {
+        if let Some((_, issuer)) = credit.filter(|_| contact && !run.cpu_target()) { streak.egg_available(body, issuer, true); }
         if run.cpu_target() { streak.end(body); } else { streak.end_disc(body, |id| state_natives::object_is_active(id)); }
     }
     // The fighter whose attack broke the egg freezes on contact, including a pending break.

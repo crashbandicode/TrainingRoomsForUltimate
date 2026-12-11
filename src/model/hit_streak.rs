@@ -12,6 +12,12 @@ pub struct Motion {
 impl Motion {
     const EMPTY: Self = Self { status: 0, kind: 0, frame: 0.0 };
 
+    pub fn practice(mut self) -> Self {
+        let rapid = super::hash40::hash40("attack_100");
+        if [rapid, super::hash40::hash40("attack_100_start"), super::hash40::hash40("attack_100_end")].contains(&self.kind) { (self.kind, self.frame) = (rapid, 0.0); }
+        self
+    }
+
     fn follows(self, before: Self) -> bool {
         self.status == before.status && self.kind == before.kind
             && !(self.frame <= 1.0 && before.frame >= 2.0)
@@ -214,9 +220,7 @@ impl Streak {
     }
 
     pub fn end_disc(&mut self, index: usize, live: impl FnMut(u32) -> bool) {
-        if self.bodies[index].expired_miss(live) && self.enabled {
-            self.current = 0;
-        }
+        if self.bodies[index].expired_miss(live) && self.enabled { self.current = 0; }
     }
 
     pub fn egg_life(&mut self, index: usize, fighter: u64, restore: u32) {
@@ -232,7 +236,7 @@ impl Streak {
     pub fn egg_available(&mut self, index: usize, source: u32, spend: bool) -> bool {
         let b = &mut self.bodies[index];
         let mark = if b.owner == Some(source) { &mut b.egg_spent } else {
-            let Some(i) = b.weapon_slot(source) else { return false; };
+            let Some(i) = b.weapon_slot(source) else { return true; }; // Full pool: keep the untracked article eligible.
             let w = &mut b.weapons[i];
             if spend { w.id = source; }
             &mut w.egg_spent

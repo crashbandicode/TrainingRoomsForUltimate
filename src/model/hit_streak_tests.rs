@@ -200,13 +200,25 @@ fn disc_identity_lifecycle() {
 }
 
 #[test]
-fn a_full_streak_sample_does_not_spend_a_new_article() {
+fn rapid_jab_phases_keep_one_disc_allowance() {
+    let mut s = Streak::EMPTY;
+    for (i, (name, frame)) in [("attack_100_start", 8.), ("attack_100", 1.),
+            ("attack_100", 12.), ("attack_100", 0.), ("attack_100_end", 0.)].into_iter().enumerate() {
+        let m = Motion { kind: crate::model::hash40::hash40(name), frame, status: 7 }.practice();
+        let index = s.begin(P1, m, true);
+        assert_eq!(s.egg_available(index, P1, true), i == 0);
+    }
+}
+
+#[test]
+fn full_sample_never_blocks_a_new_articles_first_break() {
     let mut s = live();
     let index = s.begin(P1, Motion { status: 3, kind: 4, frame: 7. }, true);
     for n in 0..128 { s.projectile(index, WEAPON+n, || false); }
-    // None of the observed objects has hit a disc. Only the last one should spend.
+    // No available slot: fail open, even on repeat. A tracked sibling still gets exactly one.
     assert!(s.egg_available(index, WEAPON+128, true));
-    assert!(!s.egg_available(index, WEAPON+128, false));
-    assert!(s.egg_available(index, WEAPON, false));
+    assert!(s.egg_available(index, WEAPON+128, false));
+    assert!(s.egg_available(index, WEAPON, true));
+    assert!(!s.egg_available(index, WEAPON, false));
 }
 }

@@ -35,18 +35,12 @@ pub(super) unsafe fn sample(streak: &mut Streak, owner: hitbox::CollisionFighter
     let id = owner.life.id;
     let live = || owner.collision_live();
     use crate::model::state::read_while_current;
-    let mut motion = Motion {
+    let motion = Motion {
         status: read_while_current(&live, || game::natives::status_kind(owner.accessor))?,
         kind: read_while_current(&live, || game::natives::motion_kind(owner.accessor))?,
         frame: read_while_current(&live, || game::natives::motion_frame(owner.accessor))?,
     };
-    // The looping rapid jab and its finishing animation are one attack.
-    let rapid = crate::model::hash40::hash40("attack_100");
-    if [rapid, crate::model::hash40::hash40("attack_100_start"), crate::model::hash40::hash40("attack_100_end")].contains(&motion.kind) {
-        motion.kind = rapid;
-        motion.frame = 0.0;
-    }
-    let body = streak.begin(id, motion, damaging);
+    let body = streak.begin(id, motion.practice(), damaging);
     if Streak::enabled(streak) { observe_articles(streak, owner, body, nested); }
     live().then_some((id, body))
 }
