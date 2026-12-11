@@ -279,7 +279,7 @@ fn apply_eggs_reset(state: &mut EggState) {
     }
     state.run.set_best_group(hitbox_choice::egg_best_group());
     state.cpu_streak_dirty = false;
-    state.streak.restart(state.streak.enabled());
+    state.streak.restart(crate::model::hit_streak::Streak::enabled(&state.streak));
     EGG_FINISHED.store(false, Ordering::Release);
     EGG_GENERATION.fetch_add(1, Ordering::Relaxed);
     EGG_POST_TARGET.fetch_add(2, Ordering::Release);
