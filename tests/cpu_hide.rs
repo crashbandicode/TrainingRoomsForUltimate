@@ -474,6 +474,21 @@ fn native_tag_restore_returns_only_the_original_flag_that_is_still_held() {
 }
 
 #[test]
+fn shield_sleep_follows_the_body_loan() {
+    let mut bits = 0x13;
+    for (hidden, byte, call, after) in [
+        (true, Some(1), None, 0x13), (false, Some(1), None, 0x13),
+        (true, Some(0), Some(true), 0x93), (true, Some(1), None, 0x93),
+        (true, Some(0), Some(true), 0x93), (false, Some(1), Some(false), 0x13),
+        (false, Some(1), None, 0x13), (true, Some(0), Some(true), 0x93),
+        (false, None, None, 0x13), (true, Some(0), Some(true), 0x93),
+        (true, Some(2), None, 0x13), (false, Some(1), None, 0x13),
+    ] {
+        assert_eq!((hide::shield_step(&mut bits, hidden, byte), bits), (call, after));
+    }
+}
+
+#[test]
 fn hide_teardown_returns_only_applied_fields_and_stops_on_loss_of_the_old_body() {
     let fields = [
         ("hide_cpu.visibility", 1, [0, 0], [1, 0]), ("hide_cpu.effects", 2, [0, 0], [1, 0]),

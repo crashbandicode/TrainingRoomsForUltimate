@@ -35,6 +35,27 @@ fn returning(owner: scene::Session) -> bool {
 }
 
 impl Tags {
+    /// Call only with this record's current live accessor, on the game's body pass/return.
+    unsafe fn shield(&mut self, hidden: bool) {
+        use crate::engine::seams::native_fields::{child, read};
+        const SLEEP: usize = 0x2075350;
+        const IMPLEMENTATION: usize = 0x4c6cd0;
+        if !hidden && self.hidden & 0x80 == 0 { return; }
+        let base = game::text_base();
+        let asleep = (|| {
+            for (offset, hash) in [(SLEEP, 0xd79cd4b3ef91b3a1), (IMPLEMENTATION, 0x70e75b4acabc5247)] {
+                (crate::model::late_hud::fnv1a64(&game::read_window(offset)) == hash).then_some(())?;
+            }
+            let module = child(self.accessor, 0x100)?;
+            (read::<usize>(child(module, 0)?, 0x1d0)? == base + IMPLEMENTATION).then_some(())?;
+            read::<u8>(module, 0x7f)
+        })();
+        if let Some(sleep) = super::hide::shield_step(&mut self.hidden, hidden, asleep) {
+            let call: extern "C" fn(usize, bool) = std::mem::transmute(base + SLEEP);
+            call(self.accessor, sleep);
+        }
+    }
+
     unsafe fn same_body(self, slot: usize) -> bool {
         let epoch = &EPOCH[slot / 2];
         epoch.load(Ordering::Acquire) == self.entry_epoch && returning(self.session)
@@ -44,7 +65,7 @@ impl Tags {
             && natives::battle_object_id(self.accessor) == self.object
     }
 
-    unsafe fn return_body_fields(self, slot: usize) {
+    unsafe fn return_body_fields(mut self, slot: usize) {
         if !identity_grants() { return; }
         let base = super::BASE.load(Ordering::Acquire);
         if base != 0 {
@@ -52,6 +73,7 @@ impl Tags {
                 let call: extern "C" fn(usize, usize, usize) = std::mem::transmute(base + offset);
                 call(self.accessor, a, b);
             });
+            if self.hidden & 0x80 != 0 && self.same_body(slot) { self.shield(false); }
         }
         if !cursor_grants() { return; }
         let ids = [C::WorkFlagCursor, C::WorkFlagNameCursor].map(konst);
@@ -138,6 +160,7 @@ pub(super) unsafe fn body_step(owner: FrameOwner, base: usize, hidden: bool, fla
                 if hidden { record.hidden |= 1 << i; } else { record.hidden &= !(1 << i); }
             }
         }
+        if owner.accessor()? == record.accessor { record.shield(hidden); }
         for (index, flag) in flags.into_iter().enumerate() {
             if flag != UNRESOLVED { set_flag(record, owner, index, flag, !hidden)?; }
         }
