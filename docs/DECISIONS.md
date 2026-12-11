@@ -7048,3 +7048,19 @@ The operator booted the published v0.5.7 file on the Nintendo Switch. The same f
 > 0.5.8 works, release it
 
 The operator played the v0.5.8 build on the Nintendo Switch before it was published. The same file is the stable release, and the docs link to it. The between-frames contact was not shown in an Eden test; that limit stays on its release page.
+
+## Eggs-ercise: one disc per move (operator, 2026-12-11)
+
+> do one egg per attack for 0.5.9 and make sure if you happen to land an attack on two eggs it doesn't penalize you since you don't know where an egg would show up
+
+> full fix
+
+> I want the hook
+
+- Once a fighter's move has broken a disc, nothing of that fighter breaks another until its next move: body hitboxes, every projectile and lock-on helper hits share the one break.
+- A repeat contact is ignored before grading: no score, Accuracy, flash, streak, Quiz draw or saved row changes.
+- Projectiles are not separate attacks. An Eden rehearsal showed one Autoreticle cast scoring twice with the same projectile ID, so per-projectile tracking was dropped.
+- Lock-on helper hits are read at the moment the game adds the damage, by one guarded observer in the damage routine. It installs only on the stock instructions and exits unless an Eggs-ercise run is live.
+- The lock-on helper stays a Sandbag.
+- Break the Targets and CPU-target scoring are unchanged.
+- Accepted limits: a shot that lands after its move has ended counts as a new attack; an earlier trap that lands during the next move uses that move's break; with Hit streak on, a projectile first seen at impact can give its streak point to the wrong move when the observer falls back to the polled reading; a partner hit can be lost when lock contention, a fighter reload and the hit fall in the same frame.
