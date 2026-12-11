@@ -12,7 +12,7 @@
 | Step | What to do |
 |---|---|
 | Goal | [Practice games](../menu/practice-games.md) → Eggs-ercise → Session: one minute, 10/20 targets, or free practice. |
-| Start | Break discs with **Breaks on** attacks; fast spheres count between frames. Lock-on aims at discs. |
+| Start | One disc per qualifying attack; repeats cost nothing. Fast spheres count between frames. Lock-on aims. |
 | Best | Most breaks in one minute, or fastest target count. |
 | Offstage | [Target flight](../media/055-eggs-flight.webp) → Spawn area → Off stage; B reveals the zone editor. |
 | Zone edges | Stick moves, A advances, B backs up, X previews defaults; A/Plus applies Preview. |
@@ -25,6 +25,10 @@
 <video width="640" src="../media/030-eggs-autoreticle-aimed.mp4" autoplay muted loop playsinline controls></video>
 
 *Floor cast, disc hit · 2026-12-02 · db944e2e.* [Open the clip](../media/030-eggs-autoreticle-aimed.mp4)
+
+<video width="640" src="../media/059-eggs-onehit.mp4" autoplay muted loop playsinline controls></video>
+
+*Selected Jolt breaks one disc · 2026-12-11 · 04c804da.* [Clip](../media/059-eggs-onehit.mp4)
 
 ## Choose which hitbox breaks an egg
 

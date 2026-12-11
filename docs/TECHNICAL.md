@@ -63,6 +63,10 @@ Build tag in the menu footer <video width="640" src="media/rc11-footer-tag.mp4" 
 | Exceptions | RC10 and takes naming a different build. |
 | Provenance | [Media index](MEDIA.md). |
 
+### Eggs-ercise helper hits
+
+In native Training, the optional `damage_record_dealt` hook at `main+0x4028e0` records the issuing fighter and move when the disc’s helper takes damage. A nonstock 64-byte window disables the hook; a busy scorer lock uses the last damage source for that target on the next pass.
+
 ### Break the Targets terrain
 
 The placement poll clips input against the current stage's cached main-body outline and a session-local store of the last four faces discovered by native casts. Each stored face holds two world endpoints with its air side encoded by their order. Stop and slide share the finite-segment projection used by Tech practice. The admitted Player 1 fighter pass establishes an open-air origin and checks each requested span from the last certified point, including spans that appear clear against the outline. It records returned blocking faces and checks projected tangential travel. At a certified stop, it also remembers the finite face and which side faces air. When the cursor moves away, it excludes only that face from the cast and still checks for other solids, including on the reverse ray. Running renders use the certified point and hold it whenever live reads cannot verify a step. Held One Frame input can draw a provisional point using known geometry until the next fighter pass certifies or corrects it.
@@ -853,6 +857,7 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 | Release | Details |
 | --- | --- |
 | [Stable release v0.5.8](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.8) | Build identification, changes and known issues. The menu footer identifies the build as `0.5.8 · release` followed by its commit ID. |
+| [Pre-release v0.5.9](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.9) | The menu footer identifies the build as `0.5.9 · release` followed by its commit ID. |
 
 ## Build
 
