@@ -128,8 +128,9 @@ unsafe fn with_record(owner: FrameOwner, action: impl FnOnce(&mut Tags) -> Optio
         Some(old) => { old.return_body_fields(slot); new_record() }
         None => new_record(),
     };
-    if owner.accessor() != Some(accessor) || epoch.load(Ordering::Acquire) != entry_epoch { return None; }
-    let result = action(&mut record);
+    let result = if owner.accessor() == Some(accessor) && epoch.load(Ordering::Acquire) == entry_epoch {
+        action(&mut record)
+    } else { record.hidden &= 0x7f; None };
     if let Some(mut held) = body.held.try_lock() {
         *held = (record.hidden != 0 || record.flags.iter().any(Option::is_some)).then_some(record);
     }
@@ -150,6 +151,8 @@ pub(super) unsafe fn set(owner: FrameOwner, index: usize, flag: i32, shown: bool
 
 pub(super) unsafe fn body_step(owner: FrameOwner, base: usize, hidden: bool, flags: [i32; 2]) -> Option<()> {
     with_record(owner, |record| {
+        // with_record just qualified the live frame, accessor, object and entry epoch; no intervening native call.
+        record.shield(hidden);
         super::HIDDEN.post(&scene::PRACTICE, owner.session, u8::from(hidden));
         for (i, (name, offset, hid, vis)) in super::NATIVES.into_iter().enumerate() {
             let [a, b] = if hidden { hid } else { vis };
@@ -159,8 +162,6 @@ pub(super) unsafe fn body_step(owner: FrameOwner, base: usize, hidden: bool, fla
                 if hidden { record.hidden |= 1 << i; } else { record.hidden &= !(1 << i); }
             }
         }
-        if owner.accessor() == Some(record.accessor) && record.same_body(owner.body_slot()?) { record.shield(hidden); }
-        else { record.hidden &= 0x7f; return None; }
         for (index, flag) in flags.into_iter().enumerate() {
             if flag != UNRESOLVED { set_flag(record, owner, index, flag, !hidden)?; }
         }
