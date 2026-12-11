@@ -144,6 +144,9 @@ pub(crate) const WRITE_LIMIT: usize = 128;
 pub(crate) const POST_SIM_HITS: usize = 24;
 
 #[cfg(any(test, target_os = "switch"))]
+use super::hit_streak::ArticleMotion;
+
+#[cfg(any(test, target_os = "switch"))]
 impl TraceHit {
     pub(crate) const EMPTY: Self = Self {
         key: TraceKey { kind: 0, motion: 0, slot: 0, part: 0, line: 0, ordinal: 0 },
@@ -167,7 +170,7 @@ pub(crate) struct PostSimStamp {
 /// The game thread owns publication and consumption. Reserve once during install.
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) struct PostSimFrame {
-    stamp: Option<PostSimStamp>,
+    stamp: Option<(PostSimStamp, Option<ArticleMotion>)>,
     complete: bool,
     hits: Vec<TraceHit>,
 }
@@ -178,22 +181,22 @@ impl PostSimFrame {
         Self { stamp: None, complete: false, hits: Vec::with_capacity(POST_SIM_HITS) }
     }
 
-    pub(crate) fn publish(&mut self, stamp: PostSimStamp, hits: &[TraceHit], complete: bool) {
+    pub(crate) fn publish(&mut self, stamp: PostSimStamp, hits: &[TraceHit], complete: bool, ruled: Option<ArticleMotion>) {
         let n = hits.len().min(POST_SIM_HITS);
         self.hits.clear();
         self.hits.extend_from_slice(&hits[..n]);
-        self.stamp = Some(stamp);
+        self.stamp = Some((stamp, ruled));
         self.complete = complete && n == hits.len();
     }
 
-    pub(crate) fn take(&mut self, now: PostSimStamp, out: &mut [TraceHit]) -> Option<(usize, bool)> {
-        let stamp = self.stamp.take()?;
+    pub(crate) fn take(&mut self, now: PostSimStamp, out: &mut [TraceHit]) -> Option<(usize, bool, Option<ArticleMotion>)> {
+        let (stamp, ruled) = self.stamp.take()?;
         if stamp.source != now.source || stamp.attempt != now.attempt || now.tick.wrapping_sub(stamp.tick) != 1 {
             return None;
         }
         let n = out.len().min(self.hits.len());
         out[..n].copy_from_slice(&self.hits[..n]);
-        Some((n, self.complete && n == self.hits.len()))
+        Some((n, self.complete && n == self.hits.len(), ruled))
     }
 }
 
@@ -589,8 +592,8 @@ mod tests {
         let mut out = [TraceHit::EMPTY; 2];
         let stamp = PostSimStamp { source, attempt: 7, tick: u32::MAX };
         let next = PostSimStamp { tick: 0, ..stamp };
-        frame.publish(stamp, &[hit], true);
-        assert_eq!(frame.take(next, &mut out), Some((1, true)));
+        frame.publish(stamp, &[hit], true, None);
+        assert_eq!(frame.take(next, &mut out), Some((1, true, None)));
         assert_eq!(out[0].object, hit.object);
         assert_eq!(out[0].key, hit.key);
         assert_eq!((out[0].motion_frame, out[0].rehit, out[0].stopped), (2.0, 3, true));
@@ -611,19 +614,19 @@ mod tests {
             PostSimStamp { tick: 22, ..next },
             stamp,
         ] {
-            frame.publish(stamp, &[], true);
+            frame.publish(stamp, &[], true, None);
             assert_eq!(frame.take(wrong, &mut []), None);
             assert_eq!(frame.take(next, &mut []), None);
         }
-        frame.publish(stamp, &[], false);
-        assert_eq!(frame.take(next, &mut []), Some((0, false)));
-        frame.publish(stamp, &[], true);
-        assert_eq!(frame.take(next, &mut []), Some((0, true)));
-        frame.publish(stamp, &[TraceHit::EMPTY], true);
-        assert_eq!(frame.take(next, &mut []), Some((0, false)));
-        frame.publish(stamp, &[TraceHit::EMPTY; POST_SIM_HITS + 1], true);
+        frame.publish(stamp, &[], false, None);
+        assert_eq!(frame.take(next, &mut []), Some((0, false, None)));
+        frame.publish(stamp, &[], true, None);
+        assert_eq!(frame.take(next, &mut []), Some((0, true, None)));
+        frame.publish(stamp, &[TraceHit::EMPTY], true, None);
+        assert_eq!(frame.take(next, &mut []), Some((0, false, None)));
+        frame.publish(stamp, &[TraceHit::EMPTY; POST_SIM_HITS + 1], true, None);
         let mut out = [TraceHit::EMPTY; POST_SIM_HITS];
-        assert_eq!(frame.take(next, &mut out), Some((POST_SIM_HITS, false)));
+        assert_eq!(frame.take(next, &mut out), Some((POST_SIM_HITS, false, None)));
     }
 
     #[test]

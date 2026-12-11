@@ -111,16 +111,24 @@ pub const AREA_WIND_RAD_ARG9_OFFSET: usize = 0x22a_8f30;
 /// End of the native battle-object simulation phases, after the model callbacks.
 pub const OVERLAY_PROCESS_END_OFFSET: usize = 0x3a_de50;
 
-/// Hook rows in the guard table order.
-pub const HOOK_ROWS: [&str; 9] =
-    ["hitbox_attack", "hitbox_catch", "hitbox_set_rebound", "hitbox_area_wind", "hitbox_area_wind_arg10", "hitbox_area_wind_rad", "hitbox_area_wind_rad_arg9", "spacing_hit_handler", "overlay_process_end"];
+/// Potential writes in guard table order, including the separately admitted Eggs observer on a reader row.
+pub const HOOK_ROWS: [&str; 10] =
+    ["hitbox_attack", "hitbox_catch", "hitbox_set_rebound", "damage_record_dealt", "hitbox_area_wind", "hitbox_area_wind_arg10", "hitbox_area_wind_rad", "hitbox_area_wind_rad_arg9", "spacing_hit_handler", "overlay_process_end"];
 pub const SPACING_HIT_HANDLER_OFFSET: usize = 0x402_d14;
 
 pub static SITES: [Site; 47] = include!(concat!(env!("OUT_DIR"), "/tables/sites_hitbox.SITES.rs"));
 
+/// Event 8 observes the +4 accumulator; Input Display relies on the +8 sum in the same window.
+/// Only the writer needs all 64 bytes stock and the actor accessor outside the Hitbox/Lockon closures.
+pub fn helper_observer(lockon: bool, found: &[GuardOutcome; SITES.len()], granted: impl Fn(usize) -> bool) -> bool {
+    lockon && granted(super::sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET)
+        && SITES.iter().zip(found).any(|(s, g)| s.offset == DAMAGE_DEALT_OFFSET && *g == GuardOutcome::Stock)
+}
+
 /// Report each hook's actual installer outcome in the shared table.
-pub fn reported_write(site: &Site, guard: GuardOutcome, visualizer: bool, spacing: bool) -> Written {
-    let installed = if site.name == "spacing_hit_handler" { spacing } else { visualizer };
+pub fn reported_write(site: &Site, guard: GuardOutcome, visualizer: bool, spacing: bool, helper: bool) -> Written {
+    if site.offset == DAMAGE_DEALT_OFFSET { return if helper { Written::Near } else { Written::Skipped }; }
+    let installed = if site.offset == SPACING_HIT_HANDLER_OFFSET { spacing } else { visualizer };
     match (installed, site.kind) {
         (true, SeamKind::Hook { form: HookForm::Inline, .. }) => Written::Near,
         (true, SeamKind::Hook { form: HookForm::Replace, .. }) => Written::Far,

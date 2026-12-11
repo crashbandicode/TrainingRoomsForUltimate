@@ -3754,3 +3754,43 @@ ceiling = 251304
 date = "2026-12-10"
 reason = "Form relative offsets at both ends; use ordinary inclusive contact without an error allowance. Measured -10 normalized product vs d1554c7bd; +166 product and +22 counted test vs 9bb5d75eb."
 approved_by = "tr-primary-4, 2026-12-10 17:30:20Z and 18:10:02Z (exact count only, subject to delta review PASS)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 251393
+date = "2026-12-11"
+reason = "One accepted Eggs disc per fighter move or article lifetime. Reuse the Streak records; filter spent candidates before grading. Measured +89 vs 97be6c782 (+87 at 6115a9598, +2 to qualify the reset-time getter)."
+approved_by = "tr-primary-4, 2026-12-11 13:13:22Z (exact normalized count, subject to reuse review)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 251773
+date = "2026-12-11"
+reason = "One-hit successor: role-bound fighter records, one positive-damage helper receipt, and spending inside ordinary and ruled selection. Measured +380 normalized lines vs 174c69044."
+approved_by = "tr-primary-4, 2026-12-11 14:38:52Z (exact final count; full-fix ruling, subject to independent review)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 251959
+date = "2026-12-11"
+reason = "Eggs contact-time move allowance; partner receipt before expiry, one-pass busy fallback and independent reader/observer guards. Measured normalized total."
+approved_by = "tr-primary-4, 2026-12-11 15:26:13Z (final measured ceiling, subject to review)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 252115
+date = "2026-12-11"
+reason = "Eggs delayed article identity, eligible helper arming, bound partner poll and retirement fence. Measured normalized total."
+approved_by = "tr-primary-4, 2026-12-11 16:19:51Z; exact measured ceiling per 15:26:13Z"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 252174
+date = "2026-12-11"
+reason = "Preserve the ruled article's sampled move during normal HUD contention; measured normalized total."
+approved_by = "tr-primary-4, 2026-12-11 16:51:38Z and 16:52:33Z"

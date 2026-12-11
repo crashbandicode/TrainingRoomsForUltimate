@@ -155,6 +155,7 @@ const BOUNDARIES: &[Boundary] = &[
     // The native hurt-shape read is optional; boot sets its flag only when every grader row passed.
     Boundary { function: "input_display::grade_native_hit", owner: Some(Feature::InputDisplay), gate: Gate::Flag("GRADER_LIVE") },
     Boundary { function: "hitbox::egg_native_hit", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
+    Boundary { function: "hitbox::helper_transaction", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "hitbox::optional_actor_accessor", owner: None, gate: Gate::Flag("granted") },
     Boundary { function: "input_display::attacker_owner", owner: Some(Feature::Hitbox), gate: Gate::Flag("OWNER_ON") },
     // Animation reads are optional for capture and its callers.
@@ -167,7 +168,7 @@ const BOUNDARIES: &[Boundary] = &[
     // camera unit's `change_active_camera` row, so it stands behind its flag (boot sets it from that unit's closure) and a rejected
     // row turns off only this camera, never the hitbox visualizer or Eggs-ercise that the pass belongs to.
     Boundary { function: "lockon::update_practice_items", owner: Some(Feature::Lockon), gate: Gate::Flag("USABLE") },
-    Boundary { function: "lockon::hit", owner: Some(Feature::Lockon), gate: Gate::Flag("USABLE") },
+    Boundary { function: "lockon::poll_hit", owner: Some(Feature::Lockon), gate: Gate::Flag("USABLE") },
     // Mash's native-touching call-ins share the final boot admission, independent of CPU Defence.
     Boundary { function: "mashout::frame", owner: Some(Feature::Mashout), gate: Gate::Flag("READY") },
     Boundary { function: "mashout::seed_token", owner: Some(Feature::Mashout), gate: Gate::Flag("READY") },
@@ -206,6 +207,7 @@ const EXTRA_ENTRIES: &[(&str, Feature)] = &[
 /// units is listed by function).
 fn unit_of_hook(f: &Func) -> Option<Feature> {
     let by_function = match f.key().as_str() {
+        "lockon::egg_damage_add" => Some(Feature::Hitbox),
         "cpu::cpu_sdi_hook" | "cpu::cpu_stick_x_hook" | "cpu::cpu_stick_y_hook" | "cpu::cpu_clatter_start_hook" => Some(Feature::CpuDefence),
         "cpu::cpu_transition_term_hook" => Some(Feature::CpuLedge),
         "cpu::cpu_motion_change_hook" | "cpu::cpu_quake_pos_hook" => Some(Feature::CpuTech),
@@ -673,7 +675,11 @@ fn a_poisoned_row_disables_every_entry_point_that_can_reach_it_and_no_installed_
             }
             // The entry's own hook row is the unit's own row.
             if hook_offsets[index].is_some_and(|o| capabilities::all_sites().any(|r| r.offset == o && poisoned_names.contains(&r.name) && capabilities::unit_of_row(r) == unit)) {
-                assert!(unit_blocked(unit), "{}: its own row {} is rejected", f.key(), poisoned.name);
+                if f.key() == "lockon::egg_damage_add" {
+                    let guards = model::sites_hitbox::SITES.map(|s| if usable(&s) { model::guard::GuardOutcome::Stock }
+                        else { model::guard::GuardOutcome::Foreign { first_diff: 0 } });
+                    assert!(!model::sites_hitbox::helper_observer(true, &guards, |offset| granted.allows(offset)));
+                } else { assert!(unit_blocked(unit), "{}: its own row {} is rejected", f.key(), poisoned.name); }
             }
             if !unit_blocked(unit) {
                 // Installed: every native its hard reach can call is granted.

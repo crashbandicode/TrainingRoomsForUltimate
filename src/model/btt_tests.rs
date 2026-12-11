@@ -1987,6 +1987,16 @@ fn countdown(btt: &mut Btt) {
     assert_eq!(btt.phase(), Phase::Ready);
 }
 
+#[test]
+fn one_swing_still_breaks_two_btt_targets() {
+    let mut s = ready_with_three();
+    s.tap(&[A]);
+    let tilt = Hit([-20.,15.,0.], [0.,15.,0.], 1., 9.);
+    assert_eq!(pass(&mut s.btt, &[tilt]), [[-20.,15.], [0.,15.]]);
+    assert_eq!(s.btt.practice_fields().score, Some(2));
+    assert_eq!(s.btt.phase(), Phase::Running);
+}
+
 /// A whole run of three targets in `frames` game frames: the first input, then the targets on the last three passes.
 fn run_three(s: &mut Sim, frames: u32) {
     s.tap(&[A]);
@@ -3036,6 +3046,28 @@ fn projectile_breaks_stops_at_first_when_boolean() {
     let no_articles = |_, _| 0;
     assert_eq!(projectile_breaks(Search::First, eggs::ANY, false, [22.0, 15.0], pool, no_articles, read), Some(first));
     assert_eq!(projectile_breaks(Search::Deepest, eggs::ANY, false, [22.0, 15.0], pool, no_articles, read), Some(greatest));
+}
+
+#[test]
+fn projectile_contact_keeps_native_identity_and_order() {
+    let pooled = usize::try_from(0x71_0001_0000u64).unwrap_or(0x1_0000);
+    let instance = pooled + 8;
+    let spot = [22.0, 15.0];
+    let hit = Hit([20.0, 15.0, 0.0], [24.0, 15.0, 0.0], 1.0, 1.0);
+    let depth = eggs::depth(&hit, spot).unwrap();
+    for search in [Search::First, Search::Deepest] {
+        let mut visited = Vec::new();
+        let get = |k, n| {
+            assert_eq!(search, Search::Deepest, "First must stop before instance discovery");
+            if (k, n) == (0, 0) { instance } else { 0 }
+        };
+        let winner = projectile_contact(search, eggs::ANY, false, spot, [pooled], get, |article| {
+            visited.push(article);
+            Some(([hit; crate::model::hitbox::SLOTS as usize], 1))
+        });
+        assert_eq!(winner, Some((pooled, depth)), "an equal-depth instance must not replace the pool winner");
+        assert_eq!(visited.as_slice(), &[pooled, instance][..if search == Search::First { 1 } else { 2 }]);
+    }
 }
 
 fn projectile_grade_needs_owner() {

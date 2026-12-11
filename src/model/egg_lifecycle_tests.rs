@@ -4,8 +4,13 @@ use super::*;
 const VIEW: View = View([14.0; 2], [0.0, -250.0], [-100.0, 100.0], Some([-60.0, 90.0]));
 
 fn target(seconds: u8) -> Run {
+    deadline(seconds, false)
+}
+
+fn deadline(seconds: u8, progress: bool) -> Run {
     let mut run = Run::IDLE;
     run.start([FREE, ANY, NORMAL, DISC, IN_VIEW], 7);
+    run.track_progress(progress);
     run.configure(0, seconds);
     for _ in 0..=SETTLE {
         run.look(true, || Some(VIEW));
@@ -37,6 +42,117 @@ fn expiry_uses_active_ticks_and_rolls_a_new_target() {
     assert_eq!((run.event(), run.score), (TargetEvent::Miss, 0));
     assert_ne!(run.target_id(), original);
     assert!(run.egg_at().is_some());
+}
+
+#[test]
+fn partner_helper_at_expiry() {
+    use crate::model::{egg_progress as p, hitbox::FighterGenerations, hit_streak::{Motion, PositiveDamage, Streak}};
+    let (popo, nana) = (5u32, 0x10005u32);
+    let motion = Motion { kind: 7, status: 4, frame: 8. };
+    let key = |serial| (19u64 << 32) | u64::from(serial);
+    for receipt in [true, false] {
+        let mut run = deadline(1, true);
+        let original = run.target_id();
+        let mut streak = Streak::EMPTY;
+        streak.restart(true);
+        let lives = FighterGenerations::new();
+        let p1 = streak.begin_disc(false, lives.stamp(popo).unwrap().bits(), 2, motion, true);
+        let p2 = streak.begin_disc(true, lives.stamp(nana).unwrap().bits(), 2, motion, true);
+        for _ in 0..59 {
+            assert!(run.keeper(popo as usize));
+            run.step(true, 0., &[], false, 0);
+        }
+        assert_eq!((run.age, run.target_id()), (59,original));
+        // Nana's last pass, then the transaction, then the keeper. No surviving geometry in either history.
+        assert!(!run.keeper(nana as usize));
+        run.step(false, 0., &[], false, 0);
+        if receipt { streak.helper_damage(key(original), p2, nana, PositiveDamage::checked(0., 4.).unwrap()); }
+        for (fighter, body) in [(popo,p1), (nana,p2)] {
+            let tick = run.keeper(fighter as usize);
+            assert_eq!(tick, fighter == popo);
+            streak.begin_disc(!tick, lives.stamp(fighter).unwrap().bits(), 2, motion, true);
+            let pass = Pass { tick, y: 0., hits: &[], air: false, kind: 0 };
+            let mut issuer = None;
+            run.pass_contact(pass, |serial, _| {
+                streak.validate_helper(key(serial), &lives);
+                let h = streak.read_helper(true, key(serial), |_| unreachable!());
+                let (w, melee, depth) = streak.plain_disc(body, || None, h, false, |_| None)?;
+                issuer = Some(w);
+                Some((melee, depth))
+            }, &|_,_,_,_| false);
+            streak.finish_disc(key(run.target_id()), run.event(), issuer);
+            if tick {
+                assert_eq!(run.event(), if receipt { TargetEvent::Hit } else { TargetEvent::Miss });
+                let completed = run.take_completed().unwrap();
+                assert_eq!(completed.serial, original);
+                let row = p::TargetRow::completed(completed, p::Rule::Any, 0, None, true).unwrap();
+                assert!(!row.incomplete);
+                assert_eq!(row.sample(), p::Sample { frames: if receipt {59} else {60}, expired: !receipt, wrong: 0 });
+            } else {
+                assert_eq!(run.event(), TargetEvent::None);
+                assert!(run.take_completed().is_none());
+            }
+            let score = u32::from(receipt);
+            assert_eq!((run.score, streak.counts(), run.target_id()), (score,(score,score),original+1));
+            assert!(streak.egg_available(p1));
+            assert_eq!(streak.egg_available(p2), !receipt);
+            streak.end_disc(body, |_| false);
+        }
+    }
+}
+
+#[test]
+fn refused_accessor_polls_the_bound_partner() {
+    use crate::model::{capabilities::Granted, guard::GuardOutcome::Stock, hit_streak::{Motion,Streak}, hitbox::FighterGenerations, sites_hitbox};
+    let grants = Granted::from_usable(&|s| s.name != "state_object_module_accessor");
+    let observing = sites_hitbox::helper_observer(true,&[Stock; sites_hitbox::SITES.len()],|off| grants.allows(off));
+    assert!(!observing);
+    let lives = FighterGenerations::new(); let (popo,nana)=(5u32,0x10005u32);
+    for reinit in [false,true] {
+        let mut run = deadline(1,true); let mut streak = Streak::EMPTY;
+        let p = streak.begin_disc(false,lives.stamp(popo).unwrap().bits(),2,Motion {status:0,kind:1,frame:4.},false);
+        let n = streak.begin_disc(true,lives.stamp(nana).unwrap().bits(),2,Motion {status:ATTACK_AIR,kind:3,frame:8.},true);
+        for _ in 0..59 { assert!(run.keeper(popo as usize)); run.step(true,0.,&[],false,0); }
+        if reinit { lives.retire(nana); }
+        assert!(streak.bound_egg_body(lives.stamp(nana).unwrap(),3).is_none());
+        assert!(streak.bound_egg_body(lives.stamp(0x20005).unwrap(),2).is_none());
+        run.pass_contact(Pass {tick:true,y:0.,hits:&[],air:false,kind:0}, |serial,_| {
+            let helper = streak.read_helper(observing,u64::from(serial),|streak| {
+                let (slot,air) = streak.bound_egg_body(lives.stamp(nana)?,2)?;
+                assert!(air); Some((slot,nana))
+            });
+            let (_,melee,depth) = streak.plain_disc(p,|| None,helper,false,|_| None)?; Some((melee,depth))
+        },&|_,_,_,_| false);
+        assert_eq!(run.score,u32::from(!reinit));assert!(streak.egg_available(p));assert_eq!(streak.egg_available(n),reinit);
+        let row=run.take_completed().unwrap();assert_eq!(row.expired,reinit);
+    }
+}
+
+#[test]
+fn three_shots_share_the_contact_move() {
+    use crate::model::hit_streak::{Motion, PositiveDamage, Streak};
+    for enabled in [true,false] {
+        let mut game = deadline(0, true);
+        let mut streak = Streak::EMPTY;
+        streak.restart(enabled);
+        let id = 0x1005_0000;
+        // Two impacts reuse the rehearsal ID five ticks apart; a sibling and a late shot follow.
+        for (f, article, score, broke) in [(7.,id,1,true),(12.,id,1,false),(17.,id+1,1,false),(0.,id,2,true)] {
+            let body = streak.begin_disc(false, 5, 0, Motion { status: if f==0. {0} else {6}, kind: if f==0. {0} else {3}, frame:f }, false);
+            let key = u64::from(game.target_id());
+            streak.helper_damage(key, body, article, PositiveDamage::checked(0., 3.).unwrap());
+            let h = streak.read_helper(true, key, |_| unreachable!());
+            let mut issuer = None;
+            game.pass_contact(Pass {tick:true,y:0.,hits:&[],air:false,kind:0}, |_,_| {
+                let (win, melee, grade) = streak.plain_disc(body, || None, h, false, |_| None)?;
+                issuer=Some(win);
+                Some((melee,grade))
+            }, &|_,_,_,_| false);
+            streak.finish_disc(game.target_id().into(),game.event(),issuer);
+            assert_eq!((game.score,game.take_completed().is_some(),streak.counts()), (score,broke,(0,0)));
+            streak.end_disc(body, |_| false); // even losing article visibility cannot renew a move
+        }
+    }
 }
 
 #[test]
@@ -102,6 +218,33 @@ fn offstage_contact_waits_for_an_excursion_then_a_return() {
     run.observe_recovery(Recovery::Returned);
     run.step(true, 0.0, &[], false, 0);
     assert_eq!((run.event(), run.score), (TargetEvent::Recovered, 1));
+}
+
+#[test]
+fn lost_at_first_contact() {
+    use crate::model::hit_streak::{Motion, Streak};
+    let mut run = target(0);
+    run.track_progress(true);
+    run.area = Some(OFF_STAGE);
+    run.observe_recovery(Recovery::Lost);
+    let mut streak = Streak::EMPTY;
+    let index = streak.begin_disc(false, 5, 0, Motion { status: 5, kind: 8, frame: 7. }, true);
+    let article = 0x1000_0003;
+    for expected in [TargetEvent::Miss, TargetEvent::None] {
+        let pass = Pass { tick: true, y: 0., hits: &[], air: false, kind: 0 };
+        run.pass_contact(pass, |_, at| {
+            let contact = streak.plain_disc(index, || None, None, false, |_| {
+                let mut best = None;
+                let xyz = [at[0],at[1],0.];
+                crate::model::btt::Search::First.consider(&mut best, article, &[Hit(xyz,xyz,1.,12.)], at, ANY, false);
+                best
+            });
+            contact.map(|(_,melee,grade)| (melee,grade))
+        }, &|_,_,_,_| false);
+        assert_eq!((run.event(),run.score,run.recovering()), (expected,0,false));
+        assert!(!streak.egg_available(index));
+    }
+    assert!(run.egg_at().is_some());
 }
 
 #[test]

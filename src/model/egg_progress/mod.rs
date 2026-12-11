@@ -106,6 +106,16 @@ impl Sample {
 pub struct TargetRow { frames: u32, wrong: u32, choice: u32, pub cell: u8, expired: bool, pub incomplete: bool }
 
 impl TargetRow {
+    pub fn completed(event: super::eggs::ProgressTarget, rule: Rule, choices: usize, grade: Option<Grade>, local: bool) -> Option<Self> {
+        (event.expired || local).then(|| {
+            let g = grade.filter(|g| g.serial == event.serial);
+            let hit = attribution(rule, choices, g.and_then(|g| g.requested), g.and_then(|g| g.winner));
+            let mut row = Self::new(event.cell, hit, Sample { frames: event.frames, expired: event.expired, wrong: g.map_or(0, |g| g.wrong) });
+            row.incomplete = event.incomplete || rule != Rule::Any && g.is_none();
+            row
+        })
+    }
+
     pub fn new(cell: u8, hit: HitIndex, sample: Sample) -> Self {
         let choice = match hit { HitIndex::Any => u32::MAX, HitIndex::Unassigned => u32::MAX - 1, HitIndex::Choice(i) => i };
         Self { cell, choice, frames: sample.frames, wrong: sample.wrong, expired: sample.expired, incomplete: false }

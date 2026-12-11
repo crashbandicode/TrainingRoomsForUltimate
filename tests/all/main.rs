@@ -46,6 +46,8 @@ mod test_table;
 mod build_tag;
 #[path = "../capabilities.rs"]
 mod capabilities;
+#[path = "../egg_observation.rs"]
+mod egg_observation;
 #[path = "../capture_completion.rs"]
 mod capture_completion;
 #[path = "../carried_diag_ring.rs"]

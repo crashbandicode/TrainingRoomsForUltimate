@@ -495,6 +495,14 @@ impl ScoringFrame {
         }
     }
 
+    pub fn egg_candidate(&mut self, attempt: &Attempt, rules: &CoursePrecision, hit: TraceHit, breaks_on: (u8, bool),
+        sample: (Option<eggs::Disc>, bool), allowance: Option<super::hit_streak::RuledMoves>) {
+        let (disc, trail) = sample;
+        let target = disc.filter(|_| allowance.and_then(|m| m.serial(hit.object)).is_some())
+            .map(|disc| (0, ContactTarget::practice(disc, trail)));
+        self.candidate(attempt, rules, hit, breaks_on, target, |_, _, _| {});
+    }
+
     /// Projectiles Off with no key restriction: each native damage event
     /// supplies its own issuer and slot, including an entry-0 partner fighter.
     pub fn native_body_contact(

@@ -1,5 +1,5 @@
 //! The per-run hand-off. Only menu/INI workers own paths, JSON, label replacement and allocation.
-use crate::model::{egg_progress::{self as model, adaptive::Book, files, save::SaveIssue, sessions::{self, Begin, Labels, Play, Start}, Rule, Sample, TargetRow, View, CELLS},
+use crate::model::{egg_progress::{self as model, adaptive::Book, files, save::SaveIssue, sessions::{self, Begin, Labels, Play, Start}, Rule, TargetRow, View, CELLS},
     eggs::{ProgressTarget, Run, TargetDriver}, notify::DEFAULT_COLOR, storage::ROOT};
 use crate::runtime::scene::{self, Session};
 use super::{hitbox_choice::EggRules, target_precision::PrecisionRun};
@@ -119,14 +119,7 @@ impl Capture {
     fn record(&mut self, event: ProgressTarget, grade: Option<Grade>, fighter: Option<i32>, local: bool) {
         let Some(s) = self.play.current() else { return; };
         let Some(fighter) = fighter.filter(|&kind| kind == s.fighter) else { return; };
-        let row = (event.expired || local).then(|| {
-            let g = grade.filter(|g| g.serial == event.serial);
-            let hit = model::attribution(s.rule, self.prepared.as_ref().map_or(0, |p| p.labels.rules.required_hits().len()),
-                g.and_then(|g| g.requested), g.and_then(|g| g.winner));
-            let mut row = TargetRow::new(event.cell, hit, Sample { frames: event.frames, expired: event.expired, wrong: g.map_or(0, |g| g.wrong) });
-            row.incomplete = event.incomplete || s.rule != Rule::Any && g.is_none();
-            row
-        });
+        let row = TargetRow::completed(event, s.rule, self.prepared.as_ref().map_or(0, |p| p.labels.rules.required_hits().len()), grade, local);
         if Play::target(&mut self.play, scene::PRACTICE.current(), fighter, row) { note(s.owner, "Long run: saving the first 4096 targets"); }
     }
 }

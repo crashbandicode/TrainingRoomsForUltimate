@@ -316,6 +316,8 @@ fn run_inner() {
     crate::runtime::features::btt_projectiles::set_ready(btt_projectiles_on);
     let lockon_on = hitbox_on && capabilities::unit_usable(Feature::Lockon, &usable);
     crate::runtime::features::lockon::set_usable(lockon_on);
+    let helper_observer = sites_hitbox::helper_observer(lockon_on, &hb_found, game::granted);
+    crate::runtime::features::lockon::install_observer(helper_observer);
     // Package 6: the roster cycle (hot swap, preload, Kirby hats, items), the Mii files and the waiting-room practice engine. The cycle
     // starts only when every game function its code calls through `smash::` passed its guard (`roster::CALLED_ROWS`); each of its
     // files then checks its own seam rows and installs nothing when they are refused (the seam fields of the install line say which).
@@ -443,7 +445,7 @@ fn run_inner() {
         .collect();
     reports.extend(ui::reports(&ui_install));
     reports.extend(p1::reports(&found6, &written6));
-    reports.extend(hitbox::reports(&hb_found, hitbox_on, spacing_installed));
+    reports.extend(hitbox::reports(&hb_found, hitbox_on, spacing_installed, helper_observer));
     reports.extend(lockon_sites.iter().zip(lockon_found).map(|(site, found)| SiteReport {
         site: site.name, found, written: if found.usable() { Written::Checked } else { Written::Skipped },
     }));

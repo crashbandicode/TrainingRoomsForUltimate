@@ -1527,7 +1527,7 @@ unsafe fn pass(actor: super::hitbox::CollisionFighter, facts: crate::model::scen
                 publish_path_input(&mode, false);
             }
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
-                super::btt_projectiles::sample(&mut mode.streak, actor, hits.iter().any(|h| h.3 > 0.0), true)
+                super::btt_projectiles::sample(&mut mode.streak, actor, hits.iter().any(|h| h.3 > 0.0), true, None)
             } else {
                 None
             };
@@ -1535,6 +1535,7 @@ unsafe fn pass(actor: super::hitbox::CollisionFighter, facts: crate::model::scen
             let (projectile_n, projectile_complete) = if mode.phase() == Phase::Running {
                 post_sim_attempt()
                     .and_then(|attempt| super::hitbox::take_btt_projectiles(at, attempt, &mut post_sim))
+                    .map(|(n, complete, _)| (n, complete))
                     // Missing evidence only completes a pass that excludes projectiles.
                     .unwrap_or((0, !projectiles()))
             } else {

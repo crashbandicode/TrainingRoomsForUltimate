@@ -85,6 +85,11 @@ fn main() {
         let draw = hitbox.split_once("unsafe fn draw_orbs_at(").unwrap().1.split_once("use crate::runtime::ui::{pane, tick};").unwrap().1.split_once("let board = match").unwrap().0;
         let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
         std::fs::write(out.join("egg_draw_prefix.rs"), format!("{{ fn overlay_layout_scene({scene}\n}}\n{draw} let _ = (&mut late, drill); Ok(()) }}")).unwrap();
+        // Host contention control: the layout mutex, batch slot, sampler and publisher are the runtime's.
+        let section = |start: &str, end: &str| { let tail = &hitbox[hitbox.find(start).unwrap()..]; tail.split_once(end).unwrap().0 };
+        let parts = [section("struct EggState {", "/// The menu reads"), section("static BTT_PROJECTILES:", "static TRACE_EPOCH:"),
+            section("unsafe fn publish_btt_projectiles(", "unsafe fn trace_write("), section("unsafe fn sample_ruled_articles(", "/// One guarded P1 height")];
+        std::fs::write(out.join("egg_article_publication.rs"), parts.join("\n")).unwrap();
     }
 }
 

@@ -18,9 +18,10 @@ use super::sites_pkg3::STATE_SITES;
 use super::sites_ui::UI_SITES;
 use super::{sites_pkg4, sites_pkg6, sites_u4, sites_u4b};
 
-/// Whether a row is a site this plugin writes in code: a compared hook row inside `main`'s `.text`.
+/// Potential code writes, including the optional stock-only observer on the damage reader's row.
 pub const fn writes_code(site: &Site) -> bool {
-    matches!(site.kind, SeamKind::Hook { .. }) && site.compared() && matches!(super::guard::region_of(site.offset), Some(super::guard::MainRegion::Text))
+    (matches!(site.kind, SeamKind::Hook { .. }) || site.offset == super::sites_hitbox::DAMAGE_DEALT_OFFSET)
+        && site.compared() && matches!(super::guard::region_of(site.offset), Some(super::guard::MainRegion::Text))
 }
 
 const fn writing(rows: &[Site]) -> usize {
@@ -91,6 +92,7 @@ pub const fn unit_of(feature: Feature) -> Feature {
 
 fn optional_row(site: &Site) -> bool {
     site.offset == super::sites_pkg3::STATE_LUCARIO_DAMAGE_TABLE_OFFSET
+        || site.offset == super::sites_hitbox::DAMAGE_DEALT_OFFSET
         || site.offset == super::sites_pkg3::STATE_READ_DAMAGE_LOCK_2ND_OFFSET
         || site.offset == super::sites_pkg3::STATE_SET_DAMAGE_LOCK_2ND_OFFSET
         || super::sites_hitbox::GRADER_ROWS.iter().any(|(name, _)| *name == site.name)
@@ -134,7 +136,7 @@ pub fn call_name(offset: usize) -> Option<&'static str> {
 /// function.
 pub static CROSS_NEEDS: [(Feature, &[&str]); 17] = [
     (Feature::ResetHub, &["fighter_manager_get_entry"]),
-    (Feature::Lockon, &["attack_data", "damage_of", "damage_record_dealt", "damage_record_hit_ids", "damage_record_layout", "fighter_manager_get_entry", "state_work_off_flag"]),
+    (Feature::Lockon, &["attack_data", "damage_of", "damage_record_hit_ids", "damage_record_layout", "fighter_manager_get_entry", "state_work_off_flag"]),
     (Feature::BttProjectiles, &["article_get_from_no", "attack_data", "attack_is_attack", "orb_joint_position", "state_article_object_id", "state_object_is_active", "state_object_module_accessor"]),
     (Feature::CpuCommon, &["transition_term_hook", "work_set_float"]),
     (Feature::CpuCore, &["fighter_information", "is_operation_cpu"]),

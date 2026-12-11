@@ -326,7 +326,14 @@ fn spots_wanted() -> bool {
 /// # Safety
 /// `accessor` is a live fighter or Sandbag accessor, on the game thread.
 pub(super) unsafe fn struck(accessor: usize) -> Option<(u32, u8, f32)> {
-    use crate::model::sites_hitbox::{damage_record as r, DAMAGE_DEALT_OFFSET, DAMAGE_HIT_IDS_OFFSET, DAMAGE_RECORD_OFFSET};
+    use crate::model::sites_hitbox::{damage_record as r, DAMAGE_DEALT_OFFSET};
+    let (source, slot, record) = struck_record(accessor)?;
+    let dealt = if crate::runtime::game::granted(DAMAGE_DEALT_OFFSET) { ((record + r::DEALT) as *const f32).read() } else { 0.0 };
+    Some((source, slot, dealt))
+}
+
+pub(super) unsafe fn struck_record(accessor: usize) -> Option<(u32, u8, usize)> {
+    use crate::model::sites_hitbox::{damage_record as r, DAMAGE_HIT_IDS_OFFSET, DAMAGE_RECORD_OFFSET};
     use crate::runtime::game::granted;
     if !granted(DAMAGE_RECORD_OFFSET) || !granted(DAMAGE_HIT_IDS_OFFSET) {
         return None;
@@ -334,8 +341,7 @@ pub(super) unsafe fn struck(accessor: usize) -> Option<(u32, u8, f32)> {
     let pointer = |p: usize| p >= 0x1000 && p & 7 == 0 && p >> 47 == 0;
     let module = Some(((accessor + r::MODULE) as *const usize).read()).filter(|&p| pointer(p))?;
     let record = Some(((module + r::RECORDS) as *const usize).read()).filter(|&p| pointer(p))?;
-    let dealt = if granted(DAMAGE_DEALT_OFFSET) { ((record + r::DEALT) as *const f32).read() } else { 0.0 };
-    Some((((record + r::ATTACKER) as *const u32).read(), ((record + r::SLOT) as *const u8).read(), dealt))
+    Some((((record + r::ATTACKER) as *const u32).read(), ((record + r::SLOT) as *const u8).read(), record))
 }
 
 /// One fighter's frame (SPEC-input-06 §4); `spots`: read what the spot of a hit needs (`spots_wanted`).
