@@ -235,6 +235,31 @@ fn candidate_load_does_not_stamp_a_file_and_use_requires_the_accepted_binding() 
 }
 
 #[test]
+fn a_partner_does_not_sweep_against_a_frozen_moving_target() {
+    let mut mode = Btt::IDLE;
+    let layout = course(10, [0.; 2], vec![path(0, [100, 0])]);
+    let mut bank = CourseRuleBank::new();
+    let rule = bank.intern_layout(&layout).unwrap();
+    mode.enter(10);
+    mode.apply(hot_layout("moving", &layout, rule));
+    let (paths, sig, _) = bank.geometry(rule).unwrap();
+    mode.adopt_paths(rule, paths, sig);
+    mode.phase = Phase::Running;
+    mode.pass_indexed(true, |_, _| false); // initial anchor
+    let co_moving = eggs::Hit([7.5,0.,0.], [6.5,0.,0.], 2., 5.);
+    for (fighter, keeper) in [(10, true), (11, false)] {
+        assert_eq!(mode.keeper(fighter), keeper);
+        let previous = mode.previous_disc(0, keeper);
+        assert!(mode.previous_disc(1, keeper).is_some()); // stationary spare retains its partner sweep
+        assert_eq!(mode.pass_indexed(keeper, |slot, spot| {
+            if slot != 0 { return false; }
+            assert_eq!(spot, [1.,0.]);
+            eggs::Disc(spot, previous).depth(&co_moving, true).is_some()
+        }), 0);
+    }
+}
+
+#[test]
 fn busy_moving_course_fences_projectile_sampling_and_all_contacts() {
     let runtime = include_str!("../runtime/features/btt.rs");
     let (_, after) = runtime.split_once("unsafe fn score_attempt(").unwrap();

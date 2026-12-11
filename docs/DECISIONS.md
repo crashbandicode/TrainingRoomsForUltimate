@@ -2312,6 +2312,7 @@ Which licence for the six repos with no LICENSE file: smash-replay-to-mp4, insta
   - Each target keeps at least 16 units from Player 1's body.
   - It also keeps a spacing from the previous target: `MIN_GAP` where the floors are long, and a third of what is left beside Player 1 where they are not, so no target is ever pushed to a fixed side.
   - With no floor read, the run's ground is used.
+  - **Random placement update (2026-12-10):** the equal-floor ruling supersedes the length lottery above. Each usable connected floor gets one share; usable horizontal length weights points within it. Where there is room, one quarter of trials rest on the floor. Spacing and path fit still select the installed target.
 - **Camera:** unchanged; the player's own camera. (A Fixed camera during Eggs-ercise was tried and withdrawn, 15:40Z.)
 - **Articles:** in both games, P1-owned articles (projectiles, explosions, thrown items) break targets as `Breaks on`
   allows that hit (Any attack; Aerials while P1 is in an aerial; Hits of 12%+ by the article hit's damage). Break the
@@ -7039,3 +7040,11 @@ Adaptive changes the existing birth placement, not the selected geography. Its e
 > promote 0.5.7 to stable
 
 The operator booted the published v0.5.7 file on the Nintendo Switch. The same file, unchanged, is now the stable release, and the docs link to it. Known limits stay on its release page.
+
+## v0.5.8 is the stable release (operator, 2026-12-10)
+
+> just install it and I'll test to see if it's better
+
+> 0.5.8 works, release it
+
+The operator played the v0.5.8 build on the Nintendo Switch before it was published. The same file is the stable release, and the docs link to it. The between-frames contact was not shown in an Eden test; that limit stays on its release page.

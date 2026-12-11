@@ -84,6 +84,7 @@ mod eggs {
 // READER
 // JOINT
 // FIGHTER_PILLS
+// COLLISION_PLANNER
 // NESTED_PILL
 
 #[test]

@@ -266,7 +266,7 @@ impl Analysis {
             ("collision_attacks::active", "hitbox::active"), ("collision_attacks::data", "hitbox::data"),
             ("collision_attacks::read_u64", "hitbox::read_u64"), ("collision_attacks::read_f32", "hitbox::read_f32"),
         ] {
-            graph.dynamic.push(("hitbox::object_hits_for".to_owned(), checked.to_owned()));
+            graph.dynamic.push(("hitbox::object_hits_with".to_owned(), checked.to_owned()));
             graph.dynamic.push((checked.to_owned(), native.to_owned()));
         }
         // rc.14 spots: the frame strip reads each fighter's attack slots through the same reader (hitbox::powers).
@@ -460,7 +460,11 @@ fn print_cross_needs() {
 #[test]
 fn generic_collision_planner_calls_the_checked_reader_then_the_concrete_game_operation() {
     let a = Analysis::new();
-    let [planner] = a.graph.find("hitbox::object_hits_for")[..] else { panic!("collision planner"); };
+    let [planner] = a.graph.find("hitbox::object_hits_with")[..] else { panic!("collision planner"); };
+    for entry in ["hitbox::object_hits_for", "hitbox::p1_read"] {
+        let [i] = a.graph.find(entry)[..] else { panic!("collision reader {entry}"); };
+        assert!(a.graph.callees(i).contains(&planner), "{entry} bypasses checked planner");
+    }
     let body = &a.graph.funcs[planner].body;
     for contract in ["collision_attacks::CollisionReader { attacks: GameAttacks(at), live }",
         "hitbox::want_hitboxes(&mut reader,"] {

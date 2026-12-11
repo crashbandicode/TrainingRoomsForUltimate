@@ -1,5 +1,5 @@
 # Getting started
-For Smash Ultimate 13.0.5, use the [stable v0.5.7 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.7). Then try one change in Training.
+For Smash Ultimate 13.0.5, use the [stable v0.5.8 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.8). Then try one change in Training.
 
 ## Requirements
 

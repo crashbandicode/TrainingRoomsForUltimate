@@ -39,9 +39,9 @@ pub(super) struct PrecisionRun {
 }
 
 /// Current P1 body, then the matching preceding post-simulation projectile sample.
-pub(super) unsafe fn visit_candidates(at: usize, projectiles: &[TraceHit], mut visit: impl FnMut(TraceHit)) -> bool {
-    let complete = super::hitbox::visit_btt_body_hits(at, &mut visit);
-    projectiles.iter().copied().for_each(visit);
+pub(super) unsafe fn visit_candidates(at: usize, disc: bool, projectiles: &[TraceHit], mut visit: impl FnMut(TraceHit, bool)) -> bool {
+    let complete = super::hitbox::visit_btt_body_hits(at, disc, &mut visit);
+    projectiles.iter().copied().for_each(|hit| visit(hit, false));
     complete
 }
 
@@ -81,7 +81,7 @@ impl PrecisionRun {
 
     pub(super) unsafe fn egg_frame(
         &mut self, at: usize, rules: &CoursePrecision, breaks_on: (u8, bool),
-        position: Option<[f32; 2]>, projectiles: (&[TraceHit], bool),
+        position: Option<crate::model::eggs::Disc>, projectiles: (&[TraceHit], bool),
     ) {
         self.tick = self.tick.wrapping_add(1);
         // Native CPU contacts have already been submitted at the collision. For
@@ -90,8 +90,8 @@ impl PrecisionRun {
         if self.native_tick.is_some_and(|captured| sample.wrapping_sub(captured) > 1) {
             self.finish_egg_frame();
         }
-        let target = position.map(|at| (0, ContactTarget::Disc(at)));
-        let complete = rules.required_hits().is_empty() || visit_candidates(at, projectiles.0, |candidate| {
+        let complete = rules.required_hits().is_empty() || visit_candidates(at, position.is_some(), projectiles.0, |candidate, trail| {
+            let target = position.map(|disc| (0, ContactTarget::practice(disc, trail)));
             self.frame.candidate(&self.attempt, rules, candidate, breaks_on, target, |_, _, _| {});
         });
         self.frame.observe(&mut self.attempt, self.tick, sample,

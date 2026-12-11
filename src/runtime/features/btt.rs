@@ -454,9 +454,9 @@ impl PrecisionRun {
     unsafe fn gather_precision(&mut self, mode: &Btt, at: usize, rule: u8, aerial: bool, definition: &CoursePrecision, projectiles: (&[TraceHit], bool)) {
         self.tick = self.tick.wrapping_add(1);
         self.frame.begin();
-        let observe = |candidate: TraceHit| {
+        let observe = |candidate: TraceHit, trail| {
             let targets = (0..mode.layout().len()).filter(|&i| mode.precision_target(i))
-                .map(|i| (i, ContactTarget::Disc(mode.next_target_position(i))));
+                .map(|i| (i, ContactTarget::practice(eggs::Disc(mode.next_target_position(i), mode.previous_disc(i, true)), trail)));
             self.frame.candidate(&self.attempt, definition, candidate, (rule, aerial), targets, |_i, _depth, _approved| {
                 #[cfg(feature = "diag")]
                 {
@@ -483,7 +483,7 @@ impl PrecisionRun {
                 }
             });
         };
-        let body_complete = target_precision::visit_candidates(at, projectiles.0, observe);
+        let body_complete = target_precision::visit_candidates(at, true, projectiles.0, observe);
         self.frame.observe(&mut self.attempt, self.tick, super::hitbox::trace_tick(), body_complete && projectiles.1);
     }
 }
@@ -1284,7 +1284,7 @@ unsafe fn score_attempt(
 ) -> u8 {
     if !mode.paths_current() || mode.pending_hot().is_some() { return 0; }
     if !matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
-        return mode.pass_indexed_with_key(tick, |i, spot, key| hit(i, spot, key, Contact::Ordinary));
+        return mode.pass_indexed_with_key(tick, |i, spot, key| hit(i, spot, key, Contact::Ordinary(None)));
     }
 
     let mut precision = PRECISION.get().and_then(Mutex::try_lock);
@@ -1310,12 +1310,13 @@ unsafe fn score_attempt(
     let mut wrong = 0u32;
     let mut moving_break = false;
     let epoch = crate::runtime::diag_log::btt_epoch();
+    let previous: [_; btt::MAX] = core::array::from_fn(|i| mode.previous_disc(i, tick && restricted.is_some()));
     let broken = mode.pass_indexed_with_key(tick && restricted.is_some(), |i, spot, key| {
         if red >> i & 1 == 0 {
-            return hit(i, spot, key, Contact::Ordinary);
+            return hit(i, spot, key, Contact::Ordinary(previous[i]));
         }
         let impact = match restricted {
-            Some(false) => hit(i, spot, key, Contact::Ordinary),
+            Some(false) => hit(i, spot, key, Contact::Ordinary(previous[i])),
             Some(true) if tick => {
                 let run = precision.as_deref_mut()?;
                 let (selected, decision) = run.frame.resolve(&mut run.attempt, i);
@@ -1817,7 +1818,7 @@ fn publish_hot_five(rows: &[(String, btt::Layout)], hot: usize, stage: i32, save
 
 #[derive(Clone, Copy)]
 enum Contact {
-    Ordinary,
+    Ordinary(Option<[f32; 2]>),
     Selected(u32, f32),
 }
 
@@ -1864,7 +1865,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()
     let actor = super::hitbox::CollisionFighter::capture(origin, natives::fighter_accessor(fighter))?;
     if !actor.collision_live() { return None; }
     let at = actor.accessor;
-    let (top, hits, n, aerial, _) = if on() || running() { super::hitbox::p1_read(actor)? } else { Default::default() };
+    let (top, hits, n, aerial, _, trails) = if on() || running() { super::hitbox::p1_read(actor, true)? } else { Default::default() };
     let rule = super::hitbox::egg_rule();
     let mut melee = false;
     let grader = super::input_display::grader_live();
@@ -1879,15 +1880,15 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()
                     pack_floats([h.1[0], h.1[1]]), pack_floats([h.2, h.3]));
             }
         }
-        match contact {
+        let previous = match contact {
             Contact::Selected(source, depth) => {
                 melee |= source == fighter_id;
                 super::input_display::target_grade(depth);
                 return Some((source, spot));
             }
-            Contact::Ordinary => {}
-        }
-        if let Some(depth) = eggs::deepest(rule, aerial, &hits[..n], spot) {
+            Contact::Ordinary(previous) => previous,
+        };
+        if let Some(depth) = eggs::Disc(spot, previous).deepest(rule, aerial, &hits[..n], trails) {
             melee = true;
             super::input_display::target_grade(depth);
             Some((fighter_id, spot))

@@ -7,11 +7,11 @@ use crate::model::egg_progress::{cell_of, CELLS};
 #[derive(Clone, Copy)]
 pub(super) struct Birth { pub disc: Point, pub motion: Option<Motion>, pub perch: bool, pub vx: f32 }
 
-pub(super) struct Places([Option<(Birth, f32, u32)>; CELLS]);
+pub(super) struct Places([Option<(Birth, f32, u64)>; CELLS]);
 
 impl Places {
     pub fn new() -> Self { Self([None; CELLS]) }
-    pub fn offer(&mut self, i: usize, p: Birth, penalty: f32, tie: u32) {
+    pub fn offer(&mut self, i: usize, p: Birth, penalty: f32, tie: u64) {
         if self.0[i].is_none_or(|(_, s, t)| penalty < s || penalty == s && tie > t) {
             self.0[i] = Some((p, penalty, tie));
         }
@@ -146,9 +146,10 @@ pub(super) struct Onstage<'a> {
 }
 
 impl Onstage<'_> {
-    pub fn populate(&self, places: &mut Places, fit: impl Fn(Floor) -> Option<Rect>, rng: &mut u32, panels: &Panels) {
+    pub fn populate(&self, places: &mut Places, fit: impl Fn(Floor) -> Option<Rect>, rng: &mut u32, panels: &Panels, preferred: impl Fn(usize,bool) -> bool) {
         let can_fit = self.spans.iter().any(|s| fit(s.1).is_some());
-        for &(span, floor) in self.spans {
+        let mut matched = false;
+        for (j, &(span, floor)) in self.spans.iter().enumerate() {
             let bounds = fit(floor);
             if can_fit && bounds.is_none() { continue; }
             for right in [true, false] {
@@ -196,13 +197,21 @@ impl Onstage<'_> {
                             let vx = (2.0 * unit(rng) - 1.0) * DRIFT_SPEED * SPEEDS[usize::from(self.speed)];
                             let birth = Birth { disc, motion, perch: motion.is_some() || disc[1] > bottom, vx };
                             if panels.covers(birth,self.top,self.speed,self.body) { continue; }
-                            places.offer(i, birth, short, next(rng));
-                            if short == 0.0 { break; }
+                            let same = preferred(j,above_floor(disc[1],h));
+                            matched |= same;
+                            places.offer(i, birth, short, (u64::from(same)<<32) | u64::from(next(rng)));
+                            if short == 0.0 && (same || !preferred(j,air)) { break; }
                         }
                     }
                     });
                 }
             }
+        }
+        // A match only breaks a spacing tie, both inside one cell and between cells.
+        if matched {
+            let rank = |(_,s,t): (Birth,f32,u64)| (s,t <= u64::from(u32::MAX));
+            let best = places.0.iter().flatten().copied().map(rank).reduce(|a,b| if a < b {a} else {b});
+            for p in &mut places.0 { if p.is_some() && p.map(rank) != best { *p=None; } }
         }
     }
 }
@@ -316,13 +325,11 @@ mod tests {
                 assert_eq!((normal.panel_fallbacks,fallback.panel_fallbacks),(0,1),"adaptive={adaptive} path={path} seed={seed}");
             }
         }}
-        // Independently replayed e45c21ed9 seed, centre (f32 bits), RNG after 32 floor trials.
-        for (seed,x,y,rng) in [(0,3250438278,1082130432,3319058727),(7,3250328556,1100644242,244259884),
-            (100,3248609576,1082130432,696520683),(56789,3250045349,1082130432,1465228251)] {
-            for plates in [[None;8],[Some([900.,490.,958.,536.]);8]] {
-                let (run,_)=spawn(false,0,plates,seed,90.);
-                assert_eq!((run.egg_at().unwrap().map(f32::to_bits),run.rng,run.panel_fallbacks),([x,y],rng,0));
-            }
+        // A clear original takes no substitute draw, even with visible plates.
+        for seed in [0,7,100,56789] {
+            let (base,_)=spawn(false,0,[None;8],seed,90.);
+            let (run,_)=spawn(false,0,[Some([900.,490.,958.,536.]);8],seed,90.);
+            assert_eq!((run.egg_at(),run.rng,run.panel_fallbacks),(base.egg_at(),base.rng,0));
         }
         // e45c21ed9, floor only: three reachable cells, manual weight on the middle one.
         for (seed,rng) in [(0,927463856),(7,1556770654),(100,1394320132),(56789,2850209972)] {
@@ -390,12 +397,50 @@ mod tests {
     }
 
     #[test]
+    fn panel_preference_yields_to_spacing_and_checks_the_air_corner() {
+        let geometry = |spans,body| Onstage { spans, grid:[[-60.,4.],[180.,129.]], top:140., last:None, body,
+            spacing:0., lift:0., path:None, speed:NORMAL };
+        let gap_spans = [([-30.,30.],[[-40.,0.],[40.,0.]])];
+        let corner_spans = [([0.,10.],[[-10.,0.],[20.,0.]])];
+        let mut sides = [None;8]; sides[0]=Some([-960.,-2000.,-144.,2000.]); sides[1]=Some([144.,-2000.,960.,2000.]);
+        let mut right = [None;8]; right[0]=Some([164.,-2000.,960.,2000.]);
+        let (gap,corner)=(Panels::projected(camera(0.),&sides),Panels::projected(camera(0.),&right));
+        let (mut zero,mut rescued)=(0,0);
+        for seed in 0..128 {
+            let pick = |geo: Onstage<'_>, panels: &Panels, want: Option<bool>| {
+                let mut places=Places::new(); let mut rng=seed;
+                geo.populate(&mut places, |_|None, &mut rng, panels, |_,air| Some(air)==want);
+                places.0.into_iter().flatten().next()
+            };
+            if pick(geometry(&gap_spans,[0.,8.]),&gap,None).is_some_and(|p|p.1==0.) {
+                let (birth,short,_) = pick(geometry(&gap_spans,[0.,8.]),&gap,Some(false)).unwrap();
+                assert_eq!(short,0.); assert!(birth.disc[1]>4.); zero+=1;
+            }
+            let (air,_,_) = pick(geometry(&corner_spans,[-100.,8.]),&corner,Some(true)).unwrap();
+            assert!(air.disc[1]>4. && !corner.covers(air,140.,NORMAL,[-100.,8.]));
+            if air.disc==[0.,29.] && pick(geometry(&corner_spans,[-100.,8.]),&corner,None).is_some_and(|p|p.0.disc[1]==4.) { rescued+=1; }
+        }
+        assert!(zero>0 && rescued>0,"spaced alternatives {zero}, rescued corners {rescued}");
+    }
+
+    #[test]
+    fn positive_rise_rounded_to_the_floor_requests_a_ground_substitute() {
+        let mut run=Run::IDLE; run.start([FREE,ANY,NORMAL,DISC,WHOLE],1_859_987_305);
+        run.set_floors(&[[[-50.,54.],[50.,54.]]]); run.sense([200.,0.]);
+        let mut spread=None;
+        let (birth,_,_)=run.pick_onstage((View([10.;2],[0.;2],[-80.,80.],Some([-50.,130.])),WHOLE),None,NO_HULL,
+            &mut Ordinary(&mut |_,_|None),&Panels::EMPTY,(None,&mut spread)).unwrap();
+        // Third LCG word is 262: positive height 25/2^24 rounds away from centre 58.
+        assert!(birth.perch); assert_eq!(birth.disc[1],58.); assert_eq!(spread,Some((0,false)));
+    }
+
+    #[test]
     fn sloped_disconnected_platforms_exclude_empty_cells() {
         let spans = [([-40., -30.], [[-50., 0.], [-20., 9.]]), ([30., 40.], [[20., 50.], [50., 44.]])];
         let grid = spawn_bounds(&spans, 100.);
         let mut places = Places::new();
         Onstage { spans: &spans, grid, top: 100., last: None, body: [0.;2], spacing: MIN_GAP, lift: 0., path: None, speed: NORMAL }
-            .populate(&mut places, |_| None, &mut 1, &Panels::EMPTY);
+            .populate(&mut places, |_| None, &mut 1, &Panels::EMPTY, |_,_| false);
         let legal = places.legal();
         assert!(legal[0] && legal[8]);
         for i in [1,2,4,6,7,9,10] { assert!(!legal[i], "no floor or reachable air for cell {i}"); }

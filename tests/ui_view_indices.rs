@@ -939,7 +939,7 @@ use quiz_choice as hitbox_choice;
 mod target_precision;
 mod hitbox {
     pub fn trace_tick() -> u32 { 0 }
-    pub fn visit_btt_body_hits(_: usize, _: impl FnMut(crate::model::trace_hit::TraceHit)) -> bool { true }
+    pub fn visit_btt_body_hits(_: usize, _: bool, _: impl FnMut(crate::model::trace_hit::TraceHit, bool)) -> bool { true }
 }
 mod btt {
     use crate::model::hitbox_choice::{CourseSelection, CourseOptions};

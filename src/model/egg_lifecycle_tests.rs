@@ -688,16 +688,16 @@ fn a_moving_path_needs_a_target_width_of_room() {
 
 #[test]
 fn a_spot_with_room_among_the_thirty_two_wins_and_pop_up_is_for_none() {
-    const WITH_ROOM: [u32; 18] = [1, 3, 5, 6, 8, 9, 10, 12, 15, 16, 17, 18, 20, 24, 27, 29, 30, 31];
+    // Seed 0 starts the generator at 1. First draw 1015568748 samples the high floor;
+    // only drift follows (no headroom). Third word 2165703038 then samples the low floor.
     let floors = [[[-50.0, 82.0], [50.0, 82.0]], [[60.0, 0.0], [82.0, 0.0]]];
-    for seed in 0..32u32 {
-        let run = first_target(WHOLE, 0, seed.wrapping_mul(0x9e37_79b9), VIEW, &floors);
+    for (spans,flies) in [(&floors[..],true),(&floors[..1],false)] {
+        let run = first_target(WHOLE, 0, 0, VIEW, spans);
         let spot = run.egg.expect("a target");
-        let flies = WITH_ROOM.contains(&seed);
         assert_eq!(
             (run.motion.is_some(), run.path.is_some(), spot[0] > 60.0),
             (flies, flies, flies),
-            "seed {seed} sampled at {spot:?}: an Axe over the short floor when one of its 32 spots is there, else Pop up"
+            "sampled at {spot:?}: an Axe over the floor with room if tried, else Pop up"
         );
     }
 }

@@ -1872,8 +1872,9 @@ fn btt_and_eggs_revalidate_each_end_of_the_issuing_attack() {
         .replace("// READER", source(&runtime, "mod collision_attacks {"))
         .replace("// JOINT", source(&runtime, "unsafe fn collision_joint("))
         .replace("// FIGHTER_PILLS", source(&runtime, "unsafe fn object_hits_for("))
+        .replace("// COLLISION_PLANNER", source(&runtime, "unsafe fn object_hits_with("))
         .replace("// NESTED_PILL", source(&runtime, "unsafe fn trace_pill_for("))
-        .replace("// MODEL_PILLS", source(&eggs, "pub fn pills<"))
+        .replace("// MODEL_PILLS", source(&eggs, "pub fn pills("))
         .replace("// READ", source(&state, "pub fn read_while_current"));
     super::roster_request_handoff::run_fixture("session-collision-joint", &fixture);
 }

@@ -559,15 +559,24 @@ fn progress_browses_archived_keys_renames_and_only_tracked_accuracy() {
     assert_eq!(renamed.chart.recent.len(), 2);
     assert_eq!(renamed.map.unwrap()[4].unwrap().score, 19.0);
     use super::plot::{Plot, BARS};
-    let drawing = Plot::menu(&renamed, "P1");
+    let drawing = Plot::menu(&renamed, "P1", false);
     let mut frame = crate::model::frame::Frame::new();
     drawing.frame(&mut frame);
     assert_eq!(drawing.summary.string_lossy(), "Best 10.0f   Latest 10.0f   Median 16.0f (first 2)");
     assert_eq!(frame.tiles[4].string_lossy(), "19.0f");
+    let only_book = Page::read(&[][..], Some(&book), two).unwrap();
+    for tracking in [false, true] {
+        let plot = Plot::menu(&only_book, "P1", tracking);
+        plot.frame(&mut frame);
+        assert_eq!(frame.help[1].string_lossy(), "No matching Speed samples");
+        assert_eq!(frame.tiles[4].string_lossy(), "19.0f");
+        assert!((0..BARS).all(|i| Plot::bar_area(&frame, i).is_none()));
+    }
+    drawing.frame(&mut frame);
     let [left,right] = [0,1].map(|i| Plot::bar_area(&frame,i).unwrap());
     assert!(left.h > right.h && left.x < right.x);
     assert!((2..BARS).all(|i| Plot::bar_area(&frame,i).is_none()));
-    Plot::menu(&page(Filter::enter(8, Rule::Quiz)), "Other fighter").frame(&mut frame);
+    Plot::menu(&page(Filter::enter(8, Rule::Quiz)), "Other fighter", false).frame(&mut frame);
     assert!((0..BARS).all(|i| Plot::bar_area(&frame,i).is_none()) && frame.tiles[..CELLS].iter().all(|c| c.is_empty()));
     assert_eq!(go(&renamed, Button::R), Action::Read(one));
     assert_eq!(go(&renamed, Button::X), Action::Read(Filter { view: View::Accuracy, ..two }));
@@ -580,7 +589,7 @@ fn trend_text_counts_visible_sessions_and_names_the_baseline() {
     let filter = Filter { fighter: 8, rule: Rule::Selected, hitbox: Some(series.hitbox), view: View::Accuracy };
     let mut page = Page::read(&[][..], None, filter).unwrap();
     for (count, expected_axes, expected_summary) in [
-        (0, "No matching Accuracy samples", ""),
+        (0, "No tracked sessions yet. Finish or Stop a run to save one.", ""),
         (1, "Sessions shown: 1 · higher is better", "Best 33.3%   Latest 33.3%   Median 33.3% (first 1)"),
         (4, "Sessions shown: 4 · higher is better", "Best 33.3%   Latest 16.7%   Median 22.5% (first 4)"),
         (5, "Sessions shown: 5 · higher is better", "Best 33.3%   Latest 14.3%   Median 20.0% (first 5)"),
@@ -592,9 +601,11 @@ fn trend_text_counts_visible_sessions_and_names_the_baseline() {
             history.target(u64::from(n) * 4, series, Sample { frames: 20, expired: false, wrong: n + 1 }, true).unwrap();
         }
         page.chart = history.finish();
-        let p = Plot::menu(&page, "Pikachu");
+        let p = Plot::menu(&page, "Pikachu", true);
         assert_eq!(p.axes.string_lossy(), expected_axes);
         assert_eq!(p.summary.string_lossy(), expected_summary);
+        let off = Plot::menu(&page, "Pikachu", false);
+        assert_eq!(off.axes.string_lossy(), if count == 0 { "Track progress is off. Turn it on under Session." } else { expected_axes });
     }
 }
 

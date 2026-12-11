@@ -11,6 +11,77 @@ fn body(slot: u8) -> TraceHit {
 }
 
 #[test]
+fn swept_disc_contacts() {
+    let cross = eggs::Hit([10., 0., 0.], [-10., 0., 0.], 2., 14.);
+    for y in [5.5, 6., 6.5] {
+        let at = [0., y];
+        for end in [cross.0, cross.1] {
+            assert_eq!(eggs::depth(&eggs::Hit(end, end, 2., 14.), at), None);
+        }
+        let expected = if y == 5.5 { Some(0.125) } else if y == 6. { Some(0.) } else { None };
+        assert_eq!(eggs::Disc(at, Some(at)).depth(&cross, true), expected);
+    }
+    // Equal velocities, seven units apart throughout. Testing against the final disc alone would hit.
+    let moving = eggs::Disc([3., 0.], Some([-17., 0.]));
+    assert_eq!(moving.depth(&cross, true), None);
+    // Separation -10 -> +10 relative to a disc travelling five world units.
+    let moving_cross = eggs::Hit([15.,0.,0.], [-10.,0.,0.], 2., 14.);
+    assert_eq!(eggs::Disc([5.,5.5], Some([0.,5.5])).depth(&moving_cross, true), Some(0.125));
+    assert_eq!(eggs::Disc([5.,6.02], Some([0.,6.02])).depth(&moving_cross, true), None);
+    // The sphere and the disc stay 7 -> 32 apart. Adding the disc's travel
+    // to the old endpoint in f32 used to round away the initial clearance.
+    let far = eggs::Hit([268435488.,0.,0.], [0.,0.,0.], 2., 14.);
+    assert_eq!(eggs::Disc([268435456.,0.], Some([-7.,0.])).depth(&far, true), None);
+    let too_far = eggs::Hit([12.,0.,0.], [-100001.,0.,0.], 2., 14.);
+    assert_eq!(eggs::Disc([0.;2], Some([0.;2])).depth(&too_far, true), None);
+    // A capsule occupies its current spine, independent of the prior disc placement.
+    let capsule = eggs::Hit([20., 0., 0.], [23., 0., 0.], 2., 14.);
+    assert_eq!(eggs::Disc([0., 0.], Some([21., 0.])).depth(&capsule, false), None);
+}
+
+#[test]
+fn sweep_continuity() {
+    let disc = eggs::Disc([0., 0.], Some([0., 0.]));
+    let mut hit = eggs::Hit([10., 0., 0.], [-10., 0., 0.], 2., 14.);
+    assert_eq!(eggs::Disc(disc.0, None).depth(&hit, true), None, "target birth");
+    assert_eq!(disc.depth(&hit, true), Some(1.));
+    hit.1 = hit.0; // a cleared/reused slot publishes zero displacement; no plugin trail survives
+    assert_eq!(disc.depth(&hit, true), None);
+}
+
+#[test]
+fn long_sweep_measures_the_closest_point_not_a_rounded_residual() {
+    let diagonal = eggs::Hit([63.,71.,0.], [71.,65.,0.], 1., 14.);
+    let disc = eggs::Disc([64.,64.], Some([64.,64.]));
+    for trail in [false, true] { assert_eq!(disc.depth(&diagonal, trail), Some(0.)); }
+    let h = |a: f32, b: f32| eggs::Hit([a, 0., 0.], [b, 0., 0.], 2., 14.);
+    assert_eq!(eggs::depth(&h(268435456., 0.), [-7., 0.]), None);
+    assert_eq!(eggs::depth(&h(f32::MAX, -f32::MAX), [0., 5.5]), Some(0.125));
+    assert_eq!(eggs::depth(&h(f32::MAX, -f32::MAX), [0., 6.]), Some(0.));
+    assert_eq!(eggs::depth(&h(0., 0.), [0., 6.]), Some(0.));
+    assert_eq!(eggs::depth(&h(f32::INFINITY, 0.), [0.; 2]), None);
+    assert_eq!(eggs::depth(&h(0., 1.), [f32::NAN, 0.]), None);
+}
+
+#[test]
+fn sweep_route_parity() {
+    let mut candidate = body(1);
+    candidate.pill = eggs::Hit([10., 0., 0.], [-10., 0., 0.], 2., 14.);
+    let rules = CoursePrecision { selections: vec![CourseSelection { key: candidate.key, number: 1 }], options: Default::default() };
+    for (old, rule, air, expected) in [(Some([0., 5.5]), eggs::ANY, false, Some(0.125)),
+        (None, eggs::ANY, false, None), (Some([0., 5.5]), eggs::AERIALS, false, None)] {
+        let disc = eggs::Disc([0., 5.5], old);
+        let plain = disc.deepest(rule, air, &[candidate.pill], 1);
+        let mut run = Attempt::new(1);
+        run.start(1, false, 1, 0, |_| unreachable!());
+        let mut frame = ScoringFrame::new(1);
+        frame.candidate(&run, &rules, candidate, (rule, air), [(0, ContactTarget::practice(disc, true))], |_, _, _| {});
+        frame.observe(&mut run, 1, 1, true);
+        assert_eq!((plain, frame.resolve(&mut run, 0).0.map(|(_, d)| d)), (expected, expected));
+    }
+}
+
+#[test]
 fn practice_games_share_hitbox_choices() {
     let right = body(1);
     let wrong = body(2);
