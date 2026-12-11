@@ -3798,7 +3798,7 @@ approved_by = "tr-primary-4, 2026-12-11 16:51:38Z and 16:52:33Z"
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 252273
+ceiling = 252281
 date = "2026-12-11"
-reason = "Guarded hidden CPU shield suspension, same-body return and contention retry; XPS measured 252273 at 29b253c9e."
-approved_by = "tr-primary-4, 2026-12-11 20:20Z; exact measured ceiling up to 252274"
+reason = "Hidden CPU shield loan and contention retry, with common accessor unchanged; XPS measured 252281 at da02bc6fc."
+approved_by = "tr-primary-4, 2026-12-11 21:16Z; exact measured ceiling 252281"
