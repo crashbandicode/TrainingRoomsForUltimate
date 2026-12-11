@@ -2,7 +2,7 @@
 
 use core::fmt::{self, Write};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
     pub status: i32,
     pub kind: u64,
@@ -161,6 +161,10 @@ pub struct DiscIssuer { pub source: u32, body: usize, serial: u32, family: u32 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RuledSample { body: usize, life: (u64, u32), serial: u32, fresh: bool }
 
+/// Raw fighter evidence recorded beside all article pills in one simulation pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArticleMotion { pub fighter: u64, pub restore: u32, pub partner: Option<bool>, pub motion: Option<Motion> }
+
 #[derive(Clone, Copy)]
 pub struct RuledMoves { current: RuledSample, article: Option<u32> }
 
@@ -212,8 +216,8 @@ impl Streak {
         if self.helper.is_some() || !self.egg_available(body) { return; }
         let b = &mut self.bodies[body];
         if self.enabled && b.owner == Some(source) && !b.attack { b.arm(b.serial); }
-        let (family, credit) = b.family(source).unwrap_or_default();
-        self.helper = Some(HelperReceipt { target, life: b.egg_life, issuer: DiscIssuer { body, source, serial: b.serial, family }, credit: self.enabled && credit });
+        let (family, credit) = if self.enabled { b.family(source).unwrap_or_default() } else { (0, false) };
+        self.helper = Some(HelperReceipt { target, life: b.egg_life, issuer: DiscIssuer { body, source, serial: b.serial, family }, credit });
     }
 
     pub fn read_helper(&mut self, observing: bool, target: u64, poll: impl FnOnce(&mut Self) -> Option<(usize,u32)>) -> Option<DiscIssuer> {
@@ -327,12 +331,13 @@ impl Streak {
     }
 
     pub fn end(&mut self, index: usize) {
-        if self.enabled { self.end_disc(index, |_| false); }
+        self.end_disc(index, |_| false);
     }
 
     pub fn end_disc(&mut self, index: usize, live: impl FnMut(u32) -> bool) {
+        if !self.enabled { return; }
         let held = self.held_family(index);
-        if self.enabled && self.bodies[index].expired_miss(held, live) { self.current = 0; }
+        if self.bodies[index].expired_miss(held, live) { self.current = 0; }
     }
 
     pub fn begin_disc(&mut self, partner: bool, fighter: u64, restore: u32, motion: Motion, attack: bool) -> usize {
@@ -354,7 +359,7 @@ impl Streak {
 
     fn issuer(&self, body: usize, source: u32) -> DiscIssuer {
         let b = &self.bodies[body];
-        DiscIssuer { source, body, serial: b.serial, family: b.family(source).map_or(0, |f| f.0) }
+        DiscIssuer { source, body, serial: b.serial, family: if self.enabled { b.family(source).map_or(0, |f| f.0) } else { 0 } }
     }
 
     fn accept_disc(&mut self, issuer: DiscIssuer, melee: bool, depth: Option<f32>) -> (DiscIssuer, bool, Option<f32>) {
@@ -368,10 +373,19 @@ impl Streak {
         RuledSample { body, life: b.egg_life, serial: b.serial, fresh: !b.egg_spent }
     }
 
-    pub fn ruled_articles(&mut self, partner: bool, fighter: u64, restore: u32, motion: Motion, ids: impl Iterator<Item=u32>) -> RuledSample {
-        let body = self.begin_disc(partner, fighter, restore, motion, false);
-        for id in ids { self.projectile(body, id, || true); }
-        self.ruled_sample(body)
+    pub fn ruled_keeper(&mut self, (partner, fighter, restore): (bool, u64, u32), raw: Option<ArticleMotion>, ids: impl Iterator<Item=u32>,
+        current: impl FnOnce(&mut Self) -> Option<(u32, usize)>) -> Option<((u32, usize), RuledMoves)> {
+        let raw = raw.filter(|r| r.fighter == fighter && r.restore == restore && r.partner.is_none_or(|p| p == partner));
+        let prior = raw.and_then(|r| r.motion).map(|motion| {
+            let body = self.begin_disc(partner, fighter, restore, motion, false);
+            if self.enabled { for id in ids { self.projectile(body, id, || true); } }
+            self.ruled_sample(body)
+        });
+        let owner = current(self)?; // Only now advance the same allowance to the keeper's move.
+        let now = self.ruled_sample(owner.1);
+        // Explicit fallback for an unreadable motion on a valid batch, never for a stale identity.
+        let article = if raw.is_some_and(|r| r.motion.is_none()) { Some(now) } else { prior };
+        Some((owner, now.with_articles(article)))
     }
 
     pub fn ruled_disc(&mut self, moves: RuledMoves, (id, depth): (u32, f32)) -> Option<(DiscIssuer, bool, Option<f32>)> {

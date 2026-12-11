@@ -3786,3 +3786,11 @@ ceiling = 252115
 date = "2026-12-11"
 reason = "Eggs delayed article identity, eligible helper arming, bound partner poll and retirement fence. Measured normalized total."
 approved_by = "tr-primary-4, 2026-12-11 16:19:51Z; exact measured ceiling per 15:26:13Z"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 252174
+date = "2026-12-11"
+reason = "Preserve the ruled article's sampled move during normal HUD contention; measured normalized total."
+approved_by = "tr-primary-4, 2026-12-11 16:51:38Z and 16:52:33Z"

@@ -211,21 +211,73 @@ fn disc_routes_against_no_contact() {
 }
 
 #[test]
-fn fresh_post_sim_article_scores_without_spending_next_move() { post_sim_article_rollover(false); }
+fn fresh_post_sim_article_scores_without_spending_next_move() { held_article_history(false, true); }
 
 #[test]
-fn spent_post_sim_article_cannot_score_after_rollover() { post_sim_article_rollover(true); }
+fn spent_post_sim_article_cannot_score_after_rollover() { held_article_history(true, true); }
 
-fn post_sim_article_rollover(spend_m: bool) {
-    use crate::model::{hit_streak::{Motion, RuledSample, Streak}, trace_hit::{PostSimFrame, PostSimStamp, Source}};
-    let mut game = eggs::Run::IDLE;
+#[test]
+fn layout_held_fresh_ruled_article() { held_article_history(false, false); }
+
+#[test]
+fn layout_held_spent_ruled_article() { held_article_history(true, false); }
+
+// Compile the actual shared RUN and producer against fixed native reads, as in the native-UI draw probe.
+mod held_layout {
+    use super::eggs;
+    use crate::model::{hit_streak::{ArticleMotion, Motion, Streak}, hitbox::FighterLife, trace_hit::{PostSimFrame, PostSimStamp, TraceHit}};
+    use hos_lock::Mutex;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    mod egg_progress { pub type Slot = Option<()>; }
+    mod smash { pub mod lib { pub mod lua_const { pub const FIGHTER_KIND_NANA: &i32 = &76; } } }
+    mod natives { pub fn fighter_kind(_: usize) -> Option<i32> { Some(6) } }
+    static RESTORE_EPOCH: AtomicU32 = AtomicU32::new(0);
+    #[derive(Clone, Copy)]
+    struct QueuedFighter { origin: Motion, life: FighterLife, accessor: usize }
+    type CollisionFighter = QueuedFighter;
+    impl QueuedFighter { fn trace_player_live(self) -> bool { true } }
+    mod states { pub(super) fn is_loading() -> bool { false } }
+    fn egg_cpu_target() -> bool { false }
+    mod btt_projectiles { pub(super) fn practice_motion(owner: super::CollisionFighter) -> Option<super::Motion> { Some(owner.origin.practice()) } }
+    mod binding {
+        use super::*;
+        include!(concat!(env!("OUT_DIR"),"/egg_article_publication.rs"));
+        pub(super) fn state<R>(f: impl FnOnce(&mut eggs::Run, &mut Streak) -> R) -> R {
+            let EggState { run, streak, progress, cpu_streak_dirty } = &mut *RUN.lock();
+            assert!(progress.is_none() && !*cpu_streak_dirty);
+            f(run, streak)
+        }
+        pub(super) fn publish(stamp: PostSimStamp, hits: &[TraceHit], m: Motion) {
+            let layout = RUN.lock();
+            assert!(RUN.try_lock().is_none());
+            BTT_PROJECTILES.get_or_init(|| Mutex::new(PostSimFrame::new()));
+            let actor = QueuedFighter { origin:m, accessor:stamp.source.accessor, life:FighterLife::from_bits(stamp.source.object.into()) };
+            unsafe { publish_btt_projectiles(stamp, hits, true, actor); }
+            drop(layout);
+        }
+        pub(super) fn take(next: PostSimStamp, out: &mut [TraceHit]) -> Option<(usize,bool,Option<ArticleMotion>)> {
+            BTT_PROJECTILES.get()?.try_lock()?.take(next,out)
+        }
+    }
+    pub(super) static CASE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(super) fn state<R>(f: impl FnOnce(&mut eggs::Run, &mut Streak) -> R) -> R { binding::state(f) }
+    pub(super) fn publish(s: PostSimStamp, h: &[TraceHit], m: Motion) { binding::publish(s,h,m); }
+    pub(super) fn take(s: PostSimStamp, out: &mut [TraceHit]) -> Option<(usize,bool,Option<ArticleMotion>)> { binding::take(s,out) }
+}
+
+fn held_article_history(spend_m: bool, rollover: bool) {
+    use crate::model::{hit_streak::{ArticleMotion, Motion, Streak}, trace_hit::{PostSimStamp, Source}};
+    let _case = held_layout::CASE.lock().unwrap();
+    let fighter = body(1).object;
+    let motion = Motion { status: 3, kind: body(1).key.motion, frame: 6. };
+    held_layout::state(|game, streak| {
+    *game = eggs::Run::IDLE;
     game.start([eggs::FREE, eggs::ANY, eggs::NORMAL, eggs::DISC, eggs::WHOLE], 19);
     game.see(true, || Some(eggs::View([14.;2], [0.;2], [-70.,70.], Some([-50.,70.]))));
     game.step(true, 0., &[], false, 6);
-    let fighter = body(1).object;
-    let mut streak = Streak::EMPTY;
-    let motion = Motion { status: 3, kind: body(1).key.motion, frame: 6. };
-    let role = streak.begin_disc(false, fighter.into(), 0, motion, true);
+    streak.restart(false);
+    streak.begin_disc(false, fighter.into(), 0, motion, true);
+    });
     let mut attempt = Attempt::new(2);
     attempt.start(0, false, 1, 0, |_| unreachable!());
     let mut frame = ScoringFrame::new(2);
@@ -234,8 +286,10 @@ fn post_sim_article_rollover(spend_m: bool) {
     let mut deal = QuizDeal::prepare(QuizDraw::Bag, 2);
     let mut rng = Rng::new(17);
     let hit_at = |object, [x,y]: [f32;2]| TraceHit { object, pill: eggs::Hit([x,y,0.], [x,y,0.], 2., 14.), ..body(1) };
-    let mut score = |game: &mut eggs::Run, streak: &mut Streak, prior: Option<RuledSample>, hit: TraceHit, tick| {
-        let moves = streak.ruled_sample(role).with_articles(prior);
+    let mut score = |game: &mut eggs::Run, streak: &mut Streak, prior: Option<ArticleMotion>, hit: TraceHit, tick, current: Motion| {
+        let (_, moves) = streak.ruled_keeper((false,fighter.into(),0), prior, std::iter::once(hit.object), |s| {
+            Some((fighter,s.begin_disc(false,fighter.into(),0,current,hit.object == fighter)))
+        }).unwrap();
         game.pass_contact(eggs::Pass { tick: true, y: 0., hits: &[], air: false, kind: 6 }, |serial, at| {
             attempt.assign_egg(serial, &rules, &mut deal, &mut rng);
             frame.begin();
@@ -248,31 +302,48 @@ fn post_sim_article_rollover(spend_m: bool) {
         }, &|_,_,_,_| false);
         assert_eq!(attempt.summary(), Summary { valid:game.score, wrong:0 });
     };
+    let (stamp, articles) = held_layout::state(|game,streak| {
     if spend_m {
         let hit = hit_at(fighter, game.egg_at().unwrap());
-        score(&mut game, &mut streak, None, hit, 1);
+        score(game, streak, None, hit, 1, motion);
         assert_eq!(game.score, 1);
     }
     let source = Source { object: fighter, accessor: 0x1000, epoch: 0 };
     let stamp = PostSimStamp { source, attempt: game.target_id() * 2, tick: 2 };
-    let mut batch = PostSimFrame::new();
     let articles = [TraceHit { key: shot, ..hit_at(0x10000003, game.egg_at().unwrap()) }];
-    let binding = streak.ruled_articles(false, fighter.into(), 0, motion, articles.iter().map(|h| h.object));
-    batch.publish(stamp, &articles, true, Some(binding));
-    // The pill ends and the fighter restarts before the keeper consumes the batch.
-    streak.begin_disc(false, fighter.into(), 0, Motion { frame: 1., ..motion }, false);
+    (stamp, articles)
+    });
+    held_layout::publish(stamp, &articles, motion);
+    // The sole pill is gone. Only the preceding batch can break this target.
     let next = PostSimStamp { tick: 3, ..stamp };
     let mut out = [TraceHit::EMPTY];
-    let (count, complete, sampled) = batch.take(next, &mut out).unwrap();
+    let (count, complete, sampled) = held_layout::take(next, &mut out).unwrap();
     assert_eq!((count, complete), (1,true));
-    assert!(batch.take(next, &mut out).is_none());
-    score(&mut game, &mut streak, sampled, out[0], 3);
+    assert!(held_layout::take(next, &mut out).is_none());
+    assert_eq!(sampled.unwrap().motion, Some(motion)); // Not the fail-open arm.
+    held_layout::state(|game,streak| {
+    score(game, streak, sampled, out[0], 3, Motion { frame: if rollover {1.} else {7.}, ..motion });
     assert_eq!(game.score, 1);
-    streak.begin_disc(false, fighter.into(), 0, Motion { frame: 2., ..motion }, true);
+    assert_eq!(streak.egg_available(0), rollover);
     let hit = hit_at(fighter, game.egg_at().unwrap());
-    score(&mut game, &mut streak, None, hit, 4);
+    score(game, streak, None, hit, 4, Motion { frame: if rollover {2.} else {1.}, ..motion });
     assert_eq!(game.score, 2);
-    assert!(!streak.egg_available(role));
+    assert!(!streak.egg_available(0));
+    });
+}
+
+#[test]
+fn ruled_batch_binding_requires_current_life_and_role() {
+    use crate::model::hit_streak::{ArticleMotion, Motion, Streak};
+    let motion = Motion { status:3, kind:10, frame:6. };
+    let raw = ArticleMotion { fighter:5, restore:2, partner:Some(false), motion:None };
+    for (sample, eligible) in [(raw,true), (ArticleMotion { fighter:(1u64<<32)|5, ..raw },false),
+        (ArticleMotion { restore:1,..raw },false), (ArticleMotion { partner:Some(true),..raw },false)] {
+        let mut streak = Streak::EMPTY;
+        let (_, moves) = streak.ruled_keeper((false,5,2),Some(sample),std::iter::once(99),|s| Some((5,s.begin_disc(false,5,2,motion,false)))).unwrap();
+        assert_eq!(moves.serial(99).is_some(),eligible);
+        assert!(moves.serial(5).is_some());
+    }
 }
 
 #[test]

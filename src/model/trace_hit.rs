@@ -144,7 +144,7 @@ pub(crate) const WRITE_LIMIT: usize = 128;
 pub(crate) const POST_SIM_HITS: usize = 24;
 
 #[cfg(any(test, target_os = "switch"))]
-use super::hit_streak::RuledSample;
+use super::hit_streak::ArticleMotion;
 
 #[cfg(any(test, target_os = "switch"))]
 impl TraceHit {
@@ -170,7 +170,7 @@ pub(crate) struct PostSimStamp {
 /// The game thread owns publication and consumption. Reserve once during install.
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) struct PostSimFrame {
-    stamp: Option<(PostSimStamp, Option<RuledSample>)>,
+    stamp: Option<(PostSimStamp, Option<ArticleMotion>)>,
     complete: bool,
     hits: Vec<TraceHit>,
 }
@@ -181,7 +181,7 @@ impl PostSimFrame {
         Self { stamp: None, complete: false, hits: Vec::with_capacity(POST_SIM_HITS) }
     }
 
-    pub(crate) fn publish(&mut self, stamp: PostSimStamp, hits: &[TraceHit], complete: bool, ruled: Option<RuledSample>) {
+    pub(crate) fn publish(&mut self, stamp: PostSimStamp, hits: &[TraceHit], complete: bool, ruled: Option<ArticleMotion>) {
         let n = hits.len().min(POST_SIM_HITS);
         self.hits.clear();
         self.hits.extend_from_slice(&hits[..n]);
@@ -189,7 +189,7 @@ impl PostSimFrame {
         self.complete = complete && n == hits.len();
     }
 
-    pub(crate) fn take(&mut self, now: PostSimStamp, out: &mut [TraceHit]) -> Option<(usize, bool, Option<RuledSample>)> {
+    pub(crate) fn take(&mut self, now: PostSimStamp, out: &mut [TraceHit]) -> Option<(usize, bool, Option<ArticleMotion>)> {
         let (stamp, ruled) = self.stamp.take()?;
         if stamp.source != now.source || stamp.attempt != now.attempt || now.tick.wrapping_sub(stamp.tick) != 1 {
             return None;
