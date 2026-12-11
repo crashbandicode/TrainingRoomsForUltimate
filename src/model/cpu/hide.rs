@@ -92,8 +92,13 @@ pub const SHIELD_SLEEP: Site = Site { name: "hide_shield_sleep", offset: 0x20753
             0x40,0x00,0x1f,0xd6,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00],
     #[cfg(not(target_os = "switch"))] note: "ShieldModule::sleep for the current hidden CPU body" };
 
-/// Bit seven is a loan, unlike the seven canonical body operations. None means
-/// the body or its stock shield implementation could not be verified.
+/// A busy frame table defers action; only a confirmed replacement forfeits the shield loan.
+pub fn current_body(mask: &mut u8, same_epoch: bool, current: Option<bool>) -> bool {
+    if !same_epoch || current == Some(false) { *mask &= 0x7f; }
+    same_epoch && current == Some(true)
+}
+
+/// Bit seven is a loan. An unreadable stock shield or invalid byte forfeits it.
 pub fn shield_step(mask: &mut u8, hidden: bool, asleep: Option<u8>) -> Option<bool> {
     const OWN: u8 = 1 << 7;
     let owned = *mask & OWN != 0;

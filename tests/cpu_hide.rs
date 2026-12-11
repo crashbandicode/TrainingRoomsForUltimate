@@ -489,6 +489,37 @@ fn shield_sleep_follows_the_body_loan() {
 }
 
 #[test]
+fn busy_while_hidden_defers_the_loan_but_replacement_drops_it() {
+    for (epoch, check, wake) in [(true, None, Some(false)), (true, Some(false), None), (false, None, None)] {
+        let mut mask = 0x13;
+        assert_eq!(hide::shield_step(&mut mask, true, Some(0)), Some(true));
+        assert!(!hide::current_body(&mut mask, epoch, check));
+        assert!(hide::current_body(&mut mask, true, Some(true)));
+        assert_eq!(hide::shield_step(&mut mask, false, Some(1)), wake);
+        assert_eq!(hide::shield_step(&mut mask, false, Some(1)), None);
+        assert_eq!(mask, 0x13);
+    }
+}
+
+#[test]
+fn busy_show_retains_one_wake_until_a_free_visible_pass() {
+    let (mut away, mut mask) = (false, 0);
+    let mut pass = |hidden, current| {
+        let edge = hide::step(&mut away, hidden, false);
+        if (edge.is_some() || mask & 0x80 != 0) && hide::current_body(&mut mask, true, current) {
+            let byte = u8::from(mask != 0);
+            hide::shield_step(&mut mask, edge.unwrap_or(false), Some(byte))
+        } else { None }
+    };
+    assert_eq!(pass(true, Some(true)), Some(true));
+    assert_eq!(pass(false, None), None);
+    assert_eq!(pass(true, Some(true)), None); // new hide keeps the loan
+    assert_eq!(pass(false, None), None);
+    assert_eq!(pass(false, Some(true)), Some(false));
+    assert_eq!(pass(false, Some(true)), None);
+}
+
+#[test]
 fn hide_teardown_returns_only_applied_fields_and_stops_on_loss_of_the_old_body() {
     let fields = [
         ("hide_cpu.visibility", 1, [0, 0], [1, 0]), ("hide_cpu.effects", 2, [0, 0], [1, 0]),

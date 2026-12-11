@@ -163,6 +163,7 @@ pub(crate) fn refuses_play() -> bool {
 /// The game thread, with `owner` from the CPU frame that produced this step.
 pub(super) unsafe fn apply(owner: FrameOwner, step: Option<bool>, tag: [i32; 2]) -> Option<()> {
     let base = BASE.load(Ordering::Acquire);
-    let Some(hidden) = step.filter(|_| base != 0) else { return Some(()) };
+    if base == 0 { return Some(()); }
+    let Some(hidden) = step else { let _ = tags::retry_wake(owner); return Some(()); };
     tags::body_step(owner, base, hidden, tag)
 }

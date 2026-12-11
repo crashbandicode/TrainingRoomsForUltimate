@@ -128,9 +128,10 @@ unsafe fn with_record(owner: FrameOwner, action: impl FnOnce(&mut Tags) -> Optio
         Some(old) => { old.return_body_fields(slot); new_record() }
         None => new_record(),
     };
-    let result = if owner.accessor() == Some(accessor) && epoch.load(Ordering::Acquire) == entry_epoch {
+    let current = owner.current();
+    let result = if super::hide::current_body(&mut record.hidden, epoch.load(Ordering::Acquire) == entry_epoch, current) {
         action(&mut record)
-    } else { record.hidden &= 0x7f; None };
+    } else { None };
     if let Some(mut held) = body.held.try_lock() {
         *held = (record.hidden != 0 || record.flags.iter().any(Option::is_some)).then_some(record);
     }
@@ -147,6 +148,14 @@ unsafe fn set_flag(record: &mut Tags, owner: FrameOwner, index: usize, flag: i32
 
 pub(super) unsafe fn set(owner: FrameOwner, index: usize, flag: i32, shown: bool) {
     let _ = with_record(owner, |record| set_flag(record, owner, index, flag, shown));
+}
+
+pub(super) unsafe fn retry_wake(owner: FrameOwner) -> Option<()> {
+    let held = *BODIES[owner.body_slot()?].held.try_lock()?;
+    if held.is_some_and(|r| r.session == owner.session && r.hidden & 0x80 != 0) {
+        with_record(owner, |record| { record.shield(false); Some(()) })?;
+    }
+    Some(())
 }
 
 pub(super) unsafe fn body_step(owner: FrameOwner, base: usize, hidden: bool, flags: [i32; 2]) -> Option<()> {
