@@ -400,7 +400,7 @@ fn core06_install_report_distinguishes_visualizer_and_spacing_writes() {
     use model::install_line::Written;
 
     let site = |name| SITES.iter().find(|site| site.name == name).unwrap();
-    let written = sites_hitbox::reported_write;
+    let written = |s,g,v,p| sites_hitbox::reported_write(s,g,v,p,false);
     let usable = GuardOutcome::Stock;
     let phase_end = site("overlay_process_end");
     let spacing = site("spacing_hit_handler");
@@ -415,7 +415,32 @@ fn core06_install_report_distinguishes_visualizer_and_spacing_writes() {
     }
     let boot = include_str!("../src/runtime/boot.rs");
     assert!(boot.contains("let spacing_installed = input_display::install_damage_hook(damage_readers);"));
-    assert!(boot.contains("hitbox::reports(&hb_found, hitbox_on, spacing_installed)"));
+    assert!(boot.contains("hitbox::reports(&hb_found, hitbox_on, spacing_installed, helper_observer)"));
+    assert_eq!(sites_hitbox::reported_write(site("damage_record_dealt"), usable, false, false, true), Written::Near);
+}
+
+#[test]
+fn optional_observer_falls_back_to_polled_helper() {
+    use model::guard::GuardOutcome;
+    use model::hit_streak::{Motion, Streak};
+    let i = SITES.iter().position(|s| s.name == "damage_record_dealt").unwrap();
+    let mut guards = [GuardOutcome::Stock; SITES.len()];
+    assert!(sites_hitbox::helper_observer(true, &guards));
+    assert!(!sites_hitbox::helper_observer(false, &guards));
+    for offset in [0, 60] {
+        let mut seen = SITES[i].guard;
+        seen[offset] ^= 1;
+        guards[i] = SITES[i].outcome(&seen);
+        let observes = sites_hitbox::helper_observer(true, &guards);
+        assert!(!observes);
+        let usable = |s: &model::sites::Site| s.offset != SITES[i].offset;
+        for unit in [Feature::Hitbox, Feature::Lockon] { assert!(capabilities::unit_usable(unit, &usable)); }
+        let mut streak = Streak::EMPTY;
+        let body = streak.begin_disc(false, 5, 0, Motion { kind: 3, status: 1, frame: 4. }, true);
+        let native = streak.read_helper(observes, 7, body, || Some(5));
+        assert_eq!(streak.plain_disc(body, || None, native, false, |_,_| None).unwrap().0.source, 5);
+        assert!(!streak.egg_available(body, 5, false));
+    }
 }
 
 #[test]
@@ -425,7 +450,7 @@ fn core06_site_guards() {
     let hooks: Vec<&str> = SITES.iter().filter(|s| matches!(s.kind, SeamKind::Hook { .. })).map(|s| s.name).collect();
     assert_eq!(hooks, sites_hitbox::HOOK_ROWS);
     assert_eq!(SITES.iter().filter(|s| matches!(s.kind, SeamKind::Called)).count(), 15);
-    assert_eq!(SITES.iter().filter(|s| matches!(s.kind, SeamKind::Relied)).count(), 23);
+    assert_eq!(SITES.iter().filter(|s| matches!(s.kind, SeamKind::Relied)).count(), 22);
     for site in SITES.iter() {
         assert_eq!(site.guard.len(), 64, "{}: a 64-byte guard", site.name);
         assert_eq!(site.feature, Feature::Hitbox);
@@ -451,7 +476,7 @@ fn core06_site_guards() {
     // Every one of our own rows, rejected alone, blocks the unit and names itself (an own row is a capability).
     for site in SITES.iter() {
         let usable = |row: &model::sites::Site| row.name != site.name;
-        if sites_hitbox::GRADER_ROWS.iter().any(|(name, _)| *name == site.name) {
+        if site.offset == sites_hitbox::DAMAGE_DEALT_OFFSET || sites_hitbox::GRADER_ROWS.iter().any(|(name, _)| *name == site.name) {
             assert!(capabilities::unit_usable(Feature::Hitbox, &usable), "optional row {} blocked Hitbox", site.name);
         } else {
             assert_eq!(capabilities::blocked_by(Feature::Hitbox, &usable), Some(site.name), "{}", site.name);

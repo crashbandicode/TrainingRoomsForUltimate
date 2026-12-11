@@ -184,19 +184,84 @@ fn disc_spends_only_the_winning_issuer() {
 }
 
 #[test]
+fn disc_roles_survive_pair_replacement() {
+    let tilt = Motion { status: 3, kind: 4, frame: 7. };
+    for on in [false, true] {
+        let mut s = Streak::EMPTY;
+        s.restart(on);
+        for (partner, life) in [(false, 31), (true, 32), (false, 41), (true, 42)] {
+            let index = s.begin_disc(partner, life, 0, tilt, true);
+            assert!(s.egg_available(index, life as u32, true));
+        }
+        for (partner, life) in [(false, 41), (true, 42)] {
+            let index = s.begin_disc(partner, life, 0, Motion { frame: 8., ..tilt }, true);
+            assert!(!s.egg_available(index, life as u32, false));
+        }
+    }
+}
+
+#[test]
 fn disc_identity_lifecycle() {
     let mut s = live();
     let tilt = Motion { status: 3, kind: 4, frame: 7.0 };
-    for (life, restore) in [(1, 0), (1, 1), (1 + (1 << 32), 1)] {
-        let body = s.begin(P1, tilt, true);
-        s.egg_life(body, life, restore);
+    for (life, restore) in [(u64::from(P1), 0), (u64::from(P1), 1), (u64::from(P1) + (1 << 32), 1)] {
+        let body = s.begin_disc(false, life, restore, tilt, true);
         for id in [P1, WEAPON] { assert!(s.egg_available(body, id, true)); }
-        s.egg_life(body, life, restore);
+        s.begin_disc(false, life, restore, tilt, true);
         for id in [P1, WEAPON] { assert!(!s.egg_available(body, id, false)); }
     }
     s.restart(false);
     let body = s.begin(P1, tilt, true);
     for id in [P1, WEAPON] { assert!(s.egg_available(body, id, false)); }
+}
+
+#[test]
+fn helper_rollover() {
+    use crate::model::eggs::TargetEvent::{Hit, Pending, Recovered};
+    let m = Motion { kind: 3, status: 3, frame: 9. };
+    for (spent,event) in [(false,Hit),(false,Pending),(true,Hit)] {
+        let mut s = live();
+        let first = s.begin_disc(false, P1.into(), 2, Motion { kind: 1, ..m }, true);
+        let opener = s.plain_disc(first, || Some(0.2), None, false, |_,_| None).unwrap();
+        s.finish_disc(10, Hit, Some((first,opener.0)));
+        assert_eq!(s.counts(), (1,1));
+        let i = s.begin_disc(false, P1.into(), 2, m, true);
+        if spent {
+            let w = s.plain_disc(i, || Some(0.4), None, false, |_,_| None).unwrap();
+            s.finish_disc(11, Hit, Some((i,w.0)));
+        }
+        s.helper_damage(11, i, P1, (2., 4.));
+        s.begin_disc(false, P1.into(), 2, Motion { frame: 1., ..m }, true);
+        let h = s.read_helper(true, 11, i, || unreachable!());
+        let w = s.plain_disc(i, || None, h, false, |_,_| None);
+        assert_eq!(w.is_some(), !spent);
+        if let Some(w) = w { s.finish_disc(12, event, Some((i,w.0))); }
+        if event == Pending { assert_eq!(s.counts(), (1,1)); s.finish_disc(12, Recovered, None); }
+        assert_eq!(s.counts(), (2,2), "credit the issuing family exactly once");
+        assert!(s.read_helper(true, 11, i, || unreachable!()).is_none());
+        let fresh = s.plain_disc(i, || Some(0.1), None, false, |_,_| None).expect("new move's own allowance");
+        s.finish_disc(13, Hit, Some((i,fresh.0)));
+        assert_eq!(s.counts(), (3,3), "new move's own streak credit");
+    }
+}
+
+#[test]
+fn mixed_helper_sources() {
+    for first in [WEAPON,P1] {
+        let mut s = live();
+        let i = s.begin_disc(false, P1.into(), 0, Motion { status: 1, kind: 8, frame: 7. }, true);
+        s.plain_disc(i, || Some(0.2), None, false, |_,_| None).unwrap();
+        for value in [0., -1., f32::NAN, f32::INFINITY, f32::EPSILON] { s.helper_damage(7, i, WEAPON2, (16., value)); }
+        assert!(s.read_helper(true, 7, i, || unreachable!()).is_none());
+        s.helper_damage(7, i, first, (0., 4.));
+        s.helper_damage(7, i, P1, (4., 4.));
+        let native = s.read_helper(true, 7, i, || unreachable!());
+        let result = s.plain_disc(i, || None, native, false, |_,_| None);
+        assert_eq!(result.map(|w| (w.0.source,w.1,w.2)), (first == WEAPON).then_some((WEAPON,false,None)));
+        s.finish_disc(8, crate::model::eggs::TargetEvent::Hit, result.map(|w| (i,w.0)));
+        assert!(s.read_helper(true, 7, i, || unreachable!()).is_none());
+        assert_eq!(s.egg_available(i, WEAPON, false), first != WEAPON);
+    }
 }
 
 #[test]

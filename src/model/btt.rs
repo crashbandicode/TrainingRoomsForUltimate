@@ -980,6 +980,20 @@ pub enum Search {
     Deepest,
 }
 
+impl Search {
+    /// Visit one native article in enumeration order. Returning true ends a First search.
+    pub fn consider(self, best: &mut Option<(u32, f32)>, id: u32, hits: &[eggs::Hit], spot: [f32; 2], rule: u8, aerial: bool) -> bool {
+        for hit in hits {
+            if hit.3 <= 0.0 || !eggs::counts(rule, aerial, hit.3) { continue; }
+            if let Some(depth) = eggs::depth(hit, spot) {
+                if best.is_none_or(|(_, previous)| depth > previous) { *best = Some((id, depth)); }
+                if self == Self::First { return true; }
+            }
+        }
+        false
+    }
+}
+
 /// Only P1's owned pool and ArticleModule supply objects; Off performs no discovery or hit reads. An article's hit counts as
 /// `Breaks on` (`rule`, with `aerial` Player 1's own status) allows that hit (rc.15, both practice games: docs/DECISIONS.md).
 pub fn projectile_breaks(

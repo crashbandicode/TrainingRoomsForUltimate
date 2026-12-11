@@ -1527,7 +1527,7 @@ unsafe fn pass(actor: super::hitbox::CollisionFighter, facts: crate::model::scen
                 publish_path_input(&mode, false);
             }
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
-                super::btt_projectiles::sample(&mut mode.streak, actor, hits.iter().any(|h| h.3 > 0.0), true, false)
+                super::btt_projectiles::sample(&mut mode.streak, actor, hits.iter().any(|h| h.3 > 0.0), true, None)
             } else {
                 None
             };

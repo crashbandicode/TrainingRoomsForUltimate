@@ -160,6 +160,41 @@ fn filtered_cpu_contacts() -> bool {
     hitbox_choice::egg_rules_needed() || !hitbox_choice::eggs_projectiles()
 }
 
+/// Called only for the published receiver in ordinary Training. The event owns its collision entry
+/// and stack until return. Qualify the source now: scalar polling later cannot separate two hits.
+pub(super) unsafe fn helper_transaction(origin: scene::Session, target: u64, module: usize, entry: usize, sp: usize) -> Option<()> {
+    if !INSTALLED.load(Ordering::Acquire) || EGG_START.load(Ordering::Acquire) || RESET_PENDING.load(Ordering::Acquire)
+        || hitbox_choice::egg_rules_needed() || egg_input_held() || super::states::is_loading() { return None; }
+    let mut guard = RUN.try_lock()?;
+    let EggState { run, streak, .. } = &mut *guard;
+    (Run::running(run) && !run.cpu_target() && run.egg_at().is_some() && lockon_key(run.target_id()) == target).then_some(())?;
+    let record = trace_fields::child(module, sites_hitbox::damage_record::RECORDS)?;
+    let (before, increment) = (trace_fields::read(record, 4)?, trace_fields::read(sp, 0xc)?);
+    crate::model::hit_streak::HelperReceipt::positive(before, increment).then_some(())?;
+    let source: u32 = trace_fields::read(entry, 0x24)?;
+    let p1 = natives::module_accessor(0)?;
+    let (owner, from) = if source >> 28 == 0 { let from = egg_player_body(source, p1)?; (from, from) } else {
+        (hitbox_choice::eggs_projectiles() && matches!(source >> 28, 1 | 4) && state_natives::object_is_active(source)).then_some(())?;
+        let from = optional_actor_accessor(source)?;
+        (trace_source(from)?.object == source).then_some(())?;
+        (egg_player_body(trace_combat_owner(from)?, p1)?, from)
+    };
+    let actor = CollisionFighter::capture(origin, owner)?;
+    let motion = super::btt_projectiles::practice_motion(actor)?;
+    let power = if run.rule() >= eggs::STRONG {
+        let slot = i32::from(trace_fields::read::<u8>(entry, 0x32)?);
+        (slot < hitbox::SLOTS).then_some(())?;
+        let data = natives::attack_data(from, slot);
+        crate::model::btt::pointer_ok(data).then_some(())?;
+        trace_fields::read(data, layout::POWER)?
+    } else { 0.0 };
+    (eggs::counts(run.rule(), motion.status == eggs::ATTACK_AIR, power) && actor.collision_live()).then_some(())?;
+    let partner = natives::fighter_kind(owner)? == *smash::lib::lua_const::FIGHTER_KIND_NANA;
+    let index = streak.begin_disc(partner, actor.life.bits(), RESTORE_EPOCH.load(Ordering::Acquire), motion, source == actor.life.id);
+    streak.helper_damage(target, index, source, (before, increment));
+    Some(())
+}
+
 fn egg_keys_needed() -> bool {
     super::practice::is(Game::Eggs) && hitbox_choice::egg_rules_needed() && !eggs_finished()
 }
@@ -302,7 +337,7 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     rows[0] = practice_games::effective(Game::Eggs, rows[0], super::practice::active());
     // The fighter object's own entry field, as the reset hub reads it: not a game call.
     let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
-    let EggState { run, streak, cpu_streak_dirty, progress, .. } = &mut *state;
+    let EggState { run, streak, cpu_streak_dirty, progress } = &mut *state;
     let previous_target = run.target_id();
     let plan = run.plan(rows, seed, entry, scene::facts);
     if seed.is_some() {
@@ -353,14 +388,11 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     let hits = &hits[..if held { 0 } else { n }];
     let before = streak.counts();
     let owner = if !held && !run.ended() {
-        super::btt_projectiles::sample(streak, actor, hits.iter().any(|h| h.3 > 0.0), false, !run.cpu_target())
+        let disc = (!run.cpu_target()).then(|| (kind == *smash::lib::lua_const::FIGHTER_KIND_NANA, RESTORE_EPOCH.load(Ordering::Acquire)));
+        super::btt_projectiles::sample(streak, actor, hits.iter().any(|h| h.3 > 0.0), false, disc)
     } else {
         None
     };
-    let target = lockon_key(run.target_id());
-    if let Some((_, body)) = owner.filter(|_| !run.cpu_target()) {
-        streak.egg_life(body, actor.life.bits(), RESTORE_EPOCH.load(Ordering::Acquire));
-    }
     let mut source = None;
     #[cfg(feature = "diag")]
     if let Some([dx, dy]) = crate::runtime::diag_reload::take_egg_request() {
@@ -440,7 +472,6 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
         for hit in &post_sim[..count] {
             if let Some((_, body)) = owner { streak.projectile(body, hit.object, || true); }
         }
-        let fighter_id = natives::battle_object_id(at);
         hitbox_choice::with_egg_run(|rules| {
             let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
             let busy = tracking && (rules.is_none() || tracker.is_none());
@@ -455,12 +486,13 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
                 // A target created inside this pass did not exist when the preceding sample was taken.
                 let articles = if serial == previous_target { (&post_sim[..count], complete) } else { (&[][..], !projectiles) };
                 tracker.egg_frame(at, &rules.definition, (rule, aerial), Some(disc(serial, position)), articles,
-                    |id| owner.is_some_and(|(_, body)| streak.egg_available(body, id, false)));
+                    owner.map(|(_,body)| (&mut *streak, body)));
                 let contact = tracker.resolve_egg(position);
                 tracker.finish_egg_frame();
-                let (object, depth) = contact?;
-                source = Some(object);
-                Some((object == fighter_id, Some(depth)))
+                let (_, body) = owner?;
+                let (issuer, melee, depth) = streak.ruled_disc(body, contact?);
+                source = Some(issuer);
+                Some((melee, depth))
             }};
             let result = run.pass_driven(pass, &mut drive, &egg_clearance);
             if busy && run.target_id() != previous_target { run.observation_gap(run.target_id()); }
@@ -476,26 +508,15 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
         let mut drive = egg_progress::Driver { tracker: None, rules: None, generation: 0,
             capture: progress.as_deref_mut(), old: None, request: None,
             contact: &mut |_, _, serial, egg| {
-                let (fighter, body) = owner?;
-                let mut available = |id| streak.egg_available(body, id, false);
-                if let Some(depth) = available(fighter).then(|| disc(serial, egg).deepest(rule, aerial, hits, trails)).flatten() {
-                    return Some((true, Some(depth)));
-                }
-                let helper = super::lockon::hit(origin, at, 0, target, rule, aerial, projectiles).map(|(source, _)| source).filter(|id| available(*id));
-                source = helper;
-                eggs::other_break(grader, helper.is_some(), |deepest| {
-                    let (projectile, depth) = super::btt_projectiles::hit(
-                        actor,
-                        egg,
-                        rule,
-                        aerial,
-                        projectiles,
-                        if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First },
-                        false, &mut available,
-                    )?;
-                    source = helper.or(Some(projectile));
-                    Some(depth)
-                }).map(|depth| (false, depth))
+                let (_, body) = owner?;
+                let key = lockon_key(serial);
+                let native = streak.read_helper(super::lockon::observes_damage(), key, body,
+                    || super::lockon::hit(origin, at, 0, key, rule, aerial, projectiles).map(|(id, _)| id));
+                let (issuer, melee, depth) = streak.plain_disc(body, || disc(serial, egg).deepest(rule, aerial, hits, trails), native, grader,
+                    |deepest, available| super::btt_projectiles::hit(actor, egg, rule, aerial, projectiles,
+                        if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First }, false, available))?;
+                source = Some(issuer);
+                Some((melee, depth))
             }};
         let result = run.pass_driven(pass, &mut drive, &egg_clearance);
         drive.finish(run, progress_kind, true);
@@ -507,12 +528,10 @@ unsafe fn eggs_pass(fighter: usize, actor: CollisionFighter, kept_cursor: &mut O
     }
     let event = run.event();
     let contact = matches!(event, TargetEvent::Hit | TargetEvent::Pending);
-    let credit = owner.and_then(|(owner, _)| {
-        if run.melee() { Some((owner, owner)) } else { source.map(|source| (owner, source)) }
-    });
-    egg_streak(streak, event, credit);
+    if run.cpu_target() { egg_streak(streak, event, None); } else {
+        streak.finish_disc(lockon_key(run.target_id()), event, owner.and_then(|(_, body)| source.map(|s| (body, s))));
+    }
     if let Some((_, body)) = owner {
-        if let Some((_, issuer)) = credit.filter(|_| contact && !run.cpu_target()) { streak.egg_available(body, issuer, true); }
         if run.cpu_target() { streak.end(body); } else { streak.end_disc(body, |id| state_natives::object_is_active(id)); }
     }
     // The fighter whose attack broke the egg freezes on contact, including a pending break.
@@ -777,7 +796,7 @@ unsafe fn eggs_cpu(
                     let lost = missed != u64::MAX && missed >> 32 == u64::from(generation)
                         && trace_tick().wrapping_sub(missed as u32) <= 1;
                     if tracking && lost { run.observation_gap(previous_target); }
-                    live.egg_frame(owner, &rules.definition, (eggs::ANY, false), None, (&post_sim[..count], complete && !lost), |_| true);
+                    live.egg_frame(owner, &rules.definition, (eggs::ANY, false), None, (&post_sim[..count], complete && !lost), None);
                     Some(position)
                 })();
                 if tracking && observed.is_none() { run.observation_gap(previous_target); }
@@ -2953,10 +2972,10 @@ pub fn install(closure: bool) -> bool {
 }
 
 /// Record the visualizer and the separately installed spacing hook in the same install line.
-pub fn reports(found: &[GuardOutcome; N], visualizer: bool, spacing: bool) -> [SiteReport; N] {
+pub fn reports(found: &[GuardOutcome; N], visualizer: bool, spacing: bool, helper: bool) -> [SiteReport; N] {
     std::array::from_fn(|i| {
         let site = &sites_hitbox::SITES[i];
-        SiteReport { site: site.name, found: found[i], written: sites_hitbox::reported_write(site, found[i], visualizer, spacing) }
+        SiteReport { site: site.name, found: found[i], written: sites_hitbox::reported_write(site, found[i], visualizer, spacing, helper) }
     })
 }
 

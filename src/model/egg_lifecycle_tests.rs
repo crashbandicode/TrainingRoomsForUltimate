@@ -105,6 +105,35 @@ fn offstage_contact_waits_for_an_excursion_then_a_return() {
 }
 
 #[test]
+fn lost_at_first_contact() {
+    use crate::model::hit_streak::{Motion, Streak};
+    let mut run = target(0);
+    run.track_progress(true);
+    run.area = Some(OFF_STAGE);
+    run.observe_recovery(Recovery::Lost);
+    let mut streak = Streak::EMPTY;
+    let index = streak.begin_disc(false, 5, 0, Motion { status: 5, kind: 8, frame: 7. }, true);
+    let article = 0x1000_0003;
+    for expected in [TargetEvent::Miss, TargetEvent::None] {
+        let pass = Pass { tick: true, y: 0., hits: &[], air: false, kind: 0 };
+        run.pass_contact(pass, |_, at| {
+            let contact = streak.plain_disc(index, || None, None, false, |_, available| {
+                let mut best = None;
+                if available(article) {
+                    let xyz = [at[0],at[1],0.];
+                    crate::model::btt::Search::First.consider(&mut best, article, &[Hit(xyz,xyz,1.,12.)], at, ANY, false);
+                }
+                best
+            });
+            contact.map(|(_,melee,grade)| (melee,grade))
+        }, &|_,_,_,_| false);
+        assert_eq!((run.event(),run.score,run.recovering()), (expected,0,false));
+        assert!(!streak.egg_available(index, article, false));
+    }
+    assert!(run.egg_at().is_some());
+}
+
+#[test]
 fn offstage_contact_is_cancelled_by_ko_or_bottom_blast() {
     let mut run = target(1);
     run.area = Some(OFF_STAGE);

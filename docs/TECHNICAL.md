@@ -62,6 +62,10 @@ Build tag in the menu footer <video width="640" src="https://git.syntaxbyexample
 | Exceptions | RC10 and takes naming a different build. |
 | Provenance | [Media index](MEDIA.md). |
 
+### Eggs-ercise helper hits
+
+In native Training, the optional `damage_record_dealt` inline hook at `main+0x4028e0` observes a damage increase on the current disc’s helper. The receipt keeps the issuing move or article until scoring. If the 64-byte guard differs from stock, the helper uses its polled damage record.
+
 ### Break the Targets terrain
 
 The placement poll clips input against the current stage's cached main-body outline and a session-local store of the last four faces discovered by native casts. Each stored face holds two world endpoints with its air side encoded by their order. Stop and slide share the finite-segment projection used by Tech practice. The admitted Player 1 fighter pass establishes an open-air origin and checks each requested span from the last certified point, including spans that appear clear against the outline. It records returned blocking faces and checks projected tangential travel. At a certified stop, it also remembers the finite face and which side faces air. When the cursor moves away, it excludes only that face from the cast and still checks for other solids, including on the reverse ray. Running renders use the certified point and hold it whenever live reads cannot verify a step. Held One Frame input can draw a provisional point using known geometry until the next fighter pass certifies or corrects it.

@@ -68,10 +68,10 @@ impl Body {
         self.weapons.iter().any(|weapon| weapon.motion == serial)
     }
 
-    fn begin(&mut self, motion: Motion, attack: bool) -> bool {
+    fn begin(&mut self, motion: Motion, attack: bool, held: u32) -> bool {
         let mut missed = false;
         if !motion.follows(self.motion) {
-            missed = self.attack && !self.hit && !self.has_weapon(self.serial);
+            missed = self.attack && !self.hit && held != self.serial && !self.has_weapon(self.serial);
             self.serial = self.serial.wrapping_add(1).max(1);
             self.egg_spent = false;
             (self.attack, self.hit) = (false, false);
@@ -97,7 +97,7 @@ impl Body {
             .or_else(|| self.weapons.iter().position(|w| w.motion == 0 && !w.egg_spent))
     }
 
-    fn expired_miss(&mut self, mut live: impl FnMut(u32) -> bool) -> bool {
+    fn expired_miss(&mut self, held: u32, mut live: impl FnMut(u32) -> bool) -> bool {
         let mut missed = false;
         for i in 0..self.weapons.len() {
             let weapon = self.weapons[i];
@@ -108,33 +108,32 @@ impl Body {
                 self.weapons[i].seen = false;
             } else {
                 self.weapons[i] = Projectile { id: weapon.id, egg_spent: weapon.egg_spent && live(weapon.id), ..Projectile::EMPTY };
-                missed |= weapon.attack && !weapon.hit && weapon.motion != self.serial && !self.has_weapon(weapon.motion);
+                missed |= weapon.attack && !weapon.hit && weapon.motion != self.serial && weapon.motion != held && !self.has_weapon(weapon.motion);
             }
         }
         missed
     }
 
-    fn credit(&mut self, source: u32) -> bool {
-        let serial = if self.owner == Some(source) {
-            if !self.attack || self.hit {
-                return false;
-            }
-            self.serial
+    fn family(&self, source: u32) -> Option<(u32, bool)> {
+        if self.owner == Some(source) {
+            Some((self.serial, self.attack && !self.hit))
         } else {
-            let Some(weapon) = self.weapons.iter().find(|weapon| weapon.motion != 0 && weapon.id == source) else {
-                return false;
-            };
-            if weapon.hit {
-                return false;
-            }
-            weapon.motion
-        };
+            self.weapons.iter().find(|w| w.motion != 0 && w.id == source).map(|w| (w.motion, !w.hit))
+        }
+    }
+
+    fn mark_hit(&mut self, serial: u32) {
         if serial == self.serial {
             self.hit = true;
         }
         for weapon in self.weapons.iter_mut().filter(|weapon| weapon.motion == serial) {
             weapon.hit = true;
         }
+    }
+
+    fn credit(&mut self, source: u32) -> bool {
+        let Some((serial, true)) = self.family(source) else { return false; };
+        self.mark_hit(serial);
         true
     }
 }
@@ -145,6 +144,62 @@ pub struct Streak {
     current: u32,
     best: u32,
     bodies: [Body; 2],
+    helper: Option<HelperReceipt>,
+}
+
+/// Source as it existed at contact. A projectile's full object ID names its lifetime;
+/// only a fighter's allowance is renewed by advancing the owning body's move serial.
+#[derive(Clone, Copy)]
+pub struct DiscIssuer { pub source: u32, serial: u32 }
+
+#[derive(Clone, Copy)]
+pub struct HelperReceipt { target: u64, life: (u64, u32), issuer: DiscIssuer, credit: bool }
+
+impl HelperReceipt {
+    pub fn positive(before: f32, increment: f32) -> bool {
+        let after = before + increment;
+        before.is_finite() && after.is_finite() && after > before
+    }
+}
+
+impl Streak {
+    fn held_family(&self, body: usize) -> u32 {
+        self.helper.filter(|h| h.credit && h.life == self.bodies[body].egg_life).map_or(0, |h| h.issuer.serial)
+    }
+
+    pub fn helper_damage(&mut self, target: u64, body: usize, source: u32, change: (f32, f32)) {
+        if !HelperReceipt::positive(change.0, change.1) || self.helper.is_some() || !self.egg_available(body, source, false) { return; }
+        if self.bodies[body].owner != Some(source) { self.projectile(body, source, || true); }
+        let b = &self.bodies[body];
+        let (serial, credit) = b.family(source).unwrap_or_default();
+        self.helper = Some(HelperReceipt { target, life: b.egg_life, issuer: DiscIssuer { source, serial }, credit: self.enabled && credit });
+    }
+
+    pub fn read_helper(&self, observing: bool, target: u64, body: usize, poll: impl FnOnce() -> Option<u32>) -> Option<DiscIssuer> {
+        if observing { self.helper.filter(|h| h.target == target && h.life == self.bodies[body].egg_life).map(|h| h.issuer) }
+        else { poll().map(|id| self.issuer(body, id)) }
+    }
+
+    /// Drain at the scoring boundary. A receipt holds its family open just like a live article;
+    /// only an accepted winner of that family gets the credit. Never charge the current move by ID alone.
+    pub fn finish_disc(&mut self, target_after: u64, event: super::eggs::TargetEvent, winner: Option<(usize, DiscIssuer)>) {
+        use super::eggs::TargetEvent::{Hit, Pending, Recovered, Miss};
+        let mut paid = false;
+        if let Some(h) = self.helper.filter(|h| winner.is_some() || h.target != target_after) {
+            self.helper = None;
+            if let Some(b) = self.bodies.iter_mut().position(|b| b.owner.is_some() && b.egg_life == h.life).filter(|_| h.credit) {
+                let body = &mut self.bodies[b];
+                if winner.is_some_and(|(i, w)| i == b && w.serial == h.issuer.serial) {
+                    body.mark_hit(h.issuer.serial);
+                    paid = true;
+                } else if body.serial != h.issuer.serial && !body.has_weapon(h.issuer.serial) { self.current = 0; }
+            }
+        }
+        if matches!(event, Hit | Pending) {
+            let credit = paid || winner.is_some_and(|(i,w)| self.enabled && !self.rolled(i,w) && self.bodies[i].credit(w.source));
+            if event == Pending { self.reserved = credit; } else if credit { self.increment(); }
+        } else if event == Recovered { self.recover(); } else if event == Miss { self.miss(); }
+    }
 }
 
 impl Streak {
@@ -154,6 +209,7 @@ impl Streak {
         current: 0,
         best: 0,
         bodies: [Body::EMPTY; 2],
+        helper: None,
     };
 
     pub fn enabled(&self) -> bool {
@@ -162,6 +218,7 @@ impl Streak {
 
     /// Fresh round (or Off). The best stays with the game for the session.
     pub fn restart(&mut self, enabled: bool) {
+        self.helper = None;
         for body in &mut self.bodies {
             *body = Body::EMPTY;
         }
@@ -184,12 +241,17 @@ impl Streak {
         let index = self.bodies.iter().position(|body| body.owner == Some(owner))
             .or_else(|| self.bodies.iter().position(|body| body.owner.is_none()))
             .unwrap_or(0);
+        self.begin_at(index, owner, motion, attack)
+    }
+
+    fn begin_at(&mut self, index: usize, owner: u32, motion: Motion, attack: bool) -> usize {
+        let held = self.held_family(index);
         let body = &mut self.bodies[index];
         if body.owner != Some(owner) {
             *body = Body::EMPTY;
             body.owner = Some(owner);
         }
-        if body.begin(motion, attack && self.enabled) && self.enabled {
+        if body.begin(motion, attack && self.enabled, held) && self.enabled {
             self.current = 0;
         }
         index
@@ -220,16 +282,18 @@ impl Streak {
     }
 
     pub fn end_disc(&mut self, index: usize, live: impl FnMut(u32) -> bool) {
-        if self.bodies[index].expired_miss(live) && self.enabled { self.current = 0; }
+        let held = self.held_family(index);
+        if self.bodies[index].expired_miss(held, live) && self.enabled { self.current = 0; }
     }
 
-    pub fn egg_life(&mut self, index: usize, fighter: u64, restore: u32) {
+    pub fn begin_disc(&mut self, partner: bool, fighter: u64, restore: u32, motion: Motion, attack: bool) -> usize {
+        let index = usize::from(partner);
         let b = &mut self.bodies[index];
-        if b.egg_life != (fighter, restore) {
-            b.egg_life = (fighter, restore);
-            b.egg_spent = false;
-            for w in &mut b.weapons { w.egg_spent = false; }
+        if self.helper.is_some_and(|h| h.life.1 != restore || h.life == b.egg_life && b.owner.is_some() && h.life.0 != fighter) { self.helper = None; }
+        if b.egg_life != (fighter, restore) || b.owner != Some(fighter as u32) {
+            *b = Body { owner: Some(fighter as u32), egg_life: (fighter, restore), ..Body::EMPTY };
         }
+        self.begin_at(index, fighter as u32, motion, attack)
     }
 
     /// Query during selection; spend only the winning issuer, independently of streak-family credit.
@@ -244,6 +308,41 @@ impl Streak {
         let available = !*mark;
         *mark |= spend;
         available
+    }
+
+    pub fn issuer(&self, body: usize, source: u32) -> DiscIssuer {
+        let b = &self.bodies[body];
+        DiscIssuer { source, serial: if self.helper.is_some() && b.owner != Some(source) { b.family(source).map_or(0, |f| f.0) } else { b.serial } }
+    }
+
+    pub fn rolled(&self, body: usize, issuer: DiscIssuer) -> bool {
+        self.bodies[body].owner == Some(issuer.source) && issuer.serial != self.bodies[body].serial
+    }
+
+    fn accept_disc(&mut self, body: usize, issuer: DiscIssuer, melee: bool, depth: Option<f32>) -> (DiscIssuer, bool, Option<f32>) {
+        if !self.rolled(body, issuer) { self.egg_available(body, issuer.source, true); }
+        (issuer, melee, depth)
+    }
+
+    pub fn ruled_disc(&mut self, body: usize, contact: (u32, f32)) -> (DiscIssuer, bool, Option<f32>) {
+        let (id, depth) = contact;
+        self.accept_disc(body, self.issuer(body, id), self.bodies[body].owner == Some(id), Some(depth))
+    }
+
+    /// Preserve body, helper, article priority. A helper may carry the preceding move's serial.
+    pub fn plain_disc(&mut self, body: usize, melee_depth: impl FnOnce() -> Option<f32>, helper: Option<DiscIssuer>, graded: bool,
+        articles: impl FnOnce(bool, &mut dyn FnMut(u32) -> bool) -> Option<(u32, f32)>) -> Option<(DiscIssuer, bool, Option<f32>)> {
+        let fighter = self.bodies[body].owner?;
+        if let Some(depth) = self.egg_available(body, fighter, false).then(melee_depth).flatten() {
+            return Some(self.accept_disc(body, self.issuer(body, fighter), true, Some(depth)));
+        }
+        let mut winner = helper.filter(|&h| self.rolled(body, h) || self.egg_available(body, h.source, false));
+        let depth = super::eggs::other_break(graded, winner.is_some(), |deepest| {
+            let (source, depth) = articles(deepest, &mut |id| self.egg_available(body, id, false))?;
+            winner.get_or_insert(self.issuer(body, source));
+            Some(depth)
+        })?;
+        Some(self.accept_disc(body, winner?, false, depth))
     }
 
     fn credit(&mut self, owner: u32, source: u32) -> bool {

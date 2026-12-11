@@ -28,21 +28,29 @@ unsafe fn active_article(article: usize) -> Option<(u32, usize)> {
 /// Observe attack boundaries and owned live weapons before the target-scoring pass.
 /// # Safety
 /// Called on the game thread with a live fighter accessor.
-pub(super) unsafe fn sample(streak: &mut Streak, owner: hitbox::CollisionFighter, damaging: bool, nested: bool, discs: bool) -> Option<(u32, usize)> {
-    if !discs && !Streak::enabled(streak) {
+pub(super) unsafe fn sample(streak: &mut Streak, owner: hitbox::CollisionFighter, damaging: bool, nested: bool, disc: Option<(bool,u32)>) -> Option<(u32, usize)> {
+    if disc.is_none() && !Streak::enabled(streak) {
         return None;
     }
     let id = owner.life.id;
     let live = || owner.collision_live();
-    use crate::model::state::read_while_current;
-    let motion = Motion {
-        status: read_while_current(&live, || game::natives::status_kind(owner.accessor))?,
-        kind: read_while_current(&live, || game::natives::motion_kind(owner.accessor))?,
-        frame: read_while_current(&live, || game::natives::motion_frame(owner.accessor))?,
+    let motion = practice_motion(owner)?;
+    let body = match disc {
+        Some((partner, epoch)) => streak.begin_disc(partner, owner.life.bits(), epoch, motion, damaging),
+        None => streak.begin(id, motion, damaging),
     };
-    let body = streak.begin(id, motion.practice(), damaging);
     if Streak::enabled(streak) { observe_articles(streak, owner, body, nested); }
     live().then_some((id, body))
+}
+
+pub(super) unsafe fn practice_motion(owner: hitbox::CollisionFighter) -> Option<Motion> {
+    use crate::model::state::read_while_current;
+    let live = || owner.collision_live();
+    Some(Motion {
+        status: read_while_current(&live, || natives::status_kind(owner.accessor))?,
+        kind: read_while_current(&live, || natives::motion_kind(owner.accessor))?,
+        frame: read_while_current(&live, || natives::motion_frame(owner.accessor))?,
+    }.practice())
 }
 
 /// Enumerate live article records until the visitor accepts one. The guarded
@@ -210,16 +218,7 @@ pub(super) unsafe fn hit(owner: hitbox::CollisionFighter, spot: [f32; 2], rule: 
         if hits[..n].iter().any(|h| h.3 > 0.0 && eggs::breaks(eggs::ANY, false, h, spot)) {
             crate::runtime::diag_log::diagnostic(format_args!("[Btt] projectile id={id:#x} owner={:#x} at={at:#x} hits={n} target={spot:?} rule={rule}", owner.accessor));
         }
-        for hit in &hits[..n] {
-            if hit.3 <= 0.0 || !eggs::counts(rule, aerial, hit.3) { continue; }
-            if let Some(depth) = eggs::depth(hit, spot) {
-                if best.is_none_or(|(_, previous)| depth > previous) {
-                    best = Some((id, depth));
-                }
-                if search == Search::First { return true; }
-            }
-        }
-        false
+        search.consider(&mut best, id, &hits[..n], spot, rule, aerial)
     });
     owner.collision_live().then_some(best).flatten()
 }

@@ -150,7 +150,7 @@ fn disc_routes_against_no_contact() {
             let [x,y] = game.egg_at().unwrap();
             hit.pill = eggs::Hit([x+offset,y,0.], [x+offset,y,0.], 2., 14.);
             let motion = Motion { status: 3, kind: 4, frame: if fresh_body { 1. } else { 6. + tick as f32 } };
-            let index = streak.begin(fighter, motion, true);
+            let index = streak.begin_disc(false, fighter.into(), 0, motion, true);
             let mut candidates = vec![hit];
             if article_finish && tick == 4 {
                 let article = TraceHit { object: 0x10000003, ..hit };
@@ -164,24 +164,26 @@ fn disc_routes_against_no_contact() {
                 let disc = eggs::Disc(at, None);
                 if ruled {
                     for &h in &candidates {
-                        let target = streak.egg_available(index, h.object, false).then_some((0,ContactTarget::practice(disc,false)));
-                        frame.candidate(&attempt, &rules, h, (eggs::ANY,false), target, |_,_,_| {});
+                        frame.egg_candidate(&attempt, &rules, h, (eggs::ANY,false), (Some(disc), false), Some((&mut streak,index)));
                     }
                     frame.observe(&mut attempt, tick, tick, true);
-                    winner = frame.resolve(&mut attempt,0).0;
+                    winner = frame.resolve(&mut attempt,0).0.map(|w| streak.ruled_disc(index, w));
                 } else {
-                    winner = candidates.iter().filter(|h| streak.egg_available(index,h.object,false))
-                        .find_map(|h| disc.deepest(eggs::ANY,false,&[h.pill],0).map(|d| (h.object,d)));
+                    winner = streak.plain_disc(index, || disc.deepest(eggs::ANY,false,&[hit.pill],0), None, true, |deepest, available| {
+                        let mut best = None;
+                        let search = if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First };
+                        for h in candidates.iter().skip(1) {
+                            if available(h.object) && search.consider(&mut best, h.object, &[h.pill], at, eggs::ANY, false) { break; }
+                        }
+                        best
+                    });
                 }
-                winner.map(|(id,d)| (id == fighter,Some(d)))
+                winner.map(|(_,melee,d)| (melee,d))
             }, &|_,_,_,_| false);
-            if let Some((id,_)) = winner {
-                assert!(streak.egg_available(index,id,true));
-                streak.hit(fighter,id);
-            }
+            streak.finish_disc(game.target_id().into(), game.event(), winner.map(|w| (index,w.0)));
             streak.end_disc(index, |_| true);
             let broken = tick == 1 || tick == 4;
-            assert_eq!(winner.map(|w| w.0), broken.then_some(if article_finish && tick==4 { 0x10000003 } else { fighter }));
+            assert_eq!(winner.map(|w| w.0.source), broken.then_some(if article_finish && tick==4 { 0x10000003 } else { fighter }));
             assert_eq!(game.event(), if broken { eggs::TargetEvent::Hit } else { eggs::TargetEvent::None });
             let score = 1 + u32::from(tick == 4);
             assert_eq!((game.score, attempt.summary(), attempt.flash_mask()),
@@ -192,8 +194,8 @@ fn disc_routes_against_no_contact() {
             assert_eq!(completed.is_some(), broken);
             if let Some(t) = completed {
                 assert_eq!((t.serial,t.frames,t.expired,t.incomplete), (score,if tick==1 {1} else {3},false,false));
-                let choice = p::attribution(if ruled {p::Rule::Quiz} else {p::Rule::Any}, 2,deal.current().map(|i| i as u32),frame.egg_choice());
-                saved.record(p::TargetRow::new(t.cell,choice,p::Sample { frames:t.frames, expired:t.expired, wrong:attempt.egg_wrong(serial).unwrap_or(0) }));
+                let grade = ruled.then(|| p::Grade { serial, requested:deal.current().map(|i| i as u32), winner:frame.egg_choice(), wrong:attempt.egg_wrong(serial).unwrap() });
+                saved.record(p::TargetRow::completed(t, if ruled {p::Rule::Quiz} else {p::Rule::Any}, 2, grade, true).unwrap());
             }
             journal.push((game.target_id(), game.egg_at(), game.score, completed, asked, rng.clone(), streak.counts()));
         }

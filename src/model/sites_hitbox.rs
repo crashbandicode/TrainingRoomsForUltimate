@@ -112,15 +112,20 @@ pub const AREA_WIND_RAD_ARG9_OFFSET: usize = 0x22a_8f30;
 pub const OVERLAY_PROCESS_END_OFFSET: usize = 0x3a_de50;
 
 /// Hook rows in the guard table order.
-pub const HOOK_ROWS: [&str; 9] =
-    ["hitbox_attack", "hitbox_catch", "hitbox_set_rebound", "hitbox_area_wind", "hitbox_area_wind_arg10", "hitbox_area_wind_rad", "hitbox_area_wind_rad_arg9", "spacing_hit_handler", "overlay_process_end"];
+pub const HOOK_ROWS: [&str; 10] =
+    ["hitbox_attack", "hitbox_catch", "hitbox_set_rebound", "damage_record_dealt", "hitbox_area_wind", "hitbox_area_wind_arg10", "hitbox_area_wind_rad", "hitbox_area_wind_rad_arg9", "spacing_hit_handler", "overlay_process_end"];
 pub const SPACING_HIT_HANDLER_OFFSET: usize = 0x402_d14;
 
 pub static SITES: [Site; 47] = include!(concat!(env!("OUT_DIR"), "/tables/sites_hitbox.SITES.rs"));
 
+/// Unlike ordinary readers, never install the observer over a tolerated foreign hook.
+pub fn helper_observer(lockon: bool, found: &[GuardOutcome; SITES.len()]) -> bool {
+    lockon && SITES.iter().zip(found).any(|(s, g)| s.offset == DAMAGE_DEALT_OFFSET && *g == GuardOutcome::Stock)
+}
+
 /// Report each hook's actual installer outcome in the shared table.
-pub fn reported_write(site: &Site, guard: GuardOutcome, visualizer: bool, spacing: bool) -> Written {
-    let installed = if site.name == "spacing_hit_handler" { spacing } else { visualizer };
+pub fn reported_write(site: &Site, guard: GuardOutcome, visualizer: bool, spacing: bool, helper: bool) -> Written {
+    let installed = match site.name { "damage_record_dealt" => helper, "spacing_hit_handler" => spacing, _ => visualizer };
     match (installed, site.kind) {
         (true, SeamKind::Hook { form: HookForm::Inline, .. }) => Written::Near,
         (true, SeamKind::Hook { form: HookForm::Replace, .. }) => Written::Far,

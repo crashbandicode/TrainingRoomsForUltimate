@@ -3762,3 +3762,11 @@ ceiling = 251393
 date = "2026-12-11"
 reason = "One accepted Eggs disc per fighter move or article lifetime. Reuse the Streak records; filter spent candidates before grading. Measured +89 vs 97be6c782 (+87 at 6115a9598, +2 to qualify the reset-time getter)."
 approved_by = "tr-primary-4, 2026-12-11 13:13:22Z (exact normalized count, subject to reuse review)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 251773
+date = "2026-12-11"
+reason = "One-hit successor: role-bound fighter records, one positive-damage helper receipt, and spending inside ordinary and ruled selection. Measured +380 normalized lines vs 174c69044."
+approved_by = "tr-primary-4, 2026-12-11 14:38:52Z (exact final count; full-fix ruling, subject to independent review)"

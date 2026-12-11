@@ -1,7 +1,7 @@
 //! A native search target for each breakable target in ordinary Training.
 
 use core::cell::RefCell;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use smash::app::{self, lua_bind::*, sv_battle_object, BattleObjectModuleAccessor as Accessor};
 use smash::lib::lua_const::*;
 use smash::phx::Vector3f;
@@ -23,6 +23,24 @@ use crate::model::lockon::{HELPER_CENTER_HEIGHT as CENTER_HEIGHT, HELPER_SCALE a
 const _: () = assert!(PICTURE_RADIUS == eggs::RADIUS);
 
 static USABLE: AtomicBool = AtomicBool::new(false);
+static OBSERVES: AtomicBool = AtomicBool::new(false);
+static EGG_MODULE: AtomicUsize = AtomicUsize::new(0);
+static EGG_KEY: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn observes_damage() -> bool { OBSERVES.load(Ordering::Acquire) }
+pub fn install_observer(stock: bool) {
+    if stock { skyline::install_hook!(egg_damage_add); OBSERVES.store(true, Ordering::Release); }
+}
+
+#[skyline::hook(offset = crate::model::sites_hitbox::DAMAGE_DEALT_OFFSET, inline)]
+unsafe fn egg_damage_add(ctx: &mut skyline::hooks::InlineCtx) {
+    let module = EGG_MODULE.load(Ordering::Acquire);
+    if module == 0 || ctx.registers[19].x() as usize != module || !super::practice::is(Game::Eggs) { return; }
+    let Some(origin) = scene::receipt().filter(|s| s.scene() == crate::model::scene::Scene::Training && s.serial() == HELPER_OWNER.load(Ordering::Acquire)) else { return; };
+    if ctx.registers[26].x() != 0 || HELPER_SCENE.load(Ordering::Acquire) != lra_reset::GENERATION.load(Ordering::Acquire) { return; }
+    let _scope = crate::runtime::alloc::HookScope::enter_hook(crate::runtime::alloc::HookId::EggDamage);
+    super::hitbox::helper_transaction(origin, EGG_KEY.load(Ordering::Acquire), module, ctx.registers[25].x() as usize, ctx.sp.x() as usize);
+}
 
 #[derive(Clone, Copy)]
 struct Handle {
@@ -62,7 +80,7 @@ pub fn is_helper(id: u32) -> bool {
         && scene::receipt() == Some(origin)
 }
 
-pub(super) fn end_practice() { ANY_HELPER.store(false, Ordering::Release); }
+pub(super) fn end_practice() { EGG_MODULE.store(0, Ordering::Release); ANY_HELPER.store(false, Ordering::Release); }
 
 pub fn set_usable(usable: bool) {
     USABLE.store(usable, Ordering::Release);
@@ -97,7 +115,7 @@ pub unsafe fn hit(
     let p1 = (*(owner as *const Accessor)).battle_object_id;
     (root == p1 && (source == p1 || projectiles && matches!(source >> 28, 1 | 4))).then_some(())?;
     let power = if rule >= eggs::STRONG {
-        let (attacker, attack, _) = super::input_display::struck(at)?;
+        let (attacker, attack, _) = super::input_display::struck_record(at)?;
         (attacker == source && i32::from(attack) < hitbox::SLOTS).then_some(())?;
         native::object_is_active(source).then_some(())?;
         let from = native::object_accessor(source);
@@ -276,6 +294,7 @@ pub unsafe fn update_practice_items(fighter: usize, origin: Option<scene::Sessio
     if !USABLE.load(Ordering::Acquire) { return; }
     let Some(origin) = origin.filter(|&s| scene::receipt() == Some(s)) else { return; };
     let active = super::practice::active().filter(|g| matches!(g, Game::Eggs | Game::Btt));
+    EGG_MODULE.store(0, Ordering::Release);
     let Ok(mut tracker) = LIVE.0.try_borrow_mut() else {
         return;
     };
@@ -332,5 +351,14 @@ pub unsafe fn update_practice_items(fighter: usize, origin: Option<scene::Sessio
         published.store(id, Ordering::Relaxed);
     }
     HELPER_SCENE.store(tracker.scene(), Ordering::Relaxed);
+    if let Some(t) = targets[0].filter(|_| observes_damage() && !super::hitbox_choice::egg_rules_needed()) {
+        let generation = tracker.scene();
+        if let Some((item, _)) = tracker.item_mut(generation, 0, t.key) {
+            if item.live() && scene::receipt() == Some(origin) {
+                EGG_KEY.store(t.key, Ordering::Relaxed);
+                EGG_MODULE.store(crate::engine::seams::native_fields::child(item.accessor as usize, sites_hitbox::damage_record::MODULE).unwrap_or(0), Ordering::Release);
+            }
+        }
+    }
     ANY_HELPER.store(ids.iter().any(|&id| id != 0), Ordering::Release);
 }
