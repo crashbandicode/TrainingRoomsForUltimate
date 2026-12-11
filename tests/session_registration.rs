@@ -688,7 +688,8 @@ fn independent_cpu_input_and_script_effects_recheck_the_incoming_owner() {
 #[test]
 fn hide_cursor_returns_to_the_original_native_object_and_preserves_its_unrelated_bits() {
     let tags = include_str!("../src/runtime/features/hide_cpu_tags.rs");
-    let retire = tags.split("unsafe fn return_body_fields(self, slot").nth(1).unwrap().split("impl Body").next().unwrap();
+    let retire = tags.split_once("unsafe fn return_body_fields(").unwrap().1.split("impl Body").next().unwrap();
+    assert!(retire.contains("if self.hidden & 0x80 != 0 && self.same_body(slot) { self.shield(false); }"));
     assert!(retire.contains("change.return_value(natives::is_flag(self.accessor, flag))"));
     assert!(retire.contains("if self.same_body(slot) { natives::set_flag(self.accessor, before, flag); }"));
     for condition in ["epoch.load(Ordering::Acquire) == self.entry_epoch", "returning(self.session)",

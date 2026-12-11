@@ -83,6 +83,12 @@ pub fn canonical(name: &str) -> bool {
         | "hide_cpu.jostle" | "hide_cpu.hurtbox" | "hide_cpu.stop")
 }
 
+use crate::model::{guard::SeamKind, sites::{Feature, Site}};
+
+pub const SHIELD_SLEEP: Site = Site { name: "hide_shield_sleep", offset: 0x2075350, feature: Feature::CpuCore, kind: SeamKind::Called,
+    guard: [0,128,64,249,8,0,64,249,2,233,64,249,33,0,0,18,64,0,31,214,0,0,0,0,0,0,0,0,0,0,0,0,0,128,64,249,8,0,64,249,2,245,64,249,33,0,0,18,64,0,31,214,0,0,0,0,0,0,0,0,0,0,0,0],
+    #[cfg(not(target_os = "switch"))] note: "ShieldModule::sleep for the current hidden CPU body" };
+
 /// Bit seven is a loan, unlike the seven canonical body operations. None means
 /// the body or its stock shield implementation could not be verified.
 pub fn shield_step(mask: &mut u8, hidden: bool, asleep: Option<u8>) -> Option<bool> {

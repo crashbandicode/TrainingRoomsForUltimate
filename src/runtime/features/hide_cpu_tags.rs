@@ -38,20 +38,19 @@ impl Tags {
     /// Call only with this record's current live accessor, on the game's body pass/return.
     unsafe fn shield(&mut self, hidden: bool) {
         use crate::engine::seams::native_fields::{child, read};
-        const SLEEP: usize = 0x2075350;
+        use super::hide::SHIELD_SLEEP;
         const IMPLEMENTATION: usize = 0x4c6cd0;
         if !hidden && self.hidden & 0x80 == 0 { return; }
         let base = game::text_base();
         let asleep = (|| {
-            for (offset, hash) in [(SLEEP, 0xd79cd4b3ef91b3a1), (IMPLEMENTATION, 0x70e75b4acabc5247)] {
-                (crate::model::late_hud::fnv1a64(&game::read_window(offset)) == hash).then_some(())?;
-            }
+            (game::granted(SHIELD_SLEEP.offset) && game::read_window(SHIELD_SLEEP.offset) == SHIELD_SLEEP.guard
+                && crate::model::late_hud::fnv1a64(&game::read_window(IMPLEMENTATION)) == 0x70e75b4acabc5247).then_some(())?;
             let module = child(self.accessor, 0x100)?;
             (read::<usize>(child(module, 0)?, 0x1d0)? == base + IMPLEMENTATION).then_some(())?;
             read::<u8>(module, 0x7f)
         })();
         if let Some(sleep) = super::hide::shield_step(&mut self.hidden, hidden, asleep) {
-            let call: extern "C" fn(usize, bool) = std::mem::transmute(base + SLEEP);
+            let call: extern "C" fn(usize, bool) = std::mem::transmute(base + SHIELD_SLEEP.offset);
             call(self.accessor, sleep);
         }
     }
@@ -160,7 +159,8 @@ pub(super) unsafe fn body_step(owner: FrameOwner, base: usize, hidden: bool, fla
                 if hidden { record.hidden |= 1 << i; } else { record.hidden &= !(1 << i); }
             }
         }
-        if owner.accessor()? == record.accessor { record.shield(hidden); }
+        if owner.accessor() == Some(record.accessor) && record.same_body(owner.body_slot()?) { record.shield(hidden); }
+        else { record.hidden &= 0x7f; return None; }
         for (index, flag) in flags.into_iter().enumerate() {
             if flag != UNRESOLVED { set_flag(record, owner, index, flag, !hidden)?; }
         }
