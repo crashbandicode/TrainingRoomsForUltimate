@@ -12,11 +12,11 @@
 | Step | What to do |
 |---|---|
 | Goal | [Practice games](../menu/practice-games.md) → Eggs-ercise → Session: one minute, 10/20 targets, or free practice. |
-| Start | Break discs with attacks allowed by **Breaks on**. Lock-on aims at the disc. |
-| Best | Most breaks in one minute, or fastest finish for a target count. |
+| Start | Break discs with **Breaks on** attacks; fast spheres count between frames. Lock-on aims at discs. |
+| Best | Most breaks in one minute, or fastest target count. |
 | Offstage | [Target flight](../media/055-eggs-flight.webp) → Spawn area → Off stage; B reveals the zone editor. |
 | Zone edges | Stick moves, A advances, B backs up, X previews defaults; A/Plus applies Preview. |
-| Offstage hit | From offstage, return to the main floor or ledge to score. |
+| Offstage hit | Return to the main floor or ledge to score. |
 
 <video width="640" src="../media/030-eggs-autoreticle-platform.mp4" autoplay muted loop playsinline controls></video>
 
@@ -36,7 +36,7 @@ Open [Hitboxes](../media/055-eggs-hitboxes.webp) → **Record Trace**.
 | Select | Left/Right: frame. Up/Down: number. A selects. |  |
 | Edit | L/R browses, A removes, Y twice clears. |  |
 | Playback | Start plays; B pauses or returns. Review Trace edits. |  |
-| Hit rule → Any selected | Any chosen hitbox breaks the egg if **Breaks on** also allows it. | <video width="640" src="../media/eggs-hitbox-disc.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/eggs-hitbox-disc.mp4) |
+| Hit rule → Any selected | Any chosen hitbox breaks the egg if **Breaks on** allows it. | <video width="640" src="../media/eggs-hitbox-disc.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/eggs-hitbox-disc.mp4) |
 | Quiz / Any hit | Requested hitbox only / ordinary hits without clearing choices. |  |
 | Feedback | Wrong hits can flash; Accuracy counts valid and wrong hits. |  |
 | First choice | Enables flash and Accuracy with default settings. |  |
@@ -94,8 +94,8 @@ Changing moves or hitbox occurrences starts a series; renaming preserves it.
 |---|---|
 | Session → Track progress → Start | Tracks local P1 in Training or Lobby Practice. |
 | Finish or Stop | Saves completed targets; reset restarts, leaving discards unfinished work. |
-| Progress (even when tracking is off) | Up/Down fighter, L/R hitbox, Y rule, X view, B back. |
-| Bars | Last 20 medians, oldest first; best overall, baseline from the first five or fewer. |
+| Progress (tracking on or off) | Up/Down fighter, L/R hitbox, Y rule, X view, B back; says why when empty. |
+| Bars | Last 20 medians, oldest first; best overall, baseline from up to five. |
 | Speed ↓ | Contact frames exclude recovery; expiry uses full lifetime. |
 | Accuracy ↑ | Valid ÷ all contacts; requires counters and a nonzero denominator. |
 | Separate grades | Selected credits the winner; Quiz the request; empty requirements use Any. |
@@ -119,7 +119,7 @@ Automatic share: Medium uses file limits; Low caps at 2× even, High at 5×.
 | Target flight → Spawn area → Adaptive | Tracking favours weak or rarely sampled reachable cells. |
 | Adapt to | Speed or counted Accuracy; separate Adaptive best. |
 | Adaptive strength | Low, Medium (default), High. |
-| Automatic placement | Automatic births use clear space when available. |
+| Automatic placement | Clear space first. Random: equal floor shares, three in four airborne. |
 | Moving camera | Camera motion can carry a live target under a panel. |
 | Cell map | Birth average; dash means unsampled. Two extra cells offstage. |
 | [Progress files](eggs-progress-files.md) | Graph the CSV or edit weights between runs. |
@@ -127,5 +127,9 @@ Automatic share: Medium uses file limits; Low caps at 2× even, High at 5×.
 <video width="640" src="../media/057-eggs-panels.mp4" autoplay muted loop playsinline controls></video>
 
 *Clear of both panels · 2026-12-10 · 9ef9117f.* [Clip](../media/057-eggs-panels.mp4)
+
+<video width="640" src="../media/058-eggs-spread.mp4" autoplay muted loop playsinline controls></video>
+
+*Discs above the platforms · 2026-12-10 · 9bb5d75e.* [Clip](../media/058-eggs-spread.mp4)
 
 {% endraw %}

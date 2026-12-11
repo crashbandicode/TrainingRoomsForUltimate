@@ -679,7 +679,7 @@ Kirby hats change with a chord, for Player 1 or the CPU.
 | --- | --- |
 | Drill floor | `src/model/edge_juggle.rs::start_stage` uses the floor run under Player 1. |
 | Guard ledges | The drill requires at least one run end with open air. |
-| Egg floors | `eggs.rs::Run::spawn` weights usable floor spans by horizontal width. |
+| Egg floors | `Run::pick_onstage` gives Random trials one share per usable connected floor; within a floor, horizontal width weights its usable spans. |
 | Egg height | An airborne start adds up to 25 units above that target's grounded height. |
 | Egg zones | `src/model/egg_zone.rs::Stage::read` uses the run under camera center. |
 | Zone boxes | `Zone::rect` insets each side's rectangle by the target radius. |
@@ -852,7 +852,7 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 
 | Release | Details |
 | --- | --- |
-| [Stable release v0.5.7](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.7) | Build identification, changes and known issues. The menu footer identifies the build as `0.5.7 · release` followed by its commit ID. |
+| [Stable release v0.5.8](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.8) | Build identification, changes and known issues. The menu footer identifies the build as `0.5.8 · release` followed by its commit ID. |
 
 ## Build
 
