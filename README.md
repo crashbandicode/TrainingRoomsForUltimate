@@ -2,13 +2,14 @@
 Practise matchups, edit recordings and play training games in Super Smash Bros. Ultimate.<br>
 Stable release: [v0.5.8](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.8) · [Player guide](docs/README.md) · [Docs with playing clips](https://crashbandicode.github.io/TrainingRoomsForUltimate/)
 
-Pre-release: [v0.5.10](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.10) · Eden verification pending
+Pre-release: [v0.5.10](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.10) · Eden tested
 
 | Eggs-ercise in v0.5.9 | Disc scoring |
 |---|---|
 | Body or projectile | One break per fighter move |
 | Shot lands after the move ends | Counts as a new attack |
 | Earlier trap lands during your next move | Uses that move’s break |
+| Hidden CPU, v0.5.10 | Its passive shield no longer blocks shots |
 
 ## Notable features
 

@@ -29,6 +29,10 @@
 
 *Selected Jolt breaks one disc · 2026-12-11 · 04c804da.* [Clip](../media/059-eggs-onehit.mp4)
 
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/97670e276321e9e916afa647c19d1e06f796874e" autoplay muted loop playsinline controls></video>
+
+*Jolt passes the hidden CPU · 2026-12-11 · a59b17b5.* [Clip](../media/0510-hidden-cpu-shield.mp4)
+
 ## Choose which hitbox breaks an egg
 
 Open [Hitboxes](../media/055-eggs-hitboxes.webp) → **Record Trace**.
