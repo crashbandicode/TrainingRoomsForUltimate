@@ -623,7 +623,7 @@ fn cpu_native_writes_revalidate_the_pre_original_frame_and_practice() {
         "hitbox::frame(a0, origin, &mut kept_cursor)", "(kept_cursor, receipt, origin)", "write_kept_cursor(FrameOwner { session, frame, accessor }"]);
     ordered(fun(&graph, "hitbox::eggs_cpu"), &["scene::receipt() != Some(origin)", "*kept_cursor = eggs::keeps_cursor"]);
     ordered(fun(&graph, "hide_cpu::write_kept_cursor"), &["tags::set(owner, 0, flag, true)"]);
-    ordered(fun(&graph, "hide_cpu::apply"), &["tags::body_step(owner, base, hidden, tag)"]);
+    ordered(fun(&graph, "hide_cpu::apply"), &["step.is_none()", "tags::retry_show(owner, base, tag)", "tags::body_step(owner, base, step, tag)"]);
     let body = include_str!("../src/runtime/features/hide_cpu_tags.rs");
     assert!(body.contains("call(owner.accessor()?, a, b);"));
     assert!(body.contains("set_flag(record, owner, index, flag, !hidden)?;"));
@@ -688,7 +688,8 @@ fn independent_cpu_input_and_script_effects_recheck_the_incoming_owner() {
 #[test]
 fn hide_cursor_returns_to_the_original_native_object_and_preserves_its_unrelated_bits() {
     let tags = include_str!("../src/runtime/features/hide_cpu_tags.rs");
-    let retire = tags.split("unsafe fn return_body_fields(self, slot").nth(1).unwrap().split("impl Body").next().unwrap();
+    let retire = tags.split_once("unsafe fn return_body_fields(").unwrap().1.split("impl Body").next().unwrap();
+    assert!(retire.contains("if self.hidden & 0x80 != 0 && self.same_body(slot) { self.shield(false); }"));
     assert!(retire.contains("change.return_value(natives::is_flag(self.accessor, flag))"));
     assert!(retire.contains("if self.same_body(slot) { natives::set_flag(self.accessor, before, flag); }"));
     for condition in ["epoch.load(Ordering::Acquire) == self.entry_epoch", "returning(self.session)",
@@ -723,7 +724,9 @@ fn body_teardown_calls_the_measured_show_vector_only_with_current_identity() {
     assert!(native.contains("call(self.accessor, a, b)"));
     let step = native.split("unsafe fn body_step(").nth(1).unwrap();
     assert!(step.find("call(owner.accessor()?, a, b)").unwrap() < step.find("record.hidden |= 1 << i").unwrap());
-    assert!(native.contains("let result = action(&mut record);"));
+    let wake = step.find("record.shield(false)").unwrap();
+    for before in ["call(owner.accessor()?, a, b)", "set_flag(record, owner", "owner.hide_frame_current()", "natives::battle_object_id(record.accessor)"] { assert!(step.find(before).unwrap() < wake); }
+    assert!(native.contains("let current = owner.hide_frame_current();\n    let result = if super::hide::current_body(&mut record.hidden, epoch.load(Ordering::Acquire) == entry_epoch, current) {\n        action(&mut record)\n    } else { None };"));
 }
 
 #[test]

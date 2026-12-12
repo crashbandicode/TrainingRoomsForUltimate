@@ -65,6 +65,7 @@ pub fn all_sites() -> impl Iterator<Item = &'static Site> {
         .chain(super::sites_tech_surfaces::SITES.iter())
         .chain(super::sites_tech_surfaces::SPEED_NOTICE_SITES.iter())
         .chain(super::sites_lockon::CALLEES.iter())
+        .chain(std::iter::once(&super::cpu::hide::SHIELD_SLEEP))
 }
 
 /// The install unit that owns a row: its feature's unit, except that the run-time texture helper's rows (they say `Ui` in their table)
@@ -91,7 +92,7 @@ pub const fn unit_of(feature: Feature) -> Feature {
 }
 
 fn optional_row(site: &Site) -> bool {
-    site.offset == super::sites_pkg3::STATE_LUCARIO_DAMAGE_TABLE_OFFSET
+    site.offset == super::cpu::hide::SHIELD_SLEEP.offset || site.offset == super::sites_pkg3::STATE_LUCARIO_DAMAGE_TABLE_OFFSET
         || site.offset == super::sites_hitbox::DAMAGE_DEALT_OFFSET
         || site.offset == super::sites_pkg3::STATE_READ_DAMAGE_LOCK_2ND_OFFSET
         || site.offset == super::sites_pkg3::STATE_SET_DAMAGE_LOCK_2ND_OFFSET

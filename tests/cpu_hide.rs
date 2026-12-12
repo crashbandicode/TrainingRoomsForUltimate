@@ -474,6 +474,58 @@ fn native_tag_restore_returns_only_the_original_flag_that_is_still_held() {
 }
 
 #[test]
+fn shield_sleep_follows_the_body_loan() {
+    let mut bits = 0x13;
+    for (hidden, byte, call, after) in [
+        (true, Some(1), None, 0x13), (false, Some(1), None, 0x13),
+        (true, Some(0), Some(true), 0x93), (true, Some(1), None, 0x93),
+        (true, Some(0), Some(true), 0x93), (false, Some(1), Some(false), 0x13),
+        (false, Some(1), None, 0x13), (true, Some(0), Some(true), 0x93),
+        (false, None, None, 0x13), (true, Some(0), Some(true), 0x93),
+        (true, Some(2), None, 0x13), (false, Some(1), None, 0x13),
+    ] {
+        assert_eq!((hide::shield_step(&mut bits, hidden, byte), bits), (call, after));
+    }
+}
+
+#[test]
+fn busy_while_hidden_defers_the_loan_but_replacement_drops_it() {
+    for (epoch, check, wake) in [(true, None, Some(false)), (true, Some(false), None), (false, None, None)] {
+        let mut mask = 0x13;
+        assert_eq!(hide::shield_step(&mut mask, true, Some(0)), Some(true));
+        assert!(!hide::current_body(&mut mask, epoch, check));
+        assert!(hide::current_body(&mut mask, true, Some(true)));
+        assert_eq!(hide::shield_step(&mut mask, false, Some(1)), wake);
+        assert_eq!(hide::shield_step(&mut mask, false, Some(1)), None);
+        assert_eq!(mask, 0x13);
+    }
+}
+
+#[test]
+fn busy_show_retains_one_wake_until_a_free_visible_pass() {
+    let (mut away, mut mask, mut visible, mut asleep) = (false, 0, true, false);
+    let mut pass = |hidden, current| {
+        let edge = hide::step(&mut away, hidden, false);
+        let mut writes = Vec::new();
+        if let Some(hidden) = hide::body_action(mask, edge).filter(|_| hide::current_body(&mut mask, true, current)) {
+            visible = !hidden;
+            writes.push(if visible { "show" } else { "hide" });
+            if hidden { mask |= hide::SHOW_DUE; } else { mask &= !hide::SHOW_DUE; }
+            if let Some(sleep) = hide::shield_step(&mut mask, hidden, Some(u8::from(asleep))) {
+                asleep = sleep; writes.push(if asleep { "sleep" } else { "wake" });
+            }
+        }
+        (visible, asleep, writes)
+    };
+    assert_eq!(pass(true, Some(true)), (false, true, vec!["hide", "sleep"]));
+    assert_eq!(pass(false, None), (false, true, vec![]));
+    assert_eq!(pass(true, Some(true)), (false, true, vec!["hide"]));
+    assert_eq!(pass(false, None), (false, true, vec![]));
+    assert_eq!(pass(false, Some(true)), (true, false, vec!["show", "wake"]));
+    assert_eq!(pass(false, Some(true)), (true, false, vec![]));
+}
+
+#[test]
 fn hide_teardown_returns_only_applied_fields_and_stops_on_loss_of_the_old_body() {
     let fields = [
         ("hide_cpu.visibility", 1, [0, 0], [1, 0]), ("hide_cpu.effects", 2, [0, 0], [1, 0]),

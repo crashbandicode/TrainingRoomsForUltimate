@@ -207,6 +207,8 @@ fn run_inner() {
     }
     let u4_found = game::outcomes(&sites_u4::SITES);
     let u4b_found = game::outcomes(&sites_u4b::SITES);
+    let shield = &crate::model::cpu::hide::SHIELD_SLEEP;
+    let shield_stock = game::read_window(shield.offset) == shield.guard && !poison_text.split(|c: char| c.is_whitespace() || c == ',').any(|n| n == shield.name);
     // A row of any table by name (names are unique across the tables, `tests/capabilities.rs`).
     let usable = |site: &sites::Site| {
         let by_name = |rows: &[sites::Site], outcomes: &[GuardOutcome]| rows.iter().position(|s| s.name == site.name).map(|i| outcomes[i].usable());
@@ -225,6 +227,7 @@ fn run_inner() {
             .or_else(|| by_name(&crate::model::sites_tech_surfaces::SITES, &tech_surfaces_found))
             .or_else(|| by_name(speed_notice_sites, &speed_notice_found))
             .or_else(|| by_name(&crate::model::sites_tech_hitlag::SITES, &tech_hitlag_found))
+            .or_else(|| (site.name == shield.name).then_some(shield_stock))
             .unwrap_or(false)
     };
     // The native-call layer calls only what passed (`game::natives` and `state_natives` refuse the rest).

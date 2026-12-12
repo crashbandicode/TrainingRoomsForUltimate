@@ -3794,3 +3794,11 @@ ceiling = 252174
 date = "2026-12-11"
 reason = "Preserve the ruled article's sampled move during normal HUD contention; measured normalized total."
 approved_by = "tr-primary-4, 2026-12-11 16:51:38Z and 16:52:33Z"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 252308
+date = "2026-12-11"
+reason = "Hidden CPU shield loan and same-body show retry before waking; XPS measured 252308 at 29769cbba."
+approved_by = "tr-primary-4, 2026-12-11 21:28Z; measured ceiling up to 252341"

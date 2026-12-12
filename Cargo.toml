@@ -1,6 +1,6 @@
 [package]
 name = "training_rooms"
-version = "0.5.9"
+version = "0.5.10"
 edition = "2021"
 license = "MIT"
 description = "Training Rooms for Ultimate: practice tools for Super Smash Bros. Ultimate 13.0.5 (Skyline plugin)"

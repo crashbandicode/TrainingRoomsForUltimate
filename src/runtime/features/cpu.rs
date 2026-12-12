@@ -965,6 +965,13 @@ impl FrameOwner {
             cpu.roles.owns_accessor(self.frame, self.accessor)));
         (current && crate::runtime::scene::PRACTICE.owns(self.session)).then_some(self.accessor)
     }
+
+    /// None is contention, not evidence that this frame's body was replaced.
+    pub(super) fn hide_frame_current(self) -> Option<bool> {
+        if crate::runtime::scene::receipt() != Some(self.session) { return Some(false); }
+        let current = CPU.try_lock()?.as_ref().is_some_and(|cpu| cpu.roles.owns_accessor(self.frame, self.accessor));
+        Some(current && crate::runtime::scene::PRACTICE.owns(self.session))
+    }
 }
 
 /// Do what the frame asked, with no lock held: the core's own requests, then each feature's, each behind its

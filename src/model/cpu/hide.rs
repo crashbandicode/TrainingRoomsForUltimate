@@ -83,6 +83,41 @@ pub fn canonical(name: &str) -> bool {
         | "hide_cpu.jostle" | "hide_cpu.hurtbox" | "hide_cpu.stop")
 }
 
+use crate::model::{guard::SeamKind, sites::{Feature, Site}};
+
+pub const SHIELD_SLEEP: Site = Site { name: "hide_shield_sleep", offset: 0x2075350, feature: Feature::CpuCore, kind: SeamKind::Called,
+    guard: [0x00,0x80,0x40,0xf9,0x08,0x00,0x40,0xf9,0x02,0xe9,0x40,0xf9,0x21,0x00,0x00,0x12,
+            0x40,0x00,0x1f,0xd6,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+            0x00,0x80,0x40,0xf9,0x08,0x00,0x40,0xf9,0x02,0xf5,0x40,0xf9,0x21,0x00,0x00,0x12,
+            0x40,0x00,0x1f,0xd6,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00],
+    #[cfg(not(target_os = "switch"))] note: "ShieldModule::sleep for the current hidden CPU body" };
+
+/// A busy frame table defers action; only a confirmed replacement forfeits the shield loan.
+pub fn current_body(mask: &mut u8, same_epoch: bool, current: Option<bool>) -> bool {
+    if !same_epoch || current == Some(false) { *mask &= !(0x80 | SHOW_DUE); }
+    same_epoch && current == Some(true)
+}
+
+// The attacks row (index 5) is a clear, not a canonical field; its mask bit is free.
+pub const SHOW_DUE: u8 = 1 << 5;
+pub fn body_action(mask: u8, edge: Option<bool>) -> Option<bool> {
+    edge.or_else(|| (mask & SHOW_DUE != 0).then_some(false))
+}
+
+/// Bit seven is a loan. An unreadable stock shield or invalid byte forfeits it.
+pub fn shield_step(mask: &mut u8, hidden: bool, asleep: Option<u8>) -> Option<bool> {
+    const OWN: u8 = 1 << 7;
+    let owned = *mask & OWN != 0;
+    *mask &= !OWN;
+    match (hidden, asleep) {
+        (true, Some(0)) => { *mask |= OWN; Some(true) }
+        (true, Some(1)) if owned => { *mask |= OWN; None }
+        // A stock sleep request made during our loan is indistinguishable; wake until its next request.
+        (false, Some(1)) if owned => Some(false),
+        _ => None,
+    }
+}
+
 /// Return only fields actually hidden, using the normal show value and fresh identity at each call.
 pub fn return_body(
     hidden: u8,
