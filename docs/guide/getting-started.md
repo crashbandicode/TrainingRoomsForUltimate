@@ -1,6 +1,6 @@
 {% raw %}
 # Getting started
-For Smash Ultimate 13.0.5, use the [stable v0.5.8 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.8). The [v0.5.9 pre-release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.9) is the next candidate. Try one change in Training.
+For Smash Ultimate 13.0.5, use the [stable v0.5.8 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.8). The [v0.5.10 pre-release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.10) is the next candidate. Try one change in Training.
 
 ## Requirements
 

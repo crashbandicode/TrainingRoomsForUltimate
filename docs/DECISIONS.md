@@ -7066,4 +7066,21 @@ The operator played the v0.5.8 build on the Nintendo Switch before it was publis
 - Break the Targets and CPU-target scoring are unchanged.
 - Accepted limits: a shot that lands after its move has ended counts as a new attack; an earlier trap that lands during the next move uses that move's break; with Hit streak on, a projectile first seen at impact can give its streak point to the wrong move when the observer falls back to the polled reading; a partner hit can be lost when lock contention, a fighter reload and the hit fall in the same frame.
 
+## Hidden CPU: no invisible blocks (operator, 2026-12-11)
+
+> in the release page video it looks like the t-jolt hits an invisible object near the last frame
+
+> but you shouldn't be able to hit something invisible if that makes sense.
+
+> that will apply to other characters with a passive shield as well.
+
+> it can go in 0.5.10 since it seems like a goofy bug
+
+- Cause: the hidden CPU was Link, whose standing passive shield still blocked. Hiding turned off hurtboxes and pushing, not shield collision.
+- While TrainingRooms hides a CPU it now also puts that fighter's shield collision to sleep, through the game's own shield sleep routine behind a guarded instruction check. There is no per-fighter table.
+- The shield is slept only when it was awake, and woken once when the same fighter is shown again or the session ends. A busy frame retries the whole show on a later frame.
+- The lock-on Sandbag helper is unchanged: its reach stays inside the disc.
+- Accepted limit: if the game itself asked for the shield to sleep while the CPU was hidden, showing the CPU can leave the shield awake until the game's next request.
+- Shown in Eden with Link only. Young Link, Toon Link and Hero use the same code path and were not flown.
+
 {% endraw %}
