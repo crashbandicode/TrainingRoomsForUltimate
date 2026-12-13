@@ -22,8 +22,8 @@ ELF = os.environ.get(
 )
 
 
-def load():
-    with open(ELF, "rb") as f:
+def load(path=ELF):
+    with open(path, "rb") as f:
         elf = f.read()
     assert elf[:4] == b"\x7fELF"
     shoff, = struct.unpack_from("<Q", elf, 0x28)

@@ -2,6 +2,8 @@
 Practise matchups, edit recordings and play training games in Super Smash Bros. Ultimate.<br>
 Stable release: [v0.5.10](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.10) · [Player guide](docs/README.md) · [Docs with playing clips](https://crashbandicode.github.io/TrainingRoomsForUltimate/)
 
+Pre-release: [v0.5.11](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.11) · Plugin symbol compatibility
+
 | Eggs-ercise in v0.5.9 | Disc scoring |
 |---|---|
 | Body or projectile | One break per fighter move |

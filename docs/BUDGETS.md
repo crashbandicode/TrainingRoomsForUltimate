@@ -1,5 +1,7 @@
 # Budgets
 
+For v0.5.11, tr-primary-4 approved raising the Rust ceiling from 252308 to 252309 normalized lines for the Switch-only assembly declaration that localizes private hook symbols. Against v0.5.10, the release NRO decreased from 6,086,656 to 6,074,368 bytes (−12,288), with header BSS unchanged at 1,732,608 bytes.
+
 <a id="code-reduction-rc10"></a>
 
 <a id="code-reduction-rc10--rc-10-code-reduction-measurement-and-plan"></a>

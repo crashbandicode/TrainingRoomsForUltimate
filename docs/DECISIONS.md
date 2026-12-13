@@ -7085,3 +7085,7 @@ The operator played the v0.5.8 build on the Nintendo Switch before it was publis
 ## v0.5.10 is the stable release (2026-12-13)
 
 The published v0.5.10 file booted on Nintendo Switch and reached Training with the menu footer `0.5.10 · release a59b17b5`. Richter’s Cross passed hidden Link and struck his shield when he was visible. v0.5.10 succeeds v0.5.8 as stable. v0.5.9 remains a pre-release.
+
+## v0.5.11 plugin exports (2026-12-13)
+
+TrainingRooms keeps its private hooks local and exports its plugin interfaces under project-prefixed names so other plugins can use their own callback names safely.

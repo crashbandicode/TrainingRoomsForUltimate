@@ -4,6 +4,8 @@
 //! Written against Skyline 0.6.0's API from its sources (`Cargo.toml` pins `skyline = "=0.6.0"`);
 //! `cargo skyline build --release` builds it.
 
+core::arch::global_asm!(include_str!("runtime/private_symbols.S"));
+
 mod alloc;
 mod boot;
 mod clock;

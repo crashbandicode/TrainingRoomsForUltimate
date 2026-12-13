@@ -43,7 +43,13 @@ try {
     $flags = if ($Diagnostic) { @('--features', 'diag') } else { @() }
     & cargo skyline build --release @flags
     if ($LASTEXITCODE) { throw "Switch build failed (exit $LASTEXITCODE)" }
-    Get-Item -LiteralPath (Join-Path $target 'aarch64-skyline-switch/release/libtraining_rooms.nro')
+    $releaseDir = Join-Path $target 'aarch64-skyline-switch/release'
+    if (-not $Diagnostic) {
+        $python = if ($IsWindows) { 'python' } else { '/usr/bin/python3' }
+        & $python -I -B (Join-Path $PSScriptRoot 'check_exports.py') (Join-Path $releaseDir 'libtraining_rooms.so')
+        if ($LASTEXITCODE) { throw 'TrainingRooms release export check failed' }
+    }
+    Get-Item -LiteralPath (Join-Path $releaseDir 'libtraining_rooms.nro')
 } finally {
     foreach ($name in $previous.Keys) {
         [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')

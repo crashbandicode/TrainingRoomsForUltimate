@@ -3802,3 +3802,11 @@ ceiling = 252308
 date = "2026-12-11"
 reason = "Hidden CPU shield loan and same-body show retry before waking; XPS measured 252308 at 29769cbba."
 approved_by = "tr-primary-4, 2026-12-11 21:28Z; measured ceiling up to 252341"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 252309
+date = "2026-12-13"
+reason = "One Switch-only assembly declaration keeps private hook labels out of the public ABI and preserves the carried source files."
+approved_by = "tr-primary-4, 2026-12-13 18:49Z"
