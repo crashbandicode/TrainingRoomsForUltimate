@@ -856,7 +856,7 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 
 | Release | Details |
 | --- | --- |
-| [Stable release v0.5.10](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.10) | Build identification, changes and known issues. The menu footer identifies the build as `0.5.10 · release` followed by its commit ID. |
+| [Stable release v0.5.11](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.11) | Booted on Nintendo Switch on December 13, 2026. The menu footer identifies the build as `0.5.11 · release` followed by its commit ID. |
 
 ## Build
 
