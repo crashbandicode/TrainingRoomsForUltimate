@@ -7083,4 +7083,8 @@ The operator played the v0.5.8 build on the Nintendo Switch before it was publis
 - Accepted limit: if the game itself asked for the shield to sleep while the CPU was hidden, showing the CPU can leave the shield awake until the game's next request.
 - Shown in Eden with Link only. Young Link, Toon Link and Hero use the same code path and were not flown.
 
+## v0.5.10 is the stable release (2026-12-13)
+
+The published v0.5.10 file booted on Nintendo Switch and reached Training with the menu footer `0.5.10 · release a59b17b5`. Richter’s Cross passed hidden Link and struck his shield when he was visible. v0.5.10 succeeds v0.5.8 as stable. v0.5.9 remains a pre-release.
+
 {% endraw %}
