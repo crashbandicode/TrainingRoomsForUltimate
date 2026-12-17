@@ -3810,3 +3810,11 @@ ceiling = 252309
 date = "2026-12-13"
 reason = "One Switch-only assembly declaration keeps private hook labels out of the public ABI and preserves the carried source files."
 approved_by = "tr-primary-4, 2026-12-13 18:49Z"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 252372
+date = "2026-12-17"
+reason = "Ozone port step 1: main image bounds read from the MOD0 header instead of Region::Bss, plus the main_image install-line field."
+approved_by = "approved tr-primary-t1, 2026-12-17 02:59Z, ozone-port step 1"
