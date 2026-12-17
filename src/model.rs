@@ -100,6 +100,8 @@ pub mod combo_plan;
 pub mod combo_record;
 #[path = "model/install_line.rs"]
 pub mod install_line;
+#[path = "model/main_image.rs"]
+pub mod main_image;
 #[path = "model/lra_reset.rs"]
 pub mod lra_reset;
 #[path = "model/macro_handoff.rs"]

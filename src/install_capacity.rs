@@ -34,7 +34,8 @@ const MAX_DRILL_FORM: usize = 16;
 /// The fields every line has, at their longest: tick (20 digits), ` plugin=training_rooms/` and the version (32), ` game=` and the
 /// display version (16 bytes, one character each), ` build=` and a build id of up to 64 bytes in hex, ` developer=off reason=` and
 /// its reason (32), ` settings: input_delay=255 lra_reset=off stage_hazards=off`, ` migration=` and its 96-byte value, ` result=`
-/// with an unsupported game's `reason=`, ` heap_allocations=` and 20 digits, the seams' leading space: 590, rounded up.
+/// with an unsupported game's `reason=`, ` heap_allocations=` and 20 digits, the seams' leading space, ` main_image=` with four
+/// 64-bit hex addresses (99): 689, rounded up.
 pub const FIXED_FIELDS: usize = 1024;
 
 const fn site_fields(tables: &[&[Site]]) -> usize {
@@ -239,6 +240,7 @@ mod tests {
             developer: Some(DeveloperReport { on: false, reason: "duplicate_key" }),
             settings: Some(SettingsReport { input_delay: 255, lra_reset: false, stage_hazards: false }),
             migration: Some(&migration),
+            main_image: Some((usize::MAX, Some(crate::model::main_image::Bounds { bss_start: usize::MAX, bss_end: usize::MAX, end: usize::MAX }))),
             heap_allocations: Some(u64::MAX),
         };
         let mut buffer = vec![0u8; INSTALL_LINE_CAPACITY];

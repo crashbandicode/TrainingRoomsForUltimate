@@ -62,6 +62,7 @@ fn core01_unsupported_logs_and_returns() {
             developer: None,
             settings: None,
             migration: None,
+            main_image: None,
             heap_allocations: Some(0),
         };
         let text = line.to_string();
@@ -96,6 +97,7 @@ fn core01_install_line_format() {
         developer: Some(DeveloperReport { on: false, reason: "duplicate_key" }),
         settings: Some(settings),
         migration: Some("none"),
+        main_image: None,
         heap_allocations: Some(0),
     };
     assert_eq!(

@@ -463,6 +463,7 @@ fn the_install_line_of_every_site_and_feature_is_whole_and_ends_with_its_result(
         developer: Some(DeveloperReport { on: false, reason: "missing" }),
         settings: Some(SettingsReport { input_delay: 5, lra_reset: true, stage_hazards: false }),
         migration: Some("partial"),
+        main_image: None,
         heap_allocations: Some(0),
     };
     let mut buffer = vec![0u8; 128 * 1024];

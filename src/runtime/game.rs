@@ -58,6 +58,25 @@ pub fn text_base() -> usize {
     base
 }
 
+/// `main`'s BSS and image end from its own `MOD0` header (`model::main_image`), as addresses: the loader-independent bound that
+/// replaces `Region::Bss` (ozone panics on it). Plain reads of `main`'s read-only image, no lock and no allocation: hook-safe.
+pub fn main_image() -> Option<crate::model::main_image::Bounds> {
+    use crate::model::main_image::{bounds, header_at, MOD0_LEN};
+    let base = text_base();
+    // SAFETY: the Data lookup has no preconditions (ozone exports it too).
+    let data = (unsafe { getRegionAddress(Region::Data) } as usize).checked_sub(base)?;
+    if base == 0 || data < 8 {
+        return None;
+    }
+    // SAFETY: base+4 is the image header's second word, in `.text`; the header is read only where `header_at` placed it,
+    // whole and before `.data`, inside the mapped read-only image.
+    let word = unsafe { ((base + 4) as *const u32).read() };
+    let at = header_at(word, data)?;
+    let mut mod0 = [0u8; MOD0_LEN];
+    unsafe { std::ptr::copy_nonoverlapping((base + at) as *const u8, mod0.as_mut_ptr(), MOD0_LEN) };
+    bounds(word, &mod0, data)?.at(base)
+}
+
 /// `nn::oe::DisplayVersion.name` (16 bytes, NUL padded).
 pub fn display_version() -> [u8; 16] {
     let mut version = DisplayVersion { name: [0; 16] };

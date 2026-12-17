@@ -104,7 +104,7 @@ pub unsafe fn held_face(body: *mut app::BattleObjectModuleAccessor, expected_id:
     if !image_header(image) { return None; }
     let main = skyline::hooks::getRegionAddress(skyline::hooks::Region::Text) as usize;
     let rodata = skyline::hooks::getRegionAddress(skyline::hooks::Region::Rodata) as usize;
-    let bss = skyline::hooks::getRegionAddress(skyline::hooks::Region::Bss) as usize;
+    let bss = crate::runtime::game::main_image()?.end;
     if main == 0 || rodata <= main || bss <= rodata
         || !main_code_usable(main, rodata)
         || !fingerprints(image.base, image.text, ITEM_CODE)

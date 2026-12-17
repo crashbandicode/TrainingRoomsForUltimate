@@ -74,6 +74,7 @@ fn run_inner() {
             developer: None,
             settings: None,
             migration: None,
+            main_image: None,
             heap_allocations: Some(hook_allocations()),
         };
         install::write(&line);
@@ -549,6 +550,7 @@ fn run_inner() {
         developer: Some(DeveloperReport { on: developer.developer_page, reason: developer.reason.text() }),
         settings: Some(SettingsReport { input_delay: loaded.menu.input_delay(), lra_reset: loaded.menu.lra_reset(), stage_hazards: loaded.menu.stage_hazards() }),
         migration: Some(migration.as_str()),
+        main_image: Some((game::text_base(), game::main_image())),
         heap_allocations: Some(hook_allocations()),
     };
     install::write(&line);

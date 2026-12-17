@@ -944,6 +944,7 @@ fn the_install_line_names_the_row_that_blocked_a_feature() {
         developer: None,
         settings: None,
         migration: None,
+        main_image: None,
         heap_allocations: Some(0),
     }
     .to_string();
@@ -1144,7 +1145,7 @@ fn optional_tech_poison_preserves_existing_features() {
         let line = InstallLine {
             tick: 1, version: "test", display: b"13.0.5", build_id: None,
             verdict: model::version::Verdict::Supported, sites: &[], features: &[report],
-            seams: None, developer: None, settings: None, migration: None, heap_allocations: Some(0),
+            seams: None, developer: None, settings: None, migration: None, main_image: None, heap_allocations: Some(0),
         }.to_string();
         assert!(line.contains(&format!(" tech_practice=not_installed reason=site:{poison} ")), "{line}");
     }

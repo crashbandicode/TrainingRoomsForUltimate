@@ -6,7 +6,7 @@
 //! ```text
 //! <ms> plugin=training_rooms/0.1.0 game=13.0.5 build=21450c64… <site>=<found>/<written> …
 //!   <feature>=installed|not_installed … developer=off reason=missing settings: input_delay=5 lra_reset=on stage_hazards=off
-//!   migration=<…> result=installed heap_allocations=0
+//!   migration=<…> main_image=text:0x…,bss:0x…-0x…,end:0x… result=installed heap_allocations=0
 //! <ms> plugin=training_rooms/0.1.0 game=13.0.4 build=none result=unsupported_version
 //!   reason=display_version heap_allocations=0
 //! ```
@@ -128,6 +128,9 @@ pub struct InstallLine<'a> {
     pub settings: Option<SettingsReport>,
     /// `none`, `done`, `partial` or `skipped` (SPEC-core-08 §2); `None` leaves the token out.
     pub migration: Option<&'a str>,
+    /// `main`'s text base and its `MOD0` bounds as addresses (`main_image`): `main_image=text:0x…,bss:0x…-0x…,end:0x…`, or
+    /// `…,refused` when the header was not read; `None` leaves the field out.
+    pub main_image: Option<(usize, Option<super::main_image::Bounds>)>,
     /// The counting allocator's count since boot; `None` prints `unmetered`.
     pub heap_allocations: Option<u64>,
 }
@@ -171,6 +174,11 @@ impl Display for InstallLine<'_> {
             }
             if let Some(migration) = self.migration {
                 write!(f, " migration={migration}")?;
+            }
+            match self.main_image {
+                Some((text, Some(b))) => write!(f, " main_image=text:{text:#x},bss:{:#x}-{:#x},end:{:#x}", b.bss_start, b.bss_end, b.end)?,
+                Some((text, None)) => write!(f, " main_image=text:{text:#x},refused")?,
+                None => {}
             }
         }
         write!(f, " result={}", self.verdict.result())?;
@@ -271,6 +279,7 @@ mod tests {
             developer: Some(DeveloperReport { on: true, reason: "on" }),
             settings: Some(SettingsReport { input_delay: 0, lra_reset: true, stage_hazards: false }),
             migration: Some("done"),
+            main_image: None,
             heap_allocations: Some(0),
         };
         let mut buf = vec![0u8; 64 * 1024];
@@ -299,6 +308,7 @@ mod tests {
             developer: None,
             settings: None,
             migration: None,
+            main_image: None,
             heap_allocations: Some(7),
         };
         let mut buf = [0u8; 512];
@@ -328,10 +338,25 @@ mod tests {
             developer: Some(DeveloperReport { on, reason }),
             settings: None,
             migration: None,
+            main_image: None,
             heap_allocations: Some(0),
         };
         assert!(line(false, "duplicate_key").to_string().contains(" developer=off reason=duplicate_key result="));
         assert!(line(true, "on").to_string().contains(" developer=on reason=on result="));
+    }
+
+    /// The `MOD0` bounds (ozone port step 1) follow the migration token; a refused header says so.
+    fn the_main_image_bounds_are_on_the_line() {
+        use super::super::main_image::Bounds;
+        let line = |main_image| InstallLine {
+            tick: 7, version: "0.1.0", display: b"13.0.5", build_id: None, verdict: Verdict::Supported, sites: &[], features: &[],
+            seams: None, developer: None, settings: None, migration: Some("none"), main_image, heap_allocations: Some(0),
+        };
+        let bounds = Bounds { bss_start: 0x80_0700_0000, bss_end: 0x80_0712_3456, end: 0x80_0712_4000 };
+        assert!(line(Some((0x80_0400_0000, Some(bounds)))).to_string().ends_with(
+            " migration=none main_image=text:0x8004000000,bss:0x8007000000-0x8007123456,end:0x8007124000 result=installed heap_allocations=0"));
+        assert!(line(Some((0x80_0400_0000, None))).to_string().contains(" main_image=text:0x8004000000,refused result="));
+        assert!(!line(None).to_string().contains("main_image"));
     }
 
     fn an_unsupported_game_line_has_no_sites() {
@@ -347,6 +372,7 @@ mod tests {
             developer: None,
             settings: None,
             migration: None,
+            main_image: None,
             heap_allocations: Some(0),
         };
         assert_eq!(
@@ -363,6 +389,7 @@ mod tests {
             ("a_line_that_does_not_fit_ends_with_line_overflow", a_line_that_does_not_fit_ends_with_line_overflow as fn()),
             ("ticks_convert_to_milliseconds", ticks_convert_to_milliseconds as fn()),
             ("the_developer_gate_outcome_is_on_the_line", the_developer_gate_outcome_is_on_the_line as fn()),
+            ("the_main_image_bounds_are_on_the_line", the_main_image_bounds_are_on_the_line as fn()),
             ("an_unsupported_game_line_has_no_sites", an_unsupported_game_line_has_no_sites as fn()),
         ]);
     }
