@@ -1,6 +1,6 @@
 # TrainingRooms for Ultimate
 Practise matchups, edit recordings and play training games in Super Smash Bros. Ultimate.<br>
-Stable release: [v0.5.11](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.11) · Hardware tested on Nintendo Switch, December 13, 2026 · [Player guide](docs/README.md) · [Docs with playing clips](https://crashbandicode.github.io/TrainingRoomsForUltimate/)
+Current release: [v0.5.12](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.12), v0.5.11 with a memory fix ([changelog](CHANGELOG.md)) · v0.5.11 was hardware tested on Nintendo Switch, December 13, 2026 · [Player guide](docs/README.md) · [Docs with playing clips](https://crashbandicode.github.io/TrainingRoomsForUltimate/)
 
 | Eggs-ercise in v0.5.9 | Disc scoring |
 |---|---|

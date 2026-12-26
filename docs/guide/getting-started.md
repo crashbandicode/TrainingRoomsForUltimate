@@ -1,5 +1,5 @@
 # Getting started
-For Smash Ultimate 13.0.5, use the [stable v0.5.11 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.11). It booted on Nintendo Switch on December 13, 2026. Try one change in Training.
+For Smash Ultimate 13.0.5, use the [v0.5.12 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.12). It is v0.5.11, which booted on Nintendo Switch on December 13, 2026, with a memory fix. Try one change in Training.
 
 ## Requirements
 
