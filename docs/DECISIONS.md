@@ -7089,3 +7089,7 @@ The published v0.5.10 file booted on Nintendo Switch and reached Training with t
 ## v0.5.11 plugin exports (2026-12-13)
 
 TrainingRooms keeps its private hooks local and exports its plugin interfaces under project-prefixed names so other plugins can use their own callback names safely.
+
+## v0.5.11 is the stable release (2026-12-13)
+
+The published v0.5.11 NRO booted on Nintendo Switch and showed the TrainingRooms menu footer `0.5.11 · release f99c295a`. v0.5.11 succeeds v0.5.10 as the stable release.
