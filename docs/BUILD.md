@@ -41,6 +41,14 @@ The build host’s rustup home must contain `skyline-v3`. No `RUSTUP_TOOLCHAIN` 
 On 2026-11-02 the Surface’s default rustup home lacked that toolchain, and the first build failed with
 "the option `Z` is only accepted on the nightly compiler".
 
+**Release std (since v0.5.12):** releases are built with the `tools-condvar32-v2` toolchain, the same `skyline-v3`
+with its Switch std patched so `Condvar` reserves the SDK's 32-byte `pthread_cond_t` (`sys/pal/switch/sync/condvar.rs`
+sha256 `88c391a41209085153d4397276a5ea3d486ee107c34d9a06fcd7669f9e1374e5`, `sys/pal/switch/time.rs` sha256
+`267b4e066f2571452a3bd98097ee454460596e2122845a0d00e8fb2f42910a76`). The stock std reserved 8 bytes, so every thread
+handle or condition variable it created overran the heap by 24 bytes. Select it with `RUSTUP_HOME` set to
+`/home/intpa/smash-training-lobby/toolchain/tools-condvar32-v2/rustup` (remote-gate `-RustupHome`); `rust-toolchain.toml`
+is unchanged.
+
 ## Commands
 
 | Output on the build host | Command |
