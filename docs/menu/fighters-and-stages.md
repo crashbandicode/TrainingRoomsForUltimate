@@ -52,9 +52,9 @@ In Training or waiting-room practice, X previews and A picks.
 
 ## Extras
 
-<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0858b8e26cf6db1c8d16f3d935c486380ffa303f" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/fbf14352a0b2c5bc43847f746de0396018d040bb" autoplay muted loop playsinline controls></video>
 
-*Kirby gets Mario's cap.* [Open the clip](../media/tut-kirby-hat.mp4)
+*Pick Mario, Yoshi and Pikachu, then change hats. v0.5.12.* [Open the clip](../media/tut-kirby-hat.mp4)
 
 Kirby hats, Player 1’s item and [Mii fighters](../guide/mii.md).
 

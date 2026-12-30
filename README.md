@@ -81,9 +81,9 @@ Try the same matchup on a different stage without leaving Training, or [choose a
 
 ### Choose Kirby's hat lineup
 
-<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0858b8e26cf6db1c8d16f3d935c486380ffa303f" autoplay muted loop playsinline controls></video>
+<video width="640" src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/fbf14352a0b2c5bc43847f746de0396018d040bb" autoplay muted loop playsinline controls></video>
 
-*Kirby puts on Mario's cap without inhaling Mario.* [Open the clip](docs/media/tut-kirby-hat.mp4)
+*Pick Mario, Yoshi and Pikachu, then change hats in Training.* [Open the clip](docs/media/tut-kirby-hat.mp4)
 
 Give Kirby a [lineup of copy abilities](docs/guide/fighter-cycles.md#kirby-hats) to practise without changing the opposing fighter.
 
