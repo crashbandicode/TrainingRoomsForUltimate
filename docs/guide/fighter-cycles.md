@@ -24,7 +24,7 @@
 
 <video width="640" src="../media/tut-kirby-hat.mp4" autoplay muted loop playsinline controls></video>
 
-*Kirby puts on Mario's cap.* [Open the clip](../media/tut-kirby-hat.mp4)
+*Pick Mario, Yoshi and Pikachu, then change hats. v0.5.12.* [Open the clip](../media/tut-kirby-hat.mp4)
 
 | To | Do this |
 |---|---|

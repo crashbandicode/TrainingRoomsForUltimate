@@ -55,7 +55,7 @@ In Training or waiting-room practice, X previews and A picks.
 
 <video width="640" src="../media/tut-kirby-hat.mp4" autoplay muted loop playsinline controls></video>
 
-*Kirby gets Mario's cap.* [Open the clip](../media/tut-kirby-hat.mp4)
+*Pick Mario, Yoshi and Pikachu, then change hats. v0.5.12.* [Open the clip](../media/tut-kirby-hat.mp4)
 
 Kirby hats, Player 1’s item and [Mii fighters](../guide/mii.md).
 
